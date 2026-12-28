@@ -986,7 +986,7 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
         let p = bleedability.arena.parent(d, input)
         let block = bleedability.types.NONE
         let up: u64 = 0
-        while p != article && p != bleedability.types.NONE && up < 3 && text_shorter_than(d, p, 300) {
+        while p != article && p != bleedability.types.NONE && up < 5 && text_shorter_than(d, p, 600) {
             if bleedability.arena.listed("|div|form|section|aside|", bleedability.arena.tag_of(d, p)) && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
             up += 1
             p = bleedability.arena.parent(d, p)
