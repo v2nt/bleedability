@@ -151,3 +151,25 @@ test "a prepared base resolves like the raw one" {
         assert(bleedability.url.resolve_prepared(ready, href) == bleedability.url.resolve(base, href))
     }
 }
+
+test "hosts are written as the URL standard writes them" {
+    let cases: Vec<(str, str)> = [
+        ("http://MÜNCHEN.de/p", "http://xn--mnchen-3ya.de/p"),
+        ("http://m%C3%BCnchen.de/p", "http://xn--mnchen-3ya.de/p"),
+        ("http://faß.de/", "http://xn--fa-hia.de/"),
+        ("http://日本語。ＪＰ/", "http://xn--wgv71a119e.jp/"),
+        ("http://e\u{301}.com/", "http://xn--9ca.com/"),
+        ("http://💩.la/", "http://xn--ls8h.la/"),
+        ("http://0x7f.1/", "http://127.0.0.1/"),
+        ("http://01.02.03.04/", "http://1.2.3.4/"),
+        ("http://1.2.3.4./", "http://1.2.3.4/"),
+        ("http://a.b.c/", "http://a.b.c/"),
+        ("http://[2001:DB8:0:0:0:0:0:1]/", "http://[2001:db8::1]/"),
+        ("http://[::ffff:1.2.3.4]/", "http://[::ffff:102:304]/"),
+        ("http://[1:2:0:0:5:0:0:0]/", "http://[1:2:0:0:5::]/"),
+    ]
+    for (given, want) in cases { assert bleedability.url.resolve("https://ex.com/", given) == want }
+    for bad in ["http://256.1.1.1/", "http://1.2.3.4.5/", "http://a.0x10/", "http://[::g]/", "http://[1:2]/", "http://[1::2::3]/"] {
+        assert bleedability.url.resolve("https://ex.com/", bad) == bad
+    }
+}
