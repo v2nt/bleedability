@@ -42,6 +42,9 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         if !d.tune.compat {
             top = prefer_titled(mut d, f, top, titled)
             let narrow = top
+            // A `<font>` turned into a `div` is styling, not a section of the page.
+            while is_styling(d, top) && below_body(d, bleedability.arena.parent(d, top)) { top = bleedability.arena.parent(d, top) }
+            if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
             top = widen(mut d, f, page, top)
             widened = top != narrow
         }
@@ -613,6 +616,11 @@ priv fn below_body(d: bleedability.types.Doc, n: u32) -> bool {
     n != bleedability.types.NONE && bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) != "body"
 }
 
+/// Whether `n` was a `<font>`: no `div` has these attributes.
+priv fn is_styling(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_tag(d, n, "div") && (bleedability.arena.has_attr(d, n, "face") || bleedability.arena.has_attr(d, n, "size"))
+}
+
 /// Moves the top candidate up to a better ancestor.
 priv fn promote(mut d: bleedability.types.Doc, f: bleedability.types.Flags, first: u32, list: Vec<u32>) -> u32 {
     let top = first
@@ -720,7 +728,7 @@ priv struct Prose {
 /// blocks. What is gained must matter beside the winner's own text.
 priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, top: u32) -> u32 {
     // A winner that is a whole story has only other stories beside it.
-    if is_story(d, top) { return top }
+    if is_story(d, top) || is_only_body(d, page, top) { return top }
     let Prose { long: prose, plain, text } = measure_prose(d, f, page)
     let all = prose[page.to_u64()]
     if all < 500 || prose[top.to_u64()] * 3 >= all * 2 || (all - prose[top.to_u64()]) * 4 < plain[top.to_u64()] { return top }
@@ -751,6 +759,17 @@ priv fn drop_furniture(mut d: bleedability.types.Doc, f: bleedability.types.Flag
             n = bleedability.arena.next_skip(d, wide, n)
             continue
         }
+        if !wraps[n.to_u64()] && opens_comments(d, n) {
+            // Everything after the heading is the discussion, as far as its parent goes.
+            let after = n
+            while after != bleedability.types.NONE && after != top && !wraps[after.to_u64()] {
+                let next = d.nodes[after.to_u64()].next
+                n = bleedability.arena.next_skip(d, wide, after)
+                bleedability.arena.detach(mut d, after)
+                after = next
+            }
+            continue
+        }
         if !wraps[n.to_u64()] && bleedability.arena.is_element(d, n) && !bleedability.arena.is_tag(d, n, "pre") && is_furniture(d, f, n) {
             let next = bleedability.arena.next_skip(d, wide, n)
             bleedability.arena.detach(mut d, n)
@@ -761,6 +780,20 @@ priv fn drop_furniture(mut d: bleedability.types.Doc, f: bleedability.types.Flag
     }
 }
 
+/// A heading that only says that readers' comments or trackbacks follow, with or without their number.
+priv fn opens_comments(d: bleedability.types.Doc, n: u32) -> bool {
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    if tag != "h2" && tag != "h3" && tag != "h4" && tag != "h5" { return false }
+    if bleedability.heuristics.inner_len(d, n) > 40 { return false }
+    let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, n))
+    let words = ""
+    for w in said.split(" ") {
+        let t = js_trim(w)
+        if t != "" && !(t.byte(0) >= '0' && t.byte(0) <= '9') && t.byte(0) != '(' { words = if words == "" { t } else { "${words} ${t}" } }
+    }
+    words == "comments" || words == "comment" || words == "trackback" || words == "trackbacks" || words == "reader comments" || words == "leave a comment" || words == "post a comment"
+}
+
 /// An `article`, or a block whose class says it is one; what lies outside is not part of the story.
 priv fn is_story(d: bleedability.types.Doc, n: u32) -> bool {
     if bleedability.arena.tag_of(d, n) == "article" { return true }
@@ -769,6 +802,25 @@ priv fn is_story(d: bleedability.types.Doc, n: u32) -> bool {
         if t == "article" || t == "post" || t == "hentry" || t == "h-entry" || t == "story" { return true }
     }
     false
+}
+
+/// Whether `n` has a class that names the text of a post, and no other block on the page has it.
+priv fn is_only_body(d: bleedability.types.Doc, page: u32, n: u32) -> bool {
+    let name = body_name(d, n)
+    if name == "" { return false }
+    let c = bleedability.arena.next_in(d, page, page)
+    while c != bleedability.types.NONE {
+        if c != n && body_name(d, c) == name { return false }
+        c = bleedability.arena.next_in(d, page, c)
+    }
+    true
+}
+
+priv fn body_name(d: bleedability.types.Doc, n: u32) -> str {
+    for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
+        if t == "entry" || t == "entry-content" || t == "entry-body" || t == "post-content" || t == "post-body" || t == "article-body" || t == "story-body" { return t.clone() }
+    }
+    ""
 }
 
 /// Whether `n` holds more than one `article`, as a front page or a list of teasers does.
@@ -837,7 +889,7 @@ pub fn is_furniture(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u
     let tag: view str = bleedability.arena.tag_of(d, n)
     if tag == "nav" || tag == "aside" || tag == "footer" || tag == "form" || tag == "dialog" || tag == "pre" || tag == "script" || tag == "style" || tag == "noscript" { return true }
     if tag != "div" && tag != "section" && tag != "ul" && tag != "ol" { return false }
-    named(d, n, "comment|disqus|reply|related|recirc|promo|share|social|newsletter|subscri|sidebar|teaser|footer|author|bio|advert|sponsor|recommend|popular|trending|cookie|consent|modal|popup|profile")
+    named(d, n, "comment|disqus|reply|related|recirc|promo|share|social|newsletter|subscri|sidebar|teaser|footer|author|bio|advert|sponsor|recommend|popular|trending|cookie|consent|modal|popup|profile|slideshow")
 }
 
 priv const BOILERPLATE: str = "comment|disqus|related|footer|sidebar|menu"

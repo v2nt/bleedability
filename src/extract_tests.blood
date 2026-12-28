@@ -653,3 +653,27 @@ test "an author profile above a short post is left out" {
     let a = run(loose("<div class=\"single\"><div id=\"profile\"><ol>${bio}${bio}${bio}${bio}${bio}</ol></div><div class=\"text\">${filler("only", 4)}</div></div>"))
     assert a.content.contains("The only report number 3") && !a.content.contains("customs house")
 }
+
+test "a font wrapper around part of an article does not cut off the rest" {
+    let opening = filler("opening", 2).replace("<p>", "<p><a name=\"x\">").replace("</p>", "</a></p>")
+    let a = run(loose("<div><b>Contents</b>${opening}<font face=\"Arial\" size=\"2\"><h2>Later part</h2><ul><li>One</li></ul>${filler("later", 8)}</font></div>"))
+    assert a.content.contains("The opening report") && a.content.contains("The later report")
+}
+
+test "the only post body on a page is not widened to its sidebar" {
+    let notes = "<p>This week in the harbour, we wrote notes, on many things, and here they are.</p><p>There is more, and it is good, and you may read it all, in the notes below.</p>"
+    for i in 0..8 {
+        notes = "${notes}<p><a href=\"/n${i}\">Harbour note number ${i}, on the walls, the tides and the tables</a> by a keeper.</p>"
+    }
+    let side = ""
+    for i in 0..6 { side = "${side}<div><div><div>${filler("event", 1)}</div></div></div>" }
+    let a = run(loose("<div><p>Older | Main</p><div class=\"entry\"><h2>Notes</h2><div class=\"entry-body\">${notes}</div><h3>TrackBack</h3><p>Listed below.</p></div></div><div>${side}</div>"))
+    assert a.content.contains("Harbour note number 3") && !a.content.contains("The event report")
+}
+
+test "the discussion after a comments heading is not taken in when widening" {
+    let remarks = ""
+    for i in 0..8 { remarks = "${remarks}<table><tr><td>Author: Reader</td></tr><tr><td>${filler("remark", 1)}</td></tr></table>" }
+    let a = run(loose("<div><h2>Harbour news</h2><div>${filler("first", 6)}</div></div><h3>9 Comments</h3><div>${remarks}</div>"))
+    assert a.content.contains("The first report") && !a.content.contains("The remark report")
+}
