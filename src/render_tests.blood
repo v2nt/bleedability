@@ -200,7 +200,6 @@ priv fn titled_as(p: str, title: str, md: str, plain: str, tune: bleedability.ty
 
 test "a first paragraph over the limit is cut between words" {
     let a = bleedability.types.Article { ok: true, title: "T", markdown: "One **two *three four five** six* [a link here](https://e.example/x \"t t\") `a b` seven eight nine ten eleven twelve thirteen fourteen\n\nEnd.\n" }
-    let full = render(a, .Md, false, Shape { title: true })
     for n in 98..150 {
         let out = render(a, .Md, false, Shape { title: true, max_chars: n })
         assert chars(out, 0, out.len()) <= n
