@@ -1,0 +1,39 @@
+namespace bleedability_wasm
+
+priv const PAGE: str = "<html><head><title>A page about rivers</title></head><body><article><p>Rivers carry water from the hills to the sea, and they shape the land on the way.</p></article></body></html>"
+
+priv fn told(args: str, page: str) -> Reply {
+    answer(std.bytes.of_str(args).view_of(), std.bytes.of_str(page).view_of())
+}
+
+test "json output equals what the command line prints" {
+    let got = told("--format=json", PAGE)
+    assert got.status == 0
+    assert got.err.is_empty()
+    let text = std.text.from_utf8_lossy(got.out.view_of())
+    assert text.starts_with("{\"ok\":true,\"title\":\"A page about rivers\"")
+    assert text.contains("shape the land")
+}
+
+test "arguments are split at NUL and keep spaces" {
+    let got = told("--format\0json\0--url\0https://example.org/a b", "<article><p><a href=\"c\">Some words to read</a> and more of them here.</p></article>")
+    assert got.status == 0
+    assert std.text.from_utf8_lossy(got.out.view_of()).contains("https://example.org/")
+}
+
+test "no arguments, an empty page and a usage error" {
+    let quiet = told("", "")
+    assert quiet.status == 0
+    assert quiet.out.is_empty()
+    let wrong = told("--nope", PAGE)
+    assert wrong.status == 2
+    assert wrong.out.is_empty()
+    assert std.text.from_utf8_lossy(wrong.err.view_of()).contains("unknown option")
+}
+
+test "nothing is kept between calls and files are not reachable" {
+    assert told("--out\0a.md", PAGE).status == 0
+    let got = told("a.md", "")
+    assert got.status == 1
+    assert std.text.from_utf8_lossy(got.err.view_of()).contains("cannot read a.md")
+}

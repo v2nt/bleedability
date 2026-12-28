@@ -1,0 +1,28 @@
+{
+  "name": "bleedability",
+  "version": "0.1.0",
+  "description": "Extract the readable article from an HTML page as Markdown, HTML, text or JSON. A Mozilla Readability port in WebAssembly, without a DOM.",
+  "keywords": ["readability", "article", "extract", "html", "markdown", "reader-mode", "wasm"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/v2nt/bleedability.git", "directory": "npm" },
+  "type": "module",
+  "sideEffects": false,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "workerd": "./workerd.js",
+      "browser": "./browser.js",
+      "default": "./node.js"
+    },
+    "./core": { "types": "./core.d.ts", "default": "./core.js" },
+    "./bleedability.wasm": "./dist/bleedability.wasm"
+  },
+  "files": ["core.js", "core.d.ts", "index.d.ts", "node.js", "browser.js", "workerd.js", "dist/bleedability.wasm", "LICENSE", "THIRD-PARTY-NOTICES.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build-wasm.mjs",
+    "prepack": "node scripts/prepack.mjs",
+    "test": "node --test"
+  }
+}
