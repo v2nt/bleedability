@@ -191,6 +191,18 @@ try {
   r = run("a.html", "--out", "io/locked.md");
   check("writable output is replaced", r.status === 0 && read("io/locked.md") === plain, r.status + r.stderr);
 
+  if (process.platform === "win32") skip("permissions of output files", "Windows has no mode bits");
+  else {
+    const mode = name => fs.statSync(at_tmp(name)).mode & 0o777;
+    const usual = 0o666 & ~process.umask();
+    const made = [run("a.html", "--out", "io/new.md"), run("a.html", "--out", "io/kept.md", "--no-clobber")];
+    check("new output has the usual permissions", made.every(x => x.status === 0) && mode("io/new.md") === usual && mode("io/kept.md") === usual, `${mode("io/new.md").toString(8)} ${mode("io/kept.md").toString(8)}`);
+    put("io/private.md", "old");
+    fs.chmodSync(at_tmp("io/private.md"), 0o600);
+    r = run("a.html", "--out", "io/private.md");
+    check("replaced output keeps its permissions", r.status === 0 && mode("io/private.md") === 0o600 && read("io/private.md") === plain, mode("io/private.md").toString(8));
+  }
+
   put("io/real.md", "old");
   if (link("real.md", "io/link.md", "file")) {
     link("fresh.md", "io/dangling.md", "file");

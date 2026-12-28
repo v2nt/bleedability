@@ -588,7 +588,9 @@ priv fn stdin_is(path: str) -> bool needs { std.sys.Fs } {
 
 /// Writes `text` to `path`; returns why it could not, or "".
 /// Like `cp` and `>`, it writes to the file a symbolic link leads to and refuses a read-only file.
-/// `Fs.write` replaces atomically through an exclusively created sibling file. With `keep`,
+/// Both writes below replace in one step through an exclusively created sibling file. `Fs.write` keeps
+/// the permissions of an existing file, but waits for the disk and makes new files private to the user;
+/// `Fs.write_atomic` gives new files the usual permissions. With `keep`,
 /// anything already at `path`, even a broken link, is left alone.
 priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sys.Stdio } {
     let target = real(path)
@@ -610,7 +612,11 @@ priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sy
         if keep {
             publish(path, text)?
         } else {
-            std.sys.Fs.write(target, std.bytes.of_str(text))?
+            if found is .Ok(_) {
+                std.sys.Fs.write(target, std.bytes.of_str(text))?
+            } else {
+                std.sys.Fs.write_atomic(target, std.bytes.of_str(text).view_of())?
+            }
         }
         ""
     } catch {
