@@ -19,3 +19,46 @@ test "the title goes first when asked for" {
     assert render(a, .Text, false, Shape { title: true }) == "Café — naïve\n\nBody.\n"
     assert render(bleedability.types.Article { ok: true, markdown: "Body.\n" }, .Md, false, Shape { title: true }) == "Body.\n"
 }
+
+priv fn page(body: str, opts: bleedability.types.Options) -> bleedability.types.Article {
+    let p = "<p>The river rose again in the night, and by morning, when the keeper came down, the lower field was gone, the fence with it, and the road.</p>".repeat(6)
+    bleedability.extract.extract("<html><body><article>${p}${body}${p}</article></body></html>", opts)
+}
+
+priv fn compat() -> bleedability.types.Options {
+    bleedability.types.Options { tune: bleedability.types.Tune { compat: true } }
+}
+
+test "md listing languages from a GitHub box and data-lang" {
+    let box = "<div class=\"highlight highlight-source-shell notranslate\"><pre>npm install x</pre></div>"
+    let a = page(box, bleedability.types.Options {})
+    assert a.markdown.contains("\n```shell\nnpm install x\n```\n")
+    assert !a.content.contains("highlight")
+    let c = page(box, compat())
+    assert c.markdown.contains("\n```\nnpm install x\n```\n")
+    assert !c.content.contains("shell")
+    assert page("<pre><code data-lang=\"rust\">fn main() {}</code></pre>", bleedability.types.Options {}).markdown.contains("\n```rust\nfn main() {}\n")
+    assert page("<pre data-lang=\"c`++\"><code>x = 1</code></pre>", bleedability.types.Options {}).markdown.contains("\n```c++\nx = 1\n")
+    assert page("<pre><code data-lang=\"Plain\">x = 1</code></pre>", bleedability.types.Options {}).markdown.contains("\n```\nx = 1\n")
+    assert page("<pre><code data-lang=\"rust\">x = 1</code></pre>", compat()).markdown.contains("\n```\nx = 1\n")
+}
+
+test "md large inlined pictures leave their alt text" {
+    let big = "iVBORw0KGgoAAAANSUhEUgAA".repeat(2200)
+    let img = "<p>Before <img alt=\"A flooded field\" src=\"data:image/png;base64,${big}\"> after.</p>"
+    let a = page(img, bleedability.types.Options {})
+    assert !a.markdown.contains("base64")
+    assert a.markdown.contains("Before A flooded field after.")
+    assert page(img, compat()).markdown.contains("![A flooded field](data:image/png;base64,iVBOR")
+    assert page("<p>An <img alt=\"icon\" src=\"data:image/png;base64,iVBORw0KGgo=\"> here.</p>", bleedability.types.Options {}).markdown.contains("![icon](data:image/png;base64,iVBORw0KGgo=)")
+}
+
+test "md without links keeps text and structure" {
+    let src = "<h2>A <a href=\"https://e.example/h\">head</a></h2><ul><li><a href=\"https://e.example/a\">one <b>two</b></a></li><li>three</li></ul><p>See <a href=\"https://e.example/p\"><img alt=\"a map\" src=\"https://e.example/m.png\"></a> and <a href=\"https://e.example/c\"><code>f()</code></a>.</p>"
+    let a = page(src, bleedability.types.Options { keep_links: false })
+    assert !a.markdown.contains("e.example")
+    assert a.markdown.contains("## A head\n")
+    assert a.markdown.contains("- one **two**\n- three\n")
+    assert a.markdown.contains("See a map and `f()`.")
+    assert page(src, bleedability.types.Options {}).markdown.contains("[one **two**](https://e.example/a)")
+}

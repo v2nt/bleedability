@@ -65,6 +65,8 @@ priv struct Writer {
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
     images: bool = true
+    /// Write addresses. Without them a link is its text and an image its alt text.
+    links: bool = true
     /// The open data table, its width and position.
     table: u32 = 4294967295
     cols: u64 = 0
@@ -95,7 +97,7 @@ pub fn render(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Opt
 
 /// The shared block writer; `plain` drops all Markdown syntax except list markers.
 pub fn write_doc(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Options, plain: bool) -> str {
-    let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone(), images: opts.keep_images, dollars: dollar_mode(d, root) }
+    let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone(), images: opts.keep_images, links: opts.keep_links, dollars: dollar_mode(d, root) }
     walk(mut w, d, root)
     brk(mut w, 2)
     if w.out.len() > 0 { w.out.push_byte(10) }
@@ -400,7 +402,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "a" => {
-            let url = link_url(w.base, bleedability.arena.attr(d, n, "href"))
+            let url = address(w, bleedability.arena.attr(d, n, "href"))
             if url.len() > 0 && !w.plain {
                 let title = title_of(bleedability.arena.attr(d, n, "title"))
                 push_mark(mut w, 4, "[", "](${url}${title})", n)
@@ -580,7 +582,7 @@ priv fn uncover(mut spans: Vec<u64>, from: u64) {
 
 /// One cell's content as a line of Markdown, inside the markers open around the table.
 priv fn cell_line(w: Writer, d: bleedability.types.Doc, cell: u32) -> str {
-    let c = Writer { plain: false, out: std.bytes.Bytes.new(), base: w.base.clone(), images: w.images, dollars: w.dollars, table: w.table, oneline: 1, bol: false }
+    let c = Writer { plain: false, out: std.bytes.Bytes.new(), base: w.base.clone(), images: w.images, links: w.links, dollars: w.dollars, table: w.table, oneline: 1, bol: false }
     for k in 0..w.marks.len() {
         if !w.marks[k].closing { c.marks.push(Mark { kind: w.marks[k].kind, head: w.marks[k].head.clone(), tail: w.marks[k].tail.clone(), node: w.marks[k].node }) }
     }
@@ -869,6 +871,10 @@ priv fn drawing(mut w: Writer, d: bleedability.types.Doc, root: u32) {
     }
 }
 
+priv fn address(w: Writer, href: str) -> str {
+    if w.links { link_url(w.base, href) } else { "" }
+}
+
 priv fn link_url(base: str, href: str) -> str {
     let a: u64 = 0
     while a < href.len() && href.byte(a) <= 32 { a += 1 }
@@ -972,7 +978,7 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "a") {
-            let url = link_url(w.base, bleedability.arena.attr(d, n, "href"))
+            let url = address(w, bleedability.arena.attr(d, n, "href"))
             if !url.is_empty() && !seen.contains(url) {
                 let _ = seen.insert(url.clone(), ())
                 let name = short_text(d, n, true)
@@ -1022,7 +1028,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
     let some = false
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, n, "a") && !link_url(w.base, bleedability.arena.attr(d, n, "href")).is_empty() {
+        if bleedability.arena.is_tag(d, n, "a") && !address(w, bleedability.arena.attr(d, n, "href")).is_empty() {
             let text = bleedability.arena.text_content(d, n)
             if !text.trim().is_empty() {
                 parts.push((text, n))
@@ -1050,7 +1056,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
             code_span(mut w, before)
         }
         if link == bleedability.types.NONE { continue }
-        let url = link_url(w.base, bleedability.arena.attr(d, link, "href"))
+        let url = address(w, bleedability.arena.attr(d, link, "href"))
         let title = title_of(bleedability.arena.attr(d, link, "title"))
         push_mark(mut w, 4, "[", "](${url}${title})", link)
         code_span(mut w, text)
@@ -1063,7 +1069,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let link = sole_link(d, n)
     if link != bleedability.types.NONE {
-        let url = link_url(w.base, bleedability.arena.attr(d, link, "href"))
+        let url = address(w, bleedability.arena.attr(d, link, "href"))
         if !url.is_empty() {
             let title = title_of(bleedability.arena.attr(d, link, "title"))
             push_mark(mut w, 4, "[", "](${url}${title})", n)
@@ -1545,6 +1551,13 @@ priv fn language(classes: str) -> str {
     ""
 }
 
+/// The info string from a `data-lang` value; the names for "no language" give none.
+priv fn data_lang(value: str) -> str {
+    let name = bleedability.heuristics.lower(value.trim())
+    if name == "text" || name == "plain" { return "" }
+    language("lang-${name}")
+}
+
 priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let text = pre_text(d, n)
     let end = text.len()
@@ -1576,6 +1589,10 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         let lang = language(bleedability.arena.attr(d, n, "class"))
         let code = bleedability.arena.first_element(d, n)
         if lang.len() == 0 && code != bleedability.types.NONE { lang = language(bleedability.arena.attr(d, code, "class")) }
+        if !d.tune.compat {
+            if lang.len() == 0 { lang = data_lang(bleedability.arena.attr(d, n, "data-lang")) }
+            if lang.len() == 0 && code != bleedability.types.NONE { lang = data_lang(bleedability.arena.attr(d, code, "data-lang")) }
+        }
         w.hold = true
         raw(mut w, "${ticks}${lang}")
         w.hold = false
@@ -1661,6 +1678,9 @@ priv fn title_of(title: str) -> str {
     out.to_str() ?? ""
 }
 
+/// Longest `data:` image address written, in bytes: room for a small icon.
+priv const MAX_DATA_URL: u64 = 1024
+
 priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let alt = collapse(bleedability.arena.attr(d, n, "alt"))
     if w.plain {
@@ -1684,7 +1704,9 @@ priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         }
         if !other.is_empty() { url = other }
     }
-    if url.is_empty() {
+    // A page's inlined picture is of no use to a reader of text and can be most of the output.
+    if !d.tune.compat && url.len() > MAX_DATA_URL && bleedability.serialize_html.data_url(url.clone()) { url = "" }
+    if url.is_empty() || !w.links {
         words(mut w, " ${alt} ")
         return
     }
@@ -1694,10 +1716,10 @@ priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
 }
 
 priv fn media(mut w: Writer, d: bleedability.types.Doc, n: u32) {
-    let src = link_url(w.base, bleedability.arena.attr(d, n, "src"))
+    let src = address(w, bleedability.arena.attr(d, n, "src"))
     let c = bleedability.arena.first_element(d, n)
     while src.len() == 0 && c != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, c, "source") { src = link_url(w.base, bleedability.arena.attr(d, c, "src")) }
+        if bleedability.arena.is_tag(d, c, "source") { src = address(w, bleedability.arena.attr(d, c, "src")) }
         c = bleedability.arena.next_element(d, c)
     }
     if src.len() == 0 { return }
