@@ -331,3 +331,12 @@ test "comments under an article stay when asked for" {
     o.tune.compat = true
     assert !bleedability.extract.extract(html, o).content.contains("Reply1 ")
 }
+
+test "posts marked as comments in schema.org terms are the replies of a thread" {
+    let posts = ""
+    for i in 0..12 {
+        posts = "${posts}<div class=\"topic-body\" itemprop=\"comment\"><div class=\"meta\"><a href=\"/u\">user$i</a></div><div class=\"post\"><p>Reply$i ${sentence(3)}</p><p>${sentence(2)}</p></div></div>"
+    }
+    let got = full("<div id=\"wrap\"><h1>A topic</h1><div class=\"topic\"><p>Openingpost ${sentence(5)}</p><p>${sentence(3)}</p></div>$posts</div>", false)
+    assert got.contains("Openingpost") && got.contains("Reply0 ") && got.contains("Reply11 ")
+}
