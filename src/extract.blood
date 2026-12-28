@@ -55,6 +55,8 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
         flatten_shadow(mut d)
         if mode == UNHIDE { unhide(mut d) }
         if mode == NOSCRIPT { open_noscript(mut d) }
+        bleedability.codeblocks.mark(mut d)
+        bleedability.math.mark(mut d)
     }
     d
 }
@@ -664,14 +666,24 @@ priv fn is_punct(c: u32) -> bool {
     (c >= 0x21 && c <= 0x2f) || (c >= 0x3a && c <= 0x40) || (c >= 0x5b && c <= 0x60) || (c >= 0x7b && c <= 0x7e) || (c >= 0x2010 && c <= 0x205e)
 }
 
-/// Minutes at 200 words (or 400 CJK characters) per minute, rounded up.
+/// Thai, Lao, Burmese and Khmer, which put no spaces between words.
+priv fn is_unspaced(c: u32) -> bool {
+    (c >= 0x0e00 && c <= 0x0eff) || (c >= 0x1000 && c <= 0x109f) || (c >= 0x1780 && c <= 0x17ff) || (c >= 0xa9e0 && c <= 0xa9ff) || (c >= 0xaa60 && c <= 0xaa7f)
+}
+
+/// Minutes at 200 words, 400 CJK characters or 800 Thai, Lao, Khmer or Burmese code points per
+/// minute, rounded up. The last is an estimate: about four code points to a word.
 pub fn reading_time(text: str) -> u64 {
     let words: u64 = 0
     let cjk: u64 = 0
+    let unspaced: u64 = 0
     let in_word = false
     for c in text.chars() {
         if is_cjk(c) {
             cjk += 1
+            in_word = false
+        } else if is_unspaced(c) {
+            unspaced += 1
             in_word = false
         } else if bleedability.arena.is_space(c) || is_wide_punct(c) {
             in_word = false
@@ -680,5 +692,5 @@ pub fn reading_time(text: str) -> u64 {
             in_word = true
         }
     }
-    (words * 2 + cjk + 399) / 400
+    (words * 4 + cjk * 2 + unspaced + 799) / 800
 }
