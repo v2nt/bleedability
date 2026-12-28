@@ -194,7 +194,8 @@ try {
   if (process.platform === "win32") skip("permissions of output files", "Windows has no mode bits");
   else {
     const mode = name => fs.statSync(at_tmp(name)).mode & 0o777;
-    const usual = 0o666 & ~process.umask();
+    // Blood creates files as 0644, so a umask of 0002 does not make them writable for the group.
+    const usual = 0o644 & ~process.umask();
     const made = [run("a.html", "--out", "io/new.md"), run("a.html", "--out", "io/kept.md", "--no-clobber")];
     check("new output has the usual permissions", made.every(x => x.status === 0) && mode("io/new.md") === usual && mode("io/kept.md") === usual, `${mode("io/new.md").toString(8)} ${mode("io/kept.md").toString(8)}`);
     put("io/private.md", "old");

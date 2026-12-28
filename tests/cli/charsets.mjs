@@ -14,8 +14,13 @@ const extra = {
   "euc-jp": [[0x8f, 0xb0, 0xa1], [0x8f, 0xb0, 0x41], [0x8e, 0xb1]],
 };
 const jp = [0x1b, 0x24, 0x42, 0x46, 0x7c, 0x4b, 0x5c, 0x1b, 0x28, 0x4a, 0x5c, 0x1b, 0x28, 0x42, 0x2e];
+// Node 22 has no decoder for this one; Node 24 does.
+const optional = ["iso-8859-16"];
+const known_here = (name) => { try { return !!new TextDecoder(name); } catch { return false; } };
+const absent = optional.filter((name) => !known_here(name));
 let bad = 0;
 for (const name of [...singles, ...pairs, "iso-2022-jp"]) {
+  if (absent.includes(name)) { console.log(`SKIP ${name}: this Node cannot decode it`); continue; }
   const cells = [];
   if (singles.includes(name)) for (let x = 0x80; x < 256; x++) cells.push([x]);
   if (pairs.includes(name)) for (let x = 0x80; x < 256; x++) for (let y = 0x40; y < 256; y++) cells.push([x, y]);
@@ -37,5 +42,5 @@ for (const name of [...singles, ...pairs, "iso-2022-jp"]) {
   });
   if (miss || run.status) { bad++; console.log(`${name}: ${miss} of ${cells.length} differ, exit ${run.status}: ${first}`); }
 }
-console.log(bad ? `${bad} encodings differ` : `PASS ${singles.length + pairs.length + 1} encodings`);
+console.log(bad ? `${bad} encodings differ` : `PASS ${singles.length + pairs.length + 1 - absent.length} encodings`);
 process.exit(bad ? 1 : 0);
