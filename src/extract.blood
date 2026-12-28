@@ -464,18 +464,9 @@ priv fn is_streamed_extra(d: bleedability.types.Doc, s: u32) -> bool {
     let c = bleedability.arena.first_element(d, s)
     if c == bleedability.types.NONE { return false }
     let names = "${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}"
-    let bytes = std.bytes.Bytes.new()
-    // Word by word, `relatedPosts` as two: a commentary is no comment, and "unrelated" is not related.
-    for i in 0..names.len() {
-        let b = names.byte(i)
-        if b >= 'A' && b <= 'Z' && i > 0 && names.byte(i - 1) >= 'a' && names.byte(i - 1) <= 'z' { bytes.push_byte(32) }
-        bytes.push_byte(if b == '-' || b == '_' || b == ':' || b == '/' { 32 } else { b })
-    }
-    for word in bleedability.heuristics.lower(bytes.to_str() ?? "").split_whitespace() {
-        for start in ["pingback", "recommend", "related", "sponsor", "newsletter"] {
-            if word.starts_with(start) { return true }
-        }
-        if word.starts_with("comment") && !word.starts_with("commentar") && !word.starts_with("commentat") { return true }
+    let low = bleedability.heuristics.whole_words(bleedability.heuristics.lower(names))
+    for part in ["comment", "pingback", "recommend", "related", "sponsor", "newsletter"] {
+        if low.contains(part) { return true }
     }
     false
 }

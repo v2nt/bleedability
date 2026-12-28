@@ -77,9 +77,9 @@ priv fn holds(t: [u8], word: [u8]) -> bool {
 /// `names` without the words that only contain the name of page furniture: a commentary is no comment, and
 /// "unrelated" is not related.
 pub fn whole_words(names: str) -> str {
-    if !has_any(names, "ommentar|ommentat|nrelated") { return names.clone() }
+    if !has_any(names, "ommentar|ommentat|nrelated|rrelated") { return names.clone() }
     let low = lower(names)
-    for word in ["commentary", "commentaries", "commentator", "unrelated"] { low = low.replace(word, "words") }
+    for word in ["commentary", "commentaries", "commentator", "unrelated", "correlated", "interrelated"] { low = low.replace(word, "words") }
     low
 }
 
@@ -256,7 +256,8 @@ pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Fla
     if !f.weight_classes { return 0.0 }
     let cls: view str = bleedability.arena.attr(d, n, "class")
     let cw = if d.tune.compat { name_weight(cls) } else { name_weight(whole_words(scrub_class(cls))) }
-    cw + name_weight(bleedability.arena.attr(d, n, "id"))
+    if d.tune.compat { return cw + name_weight(bleedability.arena.attr(d, n, "id")) }
+    cw + name_weight(whole_words(bleedability.arena.attr(d, n, "id").to_owned()))
 }
 
 /// A running UTF-16 length of `_getInnerText`: `total` so far and whether white space is pending.

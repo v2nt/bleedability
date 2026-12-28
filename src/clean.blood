@@ -1649,6 +1649,12 @@ priv fn is_safe_srcset(v: str, image: bool) -> bool {
             i += 1
             continue
         }
+        // Readability leaves a Unicode space before an address; the check is for what follows it.
+        let gap = js_space(v, i)
+        if gap > 0 {
+            i += gap
+            continue
+        }
         let end = i
         while end < n && !is_ascii_space(v.byte(end)) { end += 1 }
         let last = end

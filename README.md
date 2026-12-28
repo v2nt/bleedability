@@ -224,7 +224,7 @@ Tell me plainly whether it's faster and cleaner for my pages—including any cas
 
 ## Untrusted input
 
-Scripts, event handlers, and `javascript:` and similar URLs in links and sources are removed from HTML output (an image's `srcset` and `data-src`, which cannot run them, are kept as they are), and Markdown output escapes text that would become markup. This is not a complete sanitiser. When you show pages from strangers, pass the HTML, or the HTML rendered from Markdown, through a dedicated sanitiser, and add a Content-Security-Policy as a second layer.
+Scripts, event handlers, and `javascript:` and similar URLs in links and sources are removed from HTML output (a `srcset` holding one is removed whole; an image's `data-src`, which cannot run it, is kept as it is), and Markdown output escapes text that would become markup. This is not a complete sanitiser. When you show pages from strangers, pass the HTML, or the HTML rendered from Markdown, through a dedicated sanitiser, and add a Content-Security-Policy as a second layer.
 
 Embedded videos, iframes and remote images can remain and will contact their hosts when displayed. `--no-images` does not prevent that for other embeds, so it is not a privacy control. For services, set `--max-bytes`, `--max-nodes` and a process timeout.
 

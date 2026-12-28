@@ -1513,7 +1513,7 @@ priv fn punct_at(s: str, i: u64) -> u64 {
     let c = s.byte(i)
     if c == 92 && i + 1 < s.len() { return 2 }
     // `<` after an address.
-    if c == 38 && i + 4 <= s.len() && s[i..i + 4] == "&lt;" { return 4 }
+    if c == 38 && i + 4 <= s.len() && s.byte(i + 1) == 'l' && s.byte(i + 2) == 't' && s.byte(i + 3) == 59 { return 4 }
     if c > 32 && c < 127 && !is_alnum(c) && c != 91 { return 1 }
     let width: u64 = 0
     if c == 194 || c == 195 {
@@ -1552,6 +1552,8 @@ priv fn fix_closer(mut w: Writer, tail: u64, next: str) {
     let end = w.out.len()
     let at = end - tail
     let stop = at
+    // Before the last sign alone: between two signs a marker closes too.
+    let last = at
     let from = w.piece_at
     let to = w.piece_end
     let passed = false
@@ -1566,16 +1568,21 @@ priv fn fix_closer(mut w: Writer, tail: u64, next: str) {
             at -= 1
         } else if wide > 0 {
             at -= wide
+            if last == stop { last = at }
         } else if c == 59 && at >= 4 && w.out.view_of()[at - 2] == 116 && w.out.view_of()[at - 3] == 108 && w.out.view_of()[at - 4] == 38 {
             at -= 4
         } else if c > 32 && c < 127 && !is_alnum(c) && c != 42 && c != 126 && (!passed || (c != 93 && c != 41 && c != 96 && c != 36)) {
             at -= 1
+            if last == stop && c != 59 && !passed && at > 0 && w.out.view_of()[at - 1] != 92 { last = at }
         } else {
             break
         }
     }
     // Nothing would be left between the markers.
-    if at > 0 && (w.out.view_of()[at - 1] == 42 || w.out.view_of()[at - 1] == 126) { return }
+    if at > 0 && (w.out.view_of()[at - 1] == 42 || w.out.view_of()[at - 1] == 126) {
+        if last == stop || last <= at { return }
+        at = last
+    }
     if at > 0 && at < stop && w.out.view_of()[at - 1] > 32 { w.fixes.push((at, stop, end)) }
 }
 

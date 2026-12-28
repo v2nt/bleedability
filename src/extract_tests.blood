@@ -1060,6 +1060,24 @@ priv fn run_at(html: str, url: str, compat: bool) -> bleedability.types.Article 
     bleedability.extract.extract(html, bleedability.types.Options { url: url.clone(), tune: bleedability.types.Tune { compat: compat } })
 }
 
+test "two notes in one stated block stay two, a note in a table row stays a row" {
+    let page = "<html><body><article>${prose("Main")}<p>One<sup><a href=\"#n1\">1</a></sup> and two<sup><a href=\"#n2\">2</a></sup>.</p>${prose("Next")}DEF</article></body></html>"
+    let md = run(page.replace("DEF", "<aside epub:type=\"footnote\"><p id=\"n1\">First source.</p><p id=\"n2\">Second source.</p></aside>")).markdown
+    assert md.contains("[^1]: First source.") && md.contains("[^2]: Second source.")
+    let row = run(page.replace("DEF", "<table><tr id=\"n1\" role=\"doc-footnote\"><td>1</td><td>The source.</td></tr></table>")).markdown
+    assert row.contains("| 1 | The source. |")
+}
+
+test "a long text for screen readers is kept" {
+    let page = "<html><body><main><p>Short intro for the graphic.</p><section class=\"visually-hidden\"><h2>Transcript</h2>${prose("Spoken")}${prose("Later")}</section></main></body></html>"
+    assert run(page).text_content.contains("Spoken paragraph number 0")
+}
+
+test "an id named a commentary is not taken for comments" {
+    let page = "<html><body><div id=\"editorial-commentary\">${prose("Main")}</div></body></html>"
+    assert run(page).text_content.contains("Main paragraph number 0")
+}
+
 test "a footnote is found by its decoded address and by its role" {
     let page = "<html><body><article>${prose("Main")}<p>A claim, with support<a role=\"doc-noteref\" href=\"#REF\">1</a>, stands here.</p>${prose("Next")}DEF</article></body></html>"
     let list = "<section role=\"doc-endnotes\"><ol><li id=\"fn:one\"><p>The source says so, plainly.</p></li></ol></section>"
@@ -1077,7 +1095,7 @@ test "streamed text named a commentary is kept, related articles are not" {
     for name in ["analysis", "editorial-commentary", "weather-unrelated-to-fiction"] {
         assert run(page.replace("NAME", name)).text_content.contains("Streamed paragraph number 0")
     }
-    for name in ["related-articles", "relatedPosts", "post-comments", "newsletter-signup"] {
+    for name in ["related-articles", "relatedPosts", "post-comments", "newsletter-signup", "articlecomments", "youmaylikerecommended"] {
         assert !run(page.replace("NAME", name)).text_content.contains("Streamed")
     }
 }
@@ -1126,6 +1144,9 @@ test "srcset addresses are found whatever the descriptor" {
     assert run_at(page.replace("SET", "close.jpg 1e0x, wide,1.jpg 100w 50h, d.jpg"), at, false).content.contains("srcset=\"${to}close.jpg 1e0x, ${to}wide,1.jpg 100w 50h, ${to}d.jpg\"")
     // Readability's pattern takes the exponent and a capital width for addresses.
     assert run_at(page.replace("SET", "close.jpg 1e0x, wide.jpg 2x"), at, true).content.contains("srcset=\"close.jpg ${to}1e0x, ${to}wide.jpg 2x\"")
+    // Readability leaves a Unicode space before an address, which is no reason to drop the whole list.
+    assert run_at(page.replace("SET", "a.jpg 1x,&nbsp;b.jpg 2x"), at, true).content.contains("b.jpg 2x")
+    assert !run_at(page.replace("SET", "a.jpg 1x, &nbsp;javascript:alert(1) 2x"), at, true).content.contains("srcset")
     assert run_at(page.replace("SET", "close.jpg 100W, wide.jpg 2x"), at, true).content.contains("srcset=\"close.jpg ${to}100W, ${to}wide.jpg 2x\"")
     assert run_at(page.replace("SET", "close.jpg\u{a0}2x"), at, true).content.contains("srcset=\"${to}close.jpg&nbsp;2x\"")
 }

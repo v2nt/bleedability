@@ -37,8 +37,13 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     if !bleedability.arena.is_any(d, n, "|div|span|p|ul|details-menu|section|article|") { return false }
     let hint = role == "tooltip"
     let hidden = false
+    let menu = false
     for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
-        if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" || t == "dropdown-menu" { hidden = true }
+        if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" { hidden = true }
+        if t == "dropdown-menu" {
+            hidden = true
+            menu = true
+        }
         if t == "tooltip" || t.starts_with("tooltip_") || t.contains("-tooltip-") { hint = true }
     }
     if !hidden && !hint { return false }
@@ -50,7 +55,8 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
         c = bleedability.arena.next_in(d, n, c)
     }
     // A hint is short; a tooltip with a whole paragraph describes something, as in a calendar of events.
-    hidden || bleedability.heuristics.inner_len(d, n) <= 200
+    // So is a label for screen readers; more than that is a transcript or a description of a picture.
+    menu || bleedability.heuristics.inner_len(d, n) <= if hidden { 500 } else { 200 }
 }
 
 /// Detaches the controls of `page`. `put_back` undoes it with the result: each control and what followed it.

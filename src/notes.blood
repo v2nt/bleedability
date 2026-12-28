@@ -82,6 +82,20 @@ priv fn is_stated_note(d: bleedability.types.Doc, n: u32) -> bool {
     any_word(kinds, "|doc-footnote|doc-endnote|footnote|endnote|rearnote|")
 }
 
+/// Whether the block `n` around `target` may hold several notes: something else in it has an id, or it is
+/// too long to tell.
+priv fn holds_other_ids(d: bleedability.types.Doc, n: u32, target: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    let seen: u64 = 0
+    while c != bleedability.types.NONE {
+        seen += 1
+        if seen > 256 { return true }
+        if c != target && bleedability.arena.is_element(d, c) && bleedability.arena.attr(d, c, "id") != "" { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
 /// The block that holds the note whose anchor is `target`, or NONE.
 priv fn note_block(d: bleedability.types.Doc, target: u32, id: str, marked: bool) -> u32 {
     let low = id.lower()
@@ -89,7 +103,10 @@ priv fn note_block(d: bleedability.types.Doc, target: u32, id: str, marked: bool
     let c = target
     for _ in 0..CLIMB {
         if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) || bleedability.arena.is_tag(d, c, "body") { break }
-        if is_stated_note(d, c) && !bleedability.arena.is_any(d, c, "|a|span|sup|td|") { return c }
+        if is_stated_note(d, c) && !bleedability.arena.is_any(d, c, "|a|span|sup|td|th|tr|tbody|table|") {
+            if c == target || !holds_other_ids(d, c, target) { return c }
+            break
+        }
         if bleedability.arena.is_tag(d, c, "li") { break }
         c = bleedability.arena.parent(d, c)
     }

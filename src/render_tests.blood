@@ -165,6 +165,15 @@ test "md text beside a marker does not change it" {
     assert plain_page("<p>claim<sup><a href=\"https://a.b/c\">1</a></sup> stands</p>").contains("claim[1](https://a.b/c) stands")
 }
 
+test "md an ampersand before a wide character opens no emphasis" {
+    assert plain_page("<p>Q<b>&amp;A\u{96C6}</b></p>").contains("Q&**A\u{96C6}**")
+    assert plain_page("<p>Q<b>&amp;\u{96C6}\u{96C6}</b></p>").contains("Q&**\u{96C6}\u{96C6}**")
+}
+
+test "md a marker closes between two signs when nothing else is inside" {
+    assert plain_page("<p>x <b>\u{2260},</b>bar</p>").contains("**\u{2260}**,bar")
+}
+
 test "md a bare address takes no backslashes" {
     assert plain_page("<p>at http://x.y/*z*/w, or</p>").contains("at <http://x.y/*z*/w>, or")
     assert plain_page("<p>at http://x.y/*z*, or</p>").contains("at <http://x.y/*z>\\*, or")

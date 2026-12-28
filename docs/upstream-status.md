@@ -340,7 +340,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
-| A `section` or `article` meant for screen readers only is left out | default | `a section or article for screen readers only is left out` |
+| A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |
 
 ## Already covered (301)
 
