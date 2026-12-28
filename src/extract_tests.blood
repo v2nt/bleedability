@@ -1088,6 +1088,34 @@ test "compat: each of two noscript images replaces what stands before it" {
     assert a.content.contains("<img src=\"/one.png\" data-old-src=\"/zero.png\"><img src=\"/two.png\" data-old-src=\"/one.png\">")
 }
 
+/// The first attempt drops the sidebar, so the page is read again.
+priv fn reread(body: str) -> str {
+    run_compat("<title>Rivers and towns here</title><div class=sidebar>${body}</div>").content.clone()
+}
+
+test "compat: links and formatting open again after a paragraph closed them" {
+    assert reread("<p>w<a href=/q><br><br>one<br><br>two</a></p>").contains("<p><a href=\"/q\">two</a></p>")
+    assert !reread("34255 <br><br><i class=x><br><br><button size=1></button><s>").contains("<s>")
+    // At most three of the same element open again.
+    assert reread("<p>w<b><b><b><b><br><br>one<br><br>two</b></b></b></b></p>").contains("<p><b><b><b>two</b></b></b></p>")
+}
+
+test "compat: a paragraph inside any inline element ends the outer one when read again" {
+    // The old imitation had a list of elements and left an empty paragraph behind for these.
+    for tag in ["video", "audio", "canvas", "nobr", "acronym", "ruby", "output", "meter"] {
+        let html = reread("<p>w<${tag}><br><br>one two</${tag}></p>")
+        assert html.contains("one two") && !html.contains("<p></p>")
+    }
+}
+
+test "compat: formatting copied without end on the second reading is reported as a limit" {
+    let many = reread("${"<p><b><br><br>x</b></p>".repeat(4200)}")
+    assert many.split("<b>").len() == 4201
+    let o = bleedability.types.Options { char_threshold: 9999999, tune: bleedability.types.Tune { compat: true } }
+    let a = bleedability.extract.extract("<div class=sidebar><p><b class=${"k".repeat(20000)}>${"<br><br>x".repeat(3000)}</b></p></div>", o)
+    assert (a.limits & bleedability.types.LIMIT_FORMATTING) != 0
+}
+
 priv fn run_at(html: str, url: str, compat: bool) -> bleedability.types.Article {
     bleedability.extract.extract(html, bleedability.types.Options { url: url.clone(), tune: bleedability.types.Tune { compat: compat } })
 }
