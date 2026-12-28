@@ -1502,6 +1502,12 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         }
         return
     }
+    if !w.plain {
+        // The fence ends the last line, so only that line's own end goes; blank lines above it are code.
+        end = text.len()
+        if text.byte(end - 1) == 10 { end -= 1 }
+        if end > 0 && text.byte(end - 1) == 13 { end -= 1 }
+    }
     brk(mut w, 2)
     if w.oneline > 0 {
         if w.plain { words(mut w, text) } else { code_element(mut w, d, n) }

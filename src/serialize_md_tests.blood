@@ -204,3 +204,11 @@ test "md titles keep entities as text" {
     assert md("<p><img src=/i alt=\"&amp;#65;\" title=\"&amp;#65;\"></p>") == "![\\&#65;](/i \"\\&#65;\")\n"
     assert md("<p><code><a href=/u title=\"&amp;lt;\">x</a></code></p>") == "[`x`](/u \"\\&lt;\")\n"
 }
+
+test "md listings keep blank last lines" {
+    assert md("<pre><code>a\n\nb\n\n</code></pre>") == "```\na\n\nb\n\n```\n"
+    assert md("<pre>a\n\n\n</pre>") == "```\na\n\n\n```\n"
+    assert md("<pre>a</pre>") == "```\na\n```\n"
+    assert md("<pre>a&#13;&#10;&#13;&#10;</pre>") == "```\na\n\n```\n"
+    assert md("<pre>\n\n\n</pre>") == ""
+}
