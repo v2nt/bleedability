@@ -179,7 +179,7 @@ blood check && blood lint --dead && blood test
 blood test bleedability.extract_tests --fuzz 30s
 npm ci --prefix tests/oracle && npm ci --prefix tests/markdown
 node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text
-node tests/oracle/mutate.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --rounds 3 --seed 73 --min-exact 95
+for i in 0 1 2 3; do node tests/oracle/mutate.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --rounds 3 --seed 73 --shard $i/4 --min-exact 95 || break; done # four parts: one run can exceed Node's 2 GB heap
 node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --mode default --min-f1 0.99 --min-median 0.99 --min-title 95
 node tests/cli/cli.mjs --bin dist/bleedability
 node tests/cli/charsets.mjs dist/bleedability
