@@ -93,7 +93,7 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 | `--outline` | Print the metadata and each heading with its character offset in the full Markdown, instead of the article |
 | `--max-chars <n>` | Cut Markdown or text between blocks, never inside a listing, and end with a note that counts towards the limit |
 | `--metadata-only` | Metadata JSON without the body. It still runs the full extraction, so the fields are the same |
-| `--strict` | Exit 1, with nothing on stdout, if there is no readable article or the output would be empty |
+| `--strict` | Exit 1, with nothing on stdout, if the input is clearly Markdown or JSON, there is no readable article, or the output would be empty |
 | `--no-clobber` | Fail instead of replacing an existing output file |
 | `--manifest <path>` | With `--dir`, write JSON listing `written`, `failed` and `skipped` files |
 | `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` makes the same decision as Readability's `maxElemsToParse`, and stops while parsing unless a later `<frameset>` could still replace the body |
@@ -108,7 +108,9 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 
 Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, a FIFO or device as an output, skipped input (including linked directories and broken links), colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
 
-Existing output files are replaced unless you pass `--no-clobber`. `--out` follows symbolic links and refuses read-only files and its own input, including `< file`. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
+Existing output files are replaced unless you pass `--no-clobber`. `--out` follows symbolic links and refuses read-only files and its own input, including `< file`. With `--dir`, links and junctions below `--out` are refused, though `--out` itself may be one; an existing manifest stops a `--no-clobber` run before any page is written; and names that differ only by case are separate files where the file system allows it.
+
+Input that is clearly Markdown or JSON gives a warning, except with `--compat`; Markdown containing HTML tags is not detected. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
 
 `--format json` prints one object:
 
@@ -203,7 +205,7 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
 
-The first batch run over newly written files took 11.4 s: Windows Defender scans each new HTML file the first time a program opens it, about 50 ms a file, and `cat` and `type` pay the same. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
+The first batch run over newly written files took 11.4 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
 <details>
 <summary>Try it on your own pages with a coding agent</summary>
