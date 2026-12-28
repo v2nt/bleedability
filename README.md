@@ -124,7 +124,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Markdown and text:** tables with merged cells or block content become a list per row, and links inside code are listed after it. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time is too low for scripts without spaces, such as Thai.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
 - **Files:** `--no-clobber` writes directly, so a crash can leave a partial file. `bleedability < a.html --out a.html` is not detected. An output path that is a symbolic link to another file is replaced by a regular file; the target is not written. A read-only file can be replaced.
-- **Not tested:** Linux and the CI workflow. Symlinked paths and concurrent `--no-clobber` runs have been tested on macOS arm64 only.
+- **Not tested:** the CI workflow, ARM Linux and Intel Macs. Linux was tested on x86_64 only, with Ubuntu 22.04 under WSL2. Concurrent `--no-clobber` runs have been tested on macOS arm64 only.
 
 ## Tests
 
