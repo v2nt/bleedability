@@ -636,14 +636,48 @@ pub struct Check {
 
 /// Whether the page looks like it holds an article (Readability isProbablyReaderable).
 pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bleedability.extract.Check {
-    // Parsed as `extract` parses it, so both refuse the same documents.
-    let d = parse_checked(src, opts)
+    // Loaded as `extract` loads it, so both refuse the same documents and see the same text.
+    let d = load(src, opts, PLAIN)
     if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 {
         return bleedability.extract.Check { limits: d.limits }
     }
-    // Upstream sees no template content, shadow roots included.
-    for root in bleedability.arena.by_tag(d, 0, bleedability.dom.SHADOW) { bleedability.arena.detach(mut d, root) }
-    bleedability.extract.Check { yes: bleedability.readerable.is_probably_readerable(d, min_content_length, min_score), limits: d.limits }
+    let yes = bleedability.readerable.is_probably_readerable(d, min_content_length, min_score)
+    if !yes && !opts.tune.compat && is_near_empty(d) { yes = fallback_readerable(src, opts, min_content_length, min_score) }
+    bleedability.extract.Check { yes, limits: d.limits }
+}
+
+/// Whether the page shows so little text that `extract` is certain to try its fallbacks.
+priv fn is_near_empty(d: bleedability.types.Doc) -> bool {
+    let seen: u64 = 0
+    let blank = true
+    let n = bleedability.arena.next_in(d, 0, 0)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) {
+            let tag = bleedability.arena.tag_of(d, n)
+            if tag == "head" || tag == "script" || tag == "style" || tag == "noscript" || tag == "template" || tag == "textarea" || !bleedability.heuristics.is_visible(d, n) {
+                n = bleedability.arena.next_skip(d, 0, n)
+                continue
+            }
+        } else if bleedability.arena.is_text(d, n) {
+            for c in d.nodes[n.to_u64()].text.chars() {
+                let space = bleedability.arena.is_space(c)
+                if !space || !blank { seen += 1 }
+                blank = space
+                if seen >= TINY { return false }
+            }
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    true
+}
+
+/// The pre-check on the bodies `extract` falls back to: templated, `noscript` and hidden ones.
+priv fn fallback_readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bool {
+    let low = bleedability.heuristics.lower(src)
+    let templated = templated_source(src, low, opts)
+    if !templated.is_empty() && bleedability.readerable.is_probably_readerable(load(templated, opts, PLAIN), min_content_length, min_score) { return true }
+    if low.contains("<noscript") && bleedability.readerable.is_probably_readerable(load(src, opts, NOSCRIPT), min_content_length, min_score) { return true }
+    (low.contains("hidden") || low.contains("display")) && bleedability.readerable.is_probably_readerable(load(src, opts, UNHIDE), min_content_length, min_score)
 }
 
 priv fn html_lang(d: bleedability.types.Doc) -> str {

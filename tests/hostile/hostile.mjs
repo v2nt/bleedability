@@ -257,6 +257,16 @@ cli("cli-budgets-charset", async () => {
   await expect(["--strict", "--char-threshold", "0"], 1, "");
 });
 
+cli("cli-check-shadow", async () => {
+  const f = file("k/shadow.html", `<!doctype html><title>t</title><body><article><div><template shadowrootmode="open">${P.replace(/<\/?p>/g, "").repeat(9).replace(/^|$/g, (m, at) => at ? "</p>" : "<p>").repeat(2)}</template></div></article></body>`);
+  const a = JSON.parse((await expect([f, "--format", "json"], 0)).out);
+  check(a.ok && a.length > 1500, "shadow text not extracted: " + a.length);
+  check((await expect([f, "--check"], 0)).out.trim() === "true", "--check misses shadow text");
+  const r = await run([f, "--check", "--compat"]);
+  status(r, 1);
+  check(r.out.trim() === "false", "--compat --check reads shadow text");
+});
+
 const t0 = Date.now(), failed = [], times = [];
 let next = 0;
 async function runCase(c) {
