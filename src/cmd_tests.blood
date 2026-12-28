@@ -344,6 +344,9 @@ test "charset names the encoding like an HTTP header" {
         std.sys.Fs.write("b.html", [0x3C, 0x00, 0x70, 0x00, 0x3E, 0x00, 0x1F, 0x04])?
         assert run(["--charset=utf-16le", "b.html"]) == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("П")
+        assert decode_as([0x3C, 0x00, 0x70, 0x00], "utf-16le").text == "<p"
+        assert decode_as([0x00, 0x3C, 0x00, 0x70], "utf-16be").text == "<p"
+        assert decode_as([0xFF, 0xFE, 0x3C, 0x00], "utf-16le").text == "<"
         // A byte order mark beats the header.
         assert decode_as([0xEF, 0xBB, 0xBF, 0xC3, 0xA9], "windows-1251").text == "é"
         std.sys.Stdio.Capture.clear_stdout()

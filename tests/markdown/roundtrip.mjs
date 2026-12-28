@@ -38,6 +38,10 @@ const engine = { renderToString: (tex, o) => `<span class="tex" data-display="${
 const renderers = (extended) => {
   const make = (html) => {
     const m = new MarkdownIt({ html });
+    // `<address>` is an address the page has as plain text, so it is compared as text.
+    m.core.ruler.push('bare-address', (state) => {
+      for (const t of state.tokens) if (t.children) t.children = t.children.filter((c) => c.markup !== 'autolink');
+    });
     // markdown-it leaves escaped characters out of `alt`; a reader's renderer should not.
     const plain = m.renderer.renderInlineAsText;
     m.renderer.renderInlineAsText = function (tokens, o, env) {

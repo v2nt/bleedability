@@ -146,6 +146,37 @@ test "md headings keep a closing hash" {
     assert plain_page("<h3>F#</h3>").contains("### F#\n")
 }
 
+test "md emphasis next to a word keeps its markers, links and pictures" {
+    let link = "<a href=\"https://a.b/c\">y</a>"
+    assert plain_page("<p>See<b><img src=\"https://e.com/i.png\" alt=\"C\"></b> it</p>").contains("See![C](https://e.com/i.png) it")
+    assert plain_page("<p>foo<b>(bar)</b>baz</p>").contains("foo(**bar**)baz")
+    assert plain_page("<p>漢字<b>「強調」</b>漢字<b>用語。</b>説明</p>").contains("漢字「**強調**」漢字**用語**。説明")
+    assert plain_page("<p><b>$link</b>s</p>").contains("[**y**](https://a.b/c)s")
+    assert plain_page("<p>foo<b>$link</b> z</p>").contains("foo[**y**](https://a.b/c) z")
+    assert plain_page("<p>foo<b>$link and</b> z</p>").contains("foo[y](https://a.b/c) **and** z")
+    assert plain_page("<p><b>see ($link)</b>foo</p>").contains("**see** ([y](https://a.b/c))foo")
+    assert plain_page("<p><b>run <code>ls</code></b>foo</p>").contains("**run** `ls`foo")
+    assert plain_page("<p><b>$link</b> z</p>").contains("**[y](https://a.b/c)** z")
+}
+
+test "md text beside a marker does not change it" {
+    assert plain_page("<p>~<s>10</s> now <s>~9</s></p>").contains("\\~~~10~~ now ~~\\~9~~")
+    assert plain_page("<ul><li><hr>one</li><li>two</li></ul>").contains("- ___\n\n  one\n")
+    assert plain_page("<p>claim<sup><a href=\"https://a.b/c\">1</a></sup> stands</p>").contains("claim[1](https://a.b/c) stands")
+}
+
+test "md a bare address takes no backslashes" {
+    assert plain_page("<p>at http://x.y/*z*, or</p>").contains("at <http://x.y/*z*>, or")
+    assert plain_page("<p>at https://x.y/_a_/F_(b).</p>").contains("at <https://x.y/_a_/F_(b)>.")
+    assert plain_page("<p>at https://x.y/a_b.</p>").contains("at https://x.y/a_b.")
+    assert plain_page("<p>at https://x.y/a*.</p>").contains("at <https://x.y/a>\\*.")
+}
+
+test "md a bar at the end of a formula in a table leaves it closed" {
+    let page = plain_page("<table><tr><th>a</th><th>b</th></tr><tr><td><math alttext=\"|v|\"><mi>v</mi></math></td><td>2</td></tr></table>")
+    assert page.contains("$$\\vert v\\vert$$ |")
+}
+
 test "md list numbers jump by starting a new list" {
     let src = "<ol><li>One</li><li value=\"10\">Ten</li><li>Eleven</li><li value=\"3\">Three</li></ol>"
     assert plain_page(src).contains("1. One\n\n10) Ten\n11) Eleven\n\n3. Three\n")

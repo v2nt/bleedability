@@ -93,6 +93,11 @@ priv struct Writer {
     alts: Vec<bool> = []
     /// Punctuation start, closer start and closer end of markers to reorder.
     fixes: Vec<(u64, u64, u64)> = []
+    /// Where the last link started, and start and end of the last link, picture, note mark, formula
+    /// or code span: a marker may move past one but not into it.
+    link_at: u64 = 0
+    piece_at: u64 = 0
+    piece_end: u64 = 0
 }
 
 /// CommonMark + GFM for `root`'s children.
@@ -231,7 +236,12 @@ priv fn math(mut w: Writer, d: bleedability.types.Doc, n: u32, source: str) {
     if !w.space && !w.bol && !w.br && w.want == 0 && w.out.len() > 0 && is_alnum(w.out.view_of()[w.out.len() - 1]) { w.space = true }
     // A pipe would end the table cell.
     let safe: str = if table { tex.replace("\\|", "\\Vert ").replace("|", "\\vert ") } else { tex.clone() }
+    // A space before the closing `$` would keep it from closing.
+    if table && tex.ends_with("|") { safe = safe.trim_end().clone() }
     raw(mut w, "$$${safe}$$")
+    let end = w.out.len()
+    w.piece_at = end - safe.len() - 2
+    w.piece_end = end
     w.formula = true
     let shown = bleedability.arena.text_content(d, n)
     w.gap = shown.len() > 0 && shown.trim_end().len() < shown.len()
@@ -306,7 +316,9 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             flush_label(mut w)
             brk(mut w, 2)
             if !w.plain && w.oneline == 0 {
-                raw(mut w, "---")
+                // `- ---` is a rule and not an item.
+                let item = !w.frames.is_empty() && !w.frames[w.frames.len() - 1].marker.is_empty() && !w.frames[w.frames.len() - 1].used
+                raw(mut w, if item { "___" } else { "---" })
                 brk(mut w, 2)
             }
         },
@@ -428,6 +440,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             if url.len() > 0 && !w.plain {
                 let title = title_of(bleedability.arena.attr(d, n, "title"))
                 push_mark(mut w, 4, "[", "](${url}${title})", n)
+                link_outside(mut w, d, n)
             }
         },
         "code" | "kbd" | "samp" | "tt" => {
@@ -992,6 +1005,13 @@ priv fn script_mark(mut w: Writer, d: bleedability.types.Doc, n: u32, mark: str)
     if w.space || w.bol || w.br || w.want > 0 || w.out.len() == 0 { return }
     let last = w.out.view_of()[w.out.len() - 1]
     if !is_alnum(last) && last != 41 { return }
+    // `^[1](address)` is a note to some readers.
+    let c = n
+    for _ in 0..8 {
+        c = only_child(d, c)
+        if c == bleedability.types.NONE { break }
+        if w.links && bleedability.arena.is_tag(d, c, "a") { return }
+    }
     let t = short_text(d, n, true)
     if t.is_empty() || !is_alnum(t.byte(0)) { return }
     if t == "st" || t == "nd" || t == "rd" || t == "th" { return }
@@ -1255,6 +1275,7 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         if !url.is_empty() {
             let title = title_of(bleedability.arena.attr(d, link, "title"))
             push_mark(mut w, 4, "[", "](${url}${title})", n)
+            link_outside(mut w, d, n)
         }
         code_span(mut w, bleedability.arena.text_content(d, n))
         code_images(mut w, d, n)
@@ -1302,6 +1323,10 @@ priv fn suspend(mut w: Writer) {
         k -= 1
         if w.marks[k].open {
             w.out.push_str(w.marks[k].tail)
+            if w.marks[k].kind == 4 {
+                w.piece_at = w.link_at
+                w.piece_end = w.out.len()
+            }
             w.marks[k].open = false
         }
     }
@@ -1310,7 +1335,13 @@ priv fn suspend(mut w: Writer) {
 priv fn flush_closers(mut w: Writer) {
     while !w.marks.is_empty() && w.marks[w.marks.len() - 1].closing {
         let k = w.marks.len() - 1
-        if w.marks[k].open { w.out.push_str(w.marks[k].tail) }
+        if w.marks[k].open {
+            w.out.push_str(w.marks[k].tail)
+            if w.marks[k].kind == 4 {
+                w.piece_at = w.link_at
+                w.piece_end = w.out.len()
+            }
+        }
         let _ = w.marks.pop() ?? Mark { kind: 0, head: "", tail: "", node: 0 }
     }
 }
@@ -1340,9 +1371,10 @@ priv fn push_mark(mut w: Writer, kind: u8, head: str, tail: str, node: u32) {
 /// Writes one unbreakable piece, preceded by whatever separation is pending.
 priv fn raw(mut w: Writer, s: str) {
     let tail: u64 = 0
-    if !w.marks.is_empty() {
-        let top = w.marks.len() - 1
-        if w.marks[top].closing && w.marks[top].open && w.marks[top].kind != 4 { tail = w.marks[top].tail.len() }
+    let top = w.marks.len()
+    while top > 0 && w.marks[top - 1].closing {
+        top -= 1
+        if w.marks[top].open { tail = if w.marks[top].kind == 4 { 0 } else { tail + w.marks[top].tail.len() } }
     }
     flush_closers(mut w)
     if tail > 0 && !w.plain && !w.space && !w.br && w.want == 0 { fix_closer(mut w, tail, s) }
@@ -1379,14 +1411,69 @@ priv fn raw(mut w: Writer, s: str) {
     if from > 0 && from == s.len() { return }
     for k in 0..w.marks.len() {
         if !w.marks[k].open && !w.hold {
+            if !w.plain && w.marks[k].kind != 4 && !may_open(w, k, s) { continue }
+            if w.marks[k].kind == 4 { w.link_at = w.out.len() }
             if w.marks[k].kind == 4 && w.out.len() > 0 && w.out.view_of()[w.out.len() - 1] == 33 {
                 w.out.push_byte(32)
+                w.link_at += 1
             }
             w.out.push_str(w.marks[k].head)
             w.marks[k].open = true
         }
     }
+    let start = w.out.len()
     w.out.push_str(s[from..s.len()])
+    if from == 0 && is_piece(s) {
+        w.piece_at = start
+        w.piece_end = w.out.len()
+    }
+}
+
+/// Whether `s` is one link, picture, note mark, code span or address: in text these signs are escaped.
+priv fn is_piece(s: str) -> bool {
+    s.starts_with("[") || s.starts_with("![") || s.starts_with("`") || s.starts_with("<http")
+}
+
+/// Whether the output ends in a letter or digit that the next thing touches.
+priv fn is_glued(w: Writer) -> bool {
+    let end = w.out.len()
+    end > 0 && is_alnum(w.out.view_of()[end - 1]) && unicode_punct(w.out.view_of(), end) == 0
+}
+
+/// Whether the emphasis mark `k` may open before `s`. Between a word and a bracket it would stay
+/// text, in a link opened before it it would cross that link, and on a picture it means nothing.
+priv fn may_open(w: Writer, k: u64, s: str) -> bool {
+    if s.starts_with("![") { return false }
+    let link = false
+    for j in k + 1..w.marks.len() {
+        if w.marks[j].kind == 4 {
+            if w.marks[j].open { return false }
+            link = true
+        }
+    }
+    !((link || is_piece(s)) && is_glued(w))
+}
+
+/// Puts the mark of the link `n`, just pushed, around emphasis that holds nothing else, if a word
+/// touches either: `[**x**](address)s`, as the markers of `**[x](address)**s` would stay text.
+priv fn link_outside(mut w: Writer, d: bleedability.types.Doc, n: u32) {
+    if w.plain || w.marks.is_empty() || w.marks[w.marks.len() - 1].node != n { return }
+    let at = w.marks.len() - 1
+    let inner = n
+    while at > 0 && !w.marks[at - 1].open && !w.marks[at - 1].closing && w.marks[at - 1].kind != 4 && only_child(d, w.marks[at - 1].node) == inner {
+        at -= 1
+        inner = w.marks[at].node
+    }
+    if inner == n { return }
+    let next = bleedability.arena.next_sibling(d, inner)
+    let after = next != bleedability.types.NONE && bleedability.arena.is_text(d, next) && !d.nodes[next.to_u64()].text.is_empty() && is_alnum(d.nodes[next.to_u64()].text.byte(0)) && space_at(d.nodes[next.to_u64()].text, 0) == 0
+    let before = !w.space && !w.bol && !w.br && w.want == 0 && is_glued(w)
+    if !after && !before { return }
+    let k = w.marks.len() - 1
+    while k > at {
+        w.marks.swap(k, k - 1)
+        k -= 1
+    }
 }
 
 /// Keeps emphasis markers CommonMark-flanking. Punctuation that would sit between a
@@ -1397,19 +1484,20 @@ priv fn flank(mut w: Writer, s: str) -> u64 {
     let opening = false
     let linking = false
     for k in 0..w.marks.len() {
-        if w.marks[k].open { continue }
+        if w.marks[k].open {
+            // Marks below an open link wait for its end.
+            if w.marks[k].kind == 4 { opening = false }
+            continue
+        }
         if w.marks[k].kind == 4 { linking = true } else { opening = true }
     }
-    let end = w.out.len()
-    if !opening || end == 0 || !is_alnum(w.out.view_of()[end - 1]) || unicode_punct(w.out.view_of(), end) { return 0 }
+    if !opening || linking || is_piece(s) || !is_glued(w) { return 0 }
     let i: u64 = 0
     while i < s.len() {
         let width = punct_at(s, i)
         if width == 0 { break }
         i += width
     }
-    // A link still to open needs its label.
-    if linking && i == s.len() { return 0 }
     // Next to a marker instead of its own neighbour, a `$` could end a formula and a `*` emphasis.
     let slash = false
     for k in 0..i {
@@ -1427,13 +1515,35 @@ priv fn punct_at(s: str, i: u64) -> u64 {
     // `<` after an address.
     if c == 38 && i + 4 <= s.len() && s[i..i + 4] == "&lt;" { return 4 }
     if c > 32 && c < 127 && !is_alnum(c) && c != 91 { return 1 }
-    if c == 226 && i + 2 < s.len() && s.byte(i + 1) == 128 && s.byte(i + 2) >= 144 && s.byte(i + 2) <= 167 { return 3 }
-    0
+    let width: u64 = 0
+    if c == 194 || c == 195 {
+        if i + 1 < s.len() && wide_punct(c, s.byte(i + 1), 0) { width = 2 }
+    } else if c >= 226 && i + 2 < s.len() && wide_punct(c, s.byte(i + 1), s.byte(i + 2)) {
+        width = 3
+        // The selector that makes a sign a picture belongs to it.
+        if i + 5 < s.len() && s.byte(i + 3) == 239 && s.byte(i + 4) == 184 && s.byte(i + 5) == 143 { width = 6 }
+    }
+    width
 }
 
-/// Whether the text ending at `end` ends in typographic punctuation.
-priv fn unicode_punct(s: [u8], end: u64) -> bool {
-    end >= 3 && s[end - 3] == 226 && s[end - 2] == 128 && s[end - 1] >= 144 && s[end - 1] <= 167
+/// Whether the character with these bytes is punctuation or a sign: Latin-1, general and CJK
+/// punctuation, currency, arrows, mathematical and technical signs, and full-width forms.
+priv fn wide_punct(a: u8, b: u8, c: u8) -> bool {
+    match a {
+        194 => (b >= 161 && b <= 169) || b == 171 || b == 172 || (b >= 174 && b <= 177) || b == 180 || (b >= 182 && b <= 184) || b == 187 || b == 191,
+        195 => b == 151 || b == 183,
+        226 => (b == 128 && ((c >= 144 && c <= 167) || c >= 176)) || (b == 129 && c <= 158) || (b == 130 && c >= 160) || (b == 132 && c == 162) || (b >= 134 && b <= 143) || (b >= 148 && b <= 156),
+        227 => (b == 128 && ((c >= 129 && c <= 131) || (c >= 136 && c <= 145) || (c >= 148 && c <= 159) || c == 176 || c == 189)) || (b == 131 && c == 187),
+        239 => (b == 188 && ((c >= 129 && c <= 143) || (c >= 154 && c <= 160) || (c >= 187 && c <= 189) || c == 191)) || (b == 189 && (c == 155 || c == 157 || (c >= 159 && c <= 165))),
+        _ => false,
+    }
+}
+
+/// Byte width of the punctuation outside ASCII that ends at `end`, else 0.
+priv fn unicode_punct(s: [u8], end: u64) -> u64 {
+    if end >= 3 && s[end - 3] >= 226 && wide_punct(s[end - 3], s[end - 2], s[end - 1]) { return 3 }
+    if end >= 2 && (s[end - 2] == 194 || s[end - 2] == 195) && wide_punct(s[end - 2], s[end - 1], 0) { return 2 }
+    0
 }
 
 /// Records a just-written closer that follows punctuation and precedes a word.
@@ -1442,18 +1552,30 @@ priv fn fix_closer(mut w: Writer, tail: u64, next: str) {
     let end = w.out.len()
     let at = end - tail
     let stop = at
+    let from = w.piece_at
+    let to = w.piece_end
+    let passed = false
     while at > 0 {
         let c = w.out.view_of()[at - 1]
-        if unicode_punct(w.out.view_of(), at) {
-            at -= 3
+        let wide = unicode_punct(w.out.view_of(), at)
+        if !passed && to > from && at == to {
+            passed = true
+            at = from
+        } else if c == 32 && at < stop {
+            // Before a space the marker closes.
+            at -= 1
+        } else if wide > 0 {
+            at -= wide
         } else if c == 59 && at >= 4 && w.out.view_of()[at - 2] == 116 && w.out.view_of()[at - 3] == 108 && w.out.view_of()[at - 4] == 38 {
             at -= 4
-        } else if c > 32 && c < 127 && !is_alnum(c) && c != 42 && c != 126 && c != 93 && c != 41 {
+        } else if c > 32 && c < 127 && !is_alnum(c) && c != 42 && c != 126 && (!passed || (c != 93 && c != 41 && c != 96 && c != 36)) {
             at -= 1
         } else {
             break
         }
     }
+    // Nothing would be left between the markers.
+    if at > 0 && (w.out.view_of()[at - 1] == 42 || w.out.view_of()[at - 1] == 126) { return }
     if at > 0 && at < stop && w.out.view_of()[at - 1] > 32 { w.fixes.push((at, stop, end)) }
 }
 
@@ -1521,13 +1643,49 @@ priv fn word(mut w: Writer, s: str, last: bool) {
     }
     let start = w.bol || w.br || w.want > 0
     let linked: bool = false
+    let struck: bool = false
+    let from: u64 = 0
     for k in 0..w.marks.len() {
         if w.marks[k].kind == 4 && !w.marks[k].closing { linked = true }
+        if w.marks[k].kind == 3 && !w.marks[k].closing { struck = true }
+    }
+    // A backslash would become part of a bare address.
+    let end = if linked || w.table != bleedability.types.NONE || (!start && !w.space) { 0 } else { address_end(s) }
+    if end > 0 {
+        raw(mut w, "<${s[0..end]}>")
+        if end == s.len() { return }
+        from = end
+        start = false
     }
     let e = std.bytes.Bytes.new()
-    escape_word(s, start, linked, w.table != bleedability.types.NONE, !start && !w.space, last, w.joined, w.dollars, mut e)
+    escape_word(s[from..s.len()], start, linked, w.table != bleedability.types.NONE, from > 0 || (!start && !w.space), last, w.joined, w.dollars, mut e)
     let done: str = e.to_str() ?? ""
+    // It would join the marker.
+    if struck && done.starts_with("~") { done = "\\$done" }
     raw(mut w, done)
+}
+
+/// Length of the web address that `s` starts with if it holds a sign that would be escaped, else 0.
+/// Punctuation at its end is not part of it.
+priv fn address_end(s: str) -> u64 {
+    if !s.starts_with("http://") && !s.starts_with("https://") { return 0 }
+    let signs = false
+    let open = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == 60 || c == 62 || c == 92 || c == 96 || c == 34 { return 0 }
+        if c == 40 { open = true }
+        if c == 42 || (c == 95 && i > 0 && !(is_alnum(s.byte(i - 1)) && i + 1 < s.len() && is_alnum(s.byte(i + 1)))) { signs = true }
+    }
+    if !signs { return 0 }
+    let end = s.len()
+    while end > 0 {
+        let c = s.byte(end - 1)
+        let trails = c == 42 || c == 95 || c == 126 || c == 46 || c == 44 || c == 59 || c == 58 || c == 33 || c == 63 || c == 39 || c == 93 || (c == 41 && !open)
+        if !trails { break }
+        end -= 1
+    }
+    end
 }
 
 /// Whether `c` starts a letter or digit of a script that puts spaces between words: not Latin-1
@@ -1584,7 +1742,7 @@ priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, glued: bool, 
             95 => !(is_alnum(prev) && is_alnum(next)) && (n > 1 || start || (last && joined)),
             60 => (next == 0 && last) || is_alnum(next) || next == 47 || next == 33 || next == 63,
             38 => ((is_alnum(next) || next == 35) && near_semicolon(s, i)) || (next == 0 && last && joined),
-            126 => prev == 126 || next == 126,
+            126 => prev == 126 || next == 126 || (next == 0 && last && joined),
             36 => dollars == 2 || (dollars == 1 && !(next >= 48 && next <= 57)),
             _ => false,
         }

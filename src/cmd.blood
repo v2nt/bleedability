@@ -467,12 +467,26 @@ priv fn judge_limits(c: Config, shown: str, limits: u32) -> str needs { std.sys.
 /// The name of a common binary format `b` starts like, or "".
 priv fn binary_format(b: [u8]) -> str {
     if b.len() < 5 { return "" }
-    if b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46 && b[4] == 0x2d { return "a PDF" }
+    let at: u64 = 0
+    while at < 1024 && at + 5 < b.len() && b[at] <= 32 && b[at] > 0 { at += 1 }
+    if b[at] == 0x25 && b[at + 1] == 0x50 && b[at + 2] == 0x44 && b[at + 3] == 0x46 && b[at + 4] == 0x2d { return "a PDF" }
     if b[0] == 0x50 && b[1] == 0x4b && b[2] == 3 && b[3] == 4 { return "a ZIP archive" }
     if b[0] == 0x1f && b[1] == 0x8b { return "gzip data" }
     if b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47 { return "a PNG image" }
     if b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff { return "a JPEG image" }
     if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38 { return "a GIF image" }
+    if b[0] == 0x7f && b[1] == 0x45 && b[2] == 0x4c && b[3] == 0x46 { return "a program" }
+    if b[0] == 0 && b[1] == 0x61 && b[2] == 0x73 && b[3] == 0x6d { return "a WebAssembly module" }
+    if b.len() < 16 { return "" }
+    if b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70 && b[0] == 0 { return "an MP4 or similar media file" }
+    if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50 { return "a WebP image" }
+    if b[0] == 0x53 && b[1] == 0x51 && b[2] == 0x4c && b[3] == 0x69 && b[4] == 0x74 && b[5] == 0x65 && b[15] == 0 { return "a SQLite database" }
+    // Text can start with these two letters, but not with a zero byte after them.
+    if b[0] == 0x4d && b[1] == 0x5a {
+        for i in 2..16 {
+            if b[i] == 0 { return "a program" }
+        }
+    }
     ""
 }
 
@@ -834,7 +848,7 @@ priv fn decode_as(b: [u8], given: str) -> Decoded {
         return utf8(b[3..n])
     }
     if n >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
-        return wide(b, b[0] == 0xFE)
+        return wide(b[2..n], b[0] == 0xFE)
     }
     if given == "utf-16be" || given == "utf-16le" {
         return wide(b, given == "utf-16be")
@@ -1034,7 +1048,7 @@ priv fn unit(b: [u8], i: u64, big: bool) -> u32 {
 priv fn decode_utf16(b: [u8], big: bool) -> str {
     let out = std.bytes.Bytes.new()
     let n = b.len()
-    loop (i: u64 = 2) {
+    loop (i: u64 = 0) {
         if i + 1 >= n {
             if i < n {
                 bleedability.charsets.push_scalar(mut out, 0xFFFD)
