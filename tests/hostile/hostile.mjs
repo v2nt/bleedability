@@ -236,8 +236,10 @@ cli("cli-dir-overlap", async () => {
 cli("cli-dir-collide", async () => {
   file("c/in/a.html"); file("c/in/a.htm"); file("c/in/B.html"); file("c/in/b.htm");
   const r = await expect(["--dir", "c/in", "--out", "c/out"], 1);
-  check((r.err.match(/would produce/g) ?? []).length === 4, "collision not reported: " + r.err.slice(0, 200));
-  check(!fs.existsSync(path.join(TMP, "c/out/a.md")) && !fs.existsSync(path.join(TMP, "c/out/B.md")), "colliding output written");
+  // B.md and b.md are one file only where the file system merges names.
+  const merges = fs.existsSync(path.join(TMP, "c/in/A.HTML"));
+  check((r.err.match(/would produce/g) ?? []).length === (merges ? 4 : 2), "collision not reported: " + r.err.slice(0, 200));
+  check(!fs.existsSync(path.join(TMP, "c/out/a.md")) && fs.existsSync(path.join(TMP, "c/out/B.md")) === !merges, "colliding output written");
 });
 cli("cli-out-is-input", async () => {
   const f = file("s/in.html"), body = fs.readFileSync(f, "utf8");

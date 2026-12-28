@@ -24,11 +24,18 @@ A port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` 
 
 ## Install
 
-The install scripts check the download against `SHA256SUMS.txt`:
+The install scripts check the download against `SHA256SUMS.txt`.
+
+**Linux and macOS**
 
 ```sh
-curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install.sh | sh      # Linux, macOS
-irm https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 | iex          # Windows PowerShell
+curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install.sh | sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 | iex
 ```
 
 Or download an archive (`linux-x86_64`, `linux-arm64`, `macos-arm64`, or `windows-x86_64`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang`:
@@ -42,7 +49,7 @@ blood build bleedability.main -o dist/bleedability   # add .exe on Windows
 
 ```sh
 bleedability page.html                                   # Markdown to stdout
-curl -sL https://example.com/post | bleedability --url https://example.com/post --format json
+curl -sL https://example.com/a | bleedability --url https://example.com/a --format json
 bleedability --dir pages --out articles --format html    # whole folder
 bleedability --check page.html                           # true or false (exit code 0 or 1)
 ```
@@ -64,7 +71,7 @@ Default mode also has rules that come from no upstream report:
 - **Captions:** a caption repeated across a gallery is shown once.
 - **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
 
-Markdown from default mode also drops line-number gutters, writes formulas as `$…$` or `$$…$$`, and writes notes as `[^1]` footnotes. Your renderer needs math and footnote support to show the last two.
+Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping their alt text. It also drops line-number gutters, writes formulas as `$…$` or `$$…$$`, and writes notes as `[^1]` footnotes. Your renderer needs math and footnote support to show the last two.
 
 [docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it.
 
@@ -81,8 +88,12 @@ Markdown from default mode also drops line-number gutters, writes formulas as `$
 | `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory. Links to such files are converted; linked directories are not entered |
 | `--char-threshold <n>` | Article length, in UTF-16 units, below which extraction retries with looser rules (default 500, also for 0). It is not a minimum: a shorter article is still returned |
 | `--no-images` | Omit images, including SVG, posters and image-only figures |
+| `--no-links` | Markdown only: write links as their text and images as their alt text |
+| `--with-title` | Start Markdown or text with the title, which Readability keeps out of the body |
+| `--outline` | Print the metadata and each heading with its character offset in the full Markdown, instead of the article |
+| `--max-chars <n>` | Cut Markdown or text between blocks, never inside a listing, and end with a note that counts towards the limit |
 | `--metadata-only` | Metadata JSON without the body. It still runs the full extraction, so the fields are the same |
-| `--strict` | Exit 1, with nothing on stdout, if there is no readable article or the output would be empty |
+| `--strict` | Exit 1, with nothing on stdout, if the input is clearly Markdown or JSON, there is no readable article, or the output would be empty |
 | `--no-clobber` | Fail instead of replacing an existing output file |
 | `--manifest <path>` | With `--dir`, write JSON listing `written`, `failed` and `skipped` files |
 | `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` makes the same decision as Readability's `maxElemsToParse`, and stops while parsing unless a later `<frameset>` could still replace the body |
@@ -97,7 +108,9 @@ Markdown from default mode also drops line-number gutters, writes formulas as `$
 
 Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, a FIFO or device as an output, skipped input (including linked directories and broken links), colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
 
-Existing output files are replaced unless you pass `--no-clobber`. `--out` follows symbolic links and refuses read-only files and its own input, including `< file`. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
+Existing output files are replaced unless you pass `--no-clobber`. `--out` follows symbolic links and refuses read-only files and its own input, including `< file`. With `--dir`, links and junctions below `--out` are refused, though `--out` itself may be one; an existing manifest stops a `--no-clobber` run before any page is written; and names that differ only by case are separate files where the file system allows it.
+
+Input that is clearly Markdown or JSON gives a warning, except with `--compat`; Markdown containing HTML tags is not detected. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
 
 `--format json` prints one object:
 
@@ -192,7 +205,7 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
 
-The first batch run over newly written files took 11.4 s: Windows Defender scans each new HTML file the first time a program opens it, about 50 ms a file, and `cat` and `type` pay the same. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
+The first batch run over newly written files took 11.4 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
 <details>
 <summary>Try it on your own pages with a coding agent</summary>
@@ -224,7 +237,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Character sets:** every encoding of the WHATWG standard is decoded. Without `--charset`, input that is valid UTF-8 is read as UTF-8 whatever the page declares, and a `<meta>` further than 1 MB into the page is not looked for.
 - **URLs:** a page `<base>` over 2,048 bytes is ignored when repeating it in the article's links would add more than 8 MiB.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
-- **Markdown and text:** table rows with block content, such as several lines of code in a cell, become a list. Merged cells leave empty cells behind. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time for Thai, Lao, Khmer and Burmese rests on an estimated 800 characters a minute.
+- **Markdown and text:** table rows with block content, such as several lines of code in a cell, become a list. A merged cell's text is written once, in its first column and row, with empty cells for the rest. Several header rows are joined column by column (`2020 May`), and a header over some of the columns is repeated in each. A table without header cells has its first row as the header. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time for Thai, Lao, Khmer and Burmese rests on an estimated 800 characters a minute.
 - **Math and notes:** MathML without TeX is converted for common elements only; the rest stays plain text. Formulas now count as text, so the test page `wikipedia-3`, whose reference has them as images, scores 0.865. Sidenotes set in the margin, as in Tufte CSS, still run into the sentence.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
 - **Files:** `--no-clobber` never replaces a file and never shows a partial one. On file systems with neither hard links nor exclusive rename, a crash can leave a partial file.

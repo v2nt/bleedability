@@ -1,0 +1,53 @@
+namespace bleedability.sniff_tests
+
+priv const MARKDOWN: str = "Markdown or plain text"
+
+priv fn all(inputs: Vec<str>, want: str) {
+    for s in inputs {
+        let got = bleedability.sniff.plain_format(s)
+        assert "$s => $got" == "$s => $want"
+    }
+}
+
+test "JSON is recognized by its tokens" {
+    all([
+        "{\"a\":[1,2],\"_key\":\"val\"}",
+        "\u{feff}\n [ {\"html\": \"<p>text \\\" more</p>\", \"n\": -1.5e+3, \"x\": [true, false, null]} ]\n",
+        "{\"line\": 1}\n{\"line\": 2}\n",
+    ], "JSON")
+    all(["{", "[1]", "[]", "[1] \"note\" [2]", "[see \"this\"]", "{\"a\": truely}", "{\"a\": \"cut off", "{\"a\": 1", "{\"a\": 1} <p>text</p>", "{\"a\": 1}}", "{{ \"title\" }} text", "[\"a\" <b>c</b>]"], "")
+}
+
+test "Markdown is recognized by its lines" {
+    all([
+        "# Title\n\nSome *text*",
+        "\u{feff}# Title\r\n\r\nSome text\r\n",
+        "Title\n=====\n\nText",
+        "- one\n- two\n\nSee [this](https://example.com/).",
+        "| a | b |\n|---|---|\n\n**bold**",
+        "# Tags\n\nUse `<p>` or ``a ` <b>`` here, <https://example.com/> and <me@example.com>.\n\n```html\n<html><body>\n```\n",
+        "# Compare\n\na < b and c <3",
+    ], MARKDOWN)
+}
+
+test "text that may be HTML is not judged" {
+    all([
+        "",
+        " \n",
+        "Hello world",
+        "Line one\nLine two &amp; three\n",
+        "- only\n- a list",
+        "# one line",
+        "#hashtag\n#another",
+        "<!-- # note -->\n# Title\n\nText with [a link](b)",
+        "<!doctype html># Title\n\n- a\n",
+        "\u{feff}<html>\n# Title\n\n**x**",
+        "<?xml version=\"1.0\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n# Title\n</html>",
+        "<svg></svg>\n# Title\n\n**x**",
+        "# Title\n\nText with <b>a tag</b>",
+        "Intro text\n# Title\n\n</p>**x**",
+        "# Title\n\n`open <p>text</p>",
+        "# Title\n<!-- comment -->",
+        "# Title\n<a@b href=\"x\">text</a>",
+    ], "")
+}

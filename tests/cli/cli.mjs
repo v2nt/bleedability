@@ -322,6 +322,94 @@ try {
     check("link to the output directory is not reported", r.status === 0, r.stderr);
   } else skip("links inside --dir", "cannot create symbolic links");
 
+  // --dir follows no link below --out. Junctions need no privileges on Windows.
+  const outside = () => fs.readdirSync(at_tmp("esc/archive")).join() + read("esc/archive/survey.md");
+  const kind = process.platform === "win32" ? "junction" : "dir";
+  put("esc/in/reports/survey.html", page());
+  put("esc/in/plain.html", page());
+  put("esc/archive/survey.md", "sentinel");
+  fs.mkdirSync(at_tmp("esc/out"));
+  fs.symlinkSync(at_tmp("esc/archive"), at_tmp("esc/out/reports"), kind);
+  for (const extra of [[], ["--no-clobber"]]) {
+    fs.rmSync(at_tmp("esc/out/plain.md"), { force: true });
+    r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", "esc/run.json", ...extra);
+    const report = JSON.parse(read("esc/run.json"));
+    check(`linked folder inside --out is refused ${extra}`, r.status === 1 && outside() === "survey.mdsentinel" && report.failed.length === 1 && report.failed[0].reason.includes("link or junction") && r.stderr.includes("reports") && report.written.length === 1 && exists("esc/out/plain.md"), r.status + r.stderr);
+    fs.rmSync(at_tmp("esc/run.json"));
+  }
+  put("esc/deep/reports/new/survey.html", page());
+  r = run("--dir", "esc/deep", "--out", "esc/out");
+  check("no folder is made behind a link", r.status === 1 && outside() === "survey.mdsentinel", r.status + r.stderr);
+  for (const [name, status] of [["run.json", 1], ["survey.md", 2]]) {
+    r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", `esc/out/reports/${name}`);
+    check(`manifest ${name} behind a link inside --out is refused`, r.status === status && outside() === "survey.mdsentinel", r.status + r.stderr);
+  }
+  fs.mkdirSync(at_tmp("esc/real"));
+  fs.symlinkSync(at_tmp("esc/real"), at_tmp("esc/named"), kind);
+  r = run("--dir", "esc/in", "--out", "esc/named", "--manifest", "esc/named/run.json");
+  check("--out itself may be a link", r.status === 0 && exists("esc/real/reports/survey.md") && exists("esc/real/run.json"), r.status + r.stderr);
+  check("no guard or temporary file is left", ["esc/real", "esc/real/reports", "esc/out"].every(rel => temps(rel).length === 0));
+  fs.mkdirSync(at_tmp("esc/file"));
+  if (link("../archive/survey.md", "esc/file/plain.md", "file")) {
+    r = run("--dir", "esc/in", "--out", "esc/file");
+    check("linked file inside --out is refused", r.status === 1 && outside() === "survey.mdsentinel" && exists("esc/file/reports/survey.md"), r.status + r.stderr);
+  } else skip("linked file inside --out", "cannot create symbolic links");
+
+  // Swaps an output folder for a link and back every few milliseconds, while pages are written to it.
+  const pages = 150;
+  for (let i = 0; i < pages; i++) put(`swap/in/sub/${i}.html`, page());
+  for (let i = 0; i < pages; i++) put(`swap/ext/${i}.md`, "sentinel");
+  const swapper = `const fs = require("fs"); const kind = ${JSON.stringify(kind)}; let n = 0, stop = false;
+    process.stdin.on("data", () => { stop = true; });
+    const go = () => { for (let i = 0; i < 5; i++) { try { fs.renameSync("out/sub", "out/aside"); try { fs.symlinkSync(process.cwd() + "/ext", "out/sub", kind); n++; for (const end = performance.now() + 2; performance.now() < end;); fs.unlinkSync("out/sub"); } finally { fs.renameSync("out/aside", "out/sub"); } } catch {} } if (stop) { console.log(n); process.exit(); } setImmediate(go); }; go();`;
+  let swaps = 0;
+  let unreported = 0;
+  for (let round = 0; round < 6; round++) {
+    fs.rmSync(at_tmp("swap/out"), { recursive: true, force: true });
+    fs.mkdirSync(at_tmp("swap/out/sub"), { recursive: true });
+    const child = spawn(process.execPath, ["-e", swapper], { cwd: at_tmp("swap") });
+    const count = new Promise(done => { let text = ""; child.stdout.on("data", x => { text += x; }); child.on("close", () => done(Number(text))); });
+    await new Promise(done => setTimeout(done, 100));
+    const ended = await new Promise(done => {
+      const p = spawn(bin, ["--dir", "swap/in", "--out", "swap/out", "--manifest", `swap/${round}.json`, ...(round % 2 ? ["--no-clobber"] : [])], { cwd: tmp, timeout: 60000 });
+      p.stderr.resume();
+      p.on("close", done);
+    });
+    child.stdin.write("x");
+    swaps += await count;
+    const report = JSON.parse(read(`swap/${round}.json`));
+    if (report.written.length + report.failed.length !== pages || (report.failed.length > 0) !== (ended === 1)) unreported += 1;
+  }
+  console.log(`swapped a folder for a link ${swaps} times`);
+  check("the swap test swapped", swaps > 0);
+  const hit = fs.readdirSync(at_tmp("swap/ext")).filter(name => !/^\d+\.md$/.test(name) || read(`swap/ext/${name}`) !== "sentinel");
+  check("a folder swapped for a link never redirects a write", hit.length === 0, `${hit.length}: ${hit.slice(0, 5)}`);
+  check("every page of a swapped folder is reported", unreported === 0, unreported);
+
+  // A manifest that cannot be written is found before any page is.
+  put("pre/in/story.html", page());
+  put("pre/m.json", "old");
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/m.json", "--no-clobber");
+  check("existing manifest stops --no-clobber first", r.status === 1 && read("pre/m.json") === "old" && !exists("pre/out/story.md"), r.status + r.stderr);
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/fresh.json", "--no-clobber");
+  check("the retry with a fresh manifest succeeds", r.status === 0 && JSON.parse(read("pre/fresh.json")).written.length === 1, r.status + r.stderr);
+  put("pre/list.html", "old list");
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/list.html");
+  check("a manifest may be named .html", r.status === 0 && JSON.parse(read("pre/list.html")).written.length === 1, r.status + r.stderr);
+  put("pre/out/older.html", "older page");
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/out/older.html");
+  check("a manifest does not replace a page in --out", r.status === 2 && read("pre/out/older.html") === "older page", r.status + r.stderr);
+
+  put("case/in/Daily.html", page("<p>first</p>"));
+  put("case/in/daily.htm", page("<p>second</p>"));
+  r = run("--dir", "case/in", "--out", "case/out", "--manifest", "case/run.json");
+  {
+    const files = fs.readdirSync(at_tmp("case/out")).sort().join();
+    const report = JSON.parse(read("case/run.json"));
+    if (exists("case/IN")) check("names merged by case are refused", r.status === 1 && files === "" && report.failed.length === 2, r.status + files);
+    else check("names that differ by case are two files", r.status === 0 && files === "Daily.md,daily.md" && read("case/out/Daily.md").includes("first") && read("case/out/daily.md").includes("second"), r.status + files + r.stderr);
+  }
+
   // Whether two spellings are one file is up to the file system, so ask it.
   for (const [label, first, second] of [["sharp s", "stra\u00dfe", "STRASSE"], ["normalisation", "caf\u00e9", "cafe\u0301"], ["final sigma", "\u03c3", "\u03c2"]]) {
     const base = `merge/${label.replace(" ", "-")}`;
@@ -369,6 +457,64 @@ try {
     const want = JSON.parse(fs.readFileSync(path.join(dir, "expected-metadata.json"), "utf8")).readerable;
     const got = run(path.join(dir, "source.html"), "--check").stdout.trim();
     check(`--check ${id}`, got === String(want), got);
+  }
+  // --with-title puts the title before the body, the same for a file, stdin and --dir.
+  put("title/in/a.html", page());
+  put("title/in/none.html", page().replace(/<title>.*<\/title>/, ""));
+  for (const [format, ext, mark] of [["md", "md", "# "], ["text", "txt", ""]]) {
+    const args = ["--format", format];
+    const plain = run("title/in/a.html", ...args).stdout;
+    const want = `${mark}A page about words\n\n${plain}`;
+    const file = run("title/in/a.html", ...args, "--with-title");
+    check(`--with-title ${format} file`, file.status === 0 && plain.startsWith("This sentence") && file.stdout === want, file.stdout.slice(0, 80));
+    const piped = spawnSync(bin, [...args, "--with-title"], { cwd: tmp, encoding: "utf8", input: page() });
+    check(`--with-title ${format} stdin`, piped.status === 0 && piped.stdout === want, piped.stdout.slice(0, 80));
+    const dir = run("--dir", "title/in", "--out", `title/${format}`, ...args, "--with-title");
+    check(`--with-title ${format} --dir`, dir.status === 0 && read(`title/${format}/a.${ext}`) === want, dir.stderr);
+    const none = run("title/in/none.html", ...args);
+    const untitled = run("title/in/none.html", ...args, "--with-title");
+    check(`--with-title ${format} without a title`, untitled.status === 0 && untitled.stdout === none.stdout, untitled.stdout.slice(0, 80));
+  }
+  // The body flags are refused, before any output, where they would have no effect.
+  for (const [want, ...args] of [
+    ["--max-chars needs a value", "--max-chars"],
+    ["--max-chars needs a value", "--max-chars", ""],
+    ...["x", "-1", "1.5", "99999999999999999999"].map(n => [`--max-chars needs a non-negative integer, got '${n}'`, "--max-chars", n]),
+    ...["--with-title", "--outline", "--no-links"].map(f => [`${f} takes no value`, `${f}=1`]),
+    ...["json", "html"].flatMap(f => [["--with-title"], ["--max-chars", "9"]].map(a => ["--with-title and --max-chars need --format md or text", ...a, "--format", f])),
+    ...["text", "json", "html"].map(f => ["--outline needs --format md", "--outline", "--format", f]),
+    ...["text", "html"].map(f => ["--no-links needs --format md or json", "--no-links", "--format", f]),
+    ...["--metadata-only", "--check"].flatMap(m => [["--with-title"], ["--max-chars", "9"], ["--outline"], ["--no-links"]].map(a => ["need an article body", ...a, m])),
+  ]) {
+    const r = run("title/in/a.html", ...args);
+    check(`refused: ${args.join(" ")}`, r.status === 2 && r.stdout === "" && r.stderr.includes(want), `${r.status} ${r.stderr}`);
+  }
+  // Input that is clearly not HTML is named; --strict refuses it and --compat takes it as before.
+  put("plain/in/notes.html", "# Title\n\nSome *text*\n");
+  put("plain/in/data.html", '{"a":[1,2],"_key":"<p>val</p>"}');
+  put("plain/in/page.html", `<!-- # note -->\n${page("<pre># Title\n\n**x**</pre>")}`);
+  put("plain/in/bom.html", `\uFEFF${page()}`);
+  put("plain/in/fragment.html", `Intro\n# one\n- two\n**three**\n<p>${words}</p>`);
+  put("plain/in/xhtml.html", `<?xml version="1.0"?>\n${page()}`);
+  put("plain/in/svg.html", `<svg><title>x</title></svg>\n# Title\n${page()}`);
+  for (const [name, kind] of [["notes", "Markdown or plain text"], ["data", "JSON"]]) {
+    const file = `plain/in/${name}.html`;
+    const compat = run(file, "--compat");
+    check(`${name}: --compat does not judge the input`, compat.status === 0 && compat.stderr === "", compat.stderr);
+    const plain = run(file);
+    check(`${name}: warned, output unchanged`, plain.status === 0 && plain.stdout !== "" && plain.stdout === compat.stdout && plain.stderr.startsWith(`bleedability: warning: ${file} looks like ${kind}, not HTML`), plain.stderr);
+    const strict = run(file, "--strict");
+    check(`${name}: refused by --strict`, strict.status === 1 && strict.stdout === "" && strict.stderr.includes(`${file} looks like ${kind}, not HTML`), `${strict.status} ${strict.stderr}`);
+    const piped = spawnSync(bin, ["--strict"], { cwd: tmp, encoding: "utf8", input: read(file) });
+    check(`${name}: refused from stdin`, piped.status === 1 && piped.stdout === "" && piped.stderr.includes("stdin looks like"), piped.stderr);
+  }
+  for (const name of ["page", "bom", "fragment", "xhtml", "svg"]) {
+    const r = run(`plain/in/${name}.html`);
+    check(`${name}: taken as HTML`, r.status === 0 && r.stderr === "", r.stderr);
+  }
+  {
+    const r = run("--dir", "plain/in", "--out", "plain/out", "--strict");
+    check("--dir --strict leaves out what is not HTML", r.status === 1 && !exists("plain/out/notes.md") && !exists("plain/out/data.md") && exists("plain/out/bom.md") && (r.stderr.match(/looks like/g) ?? []).length === 2, r.stderr);
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

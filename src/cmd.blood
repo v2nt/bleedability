@@ -1,7 +1,7 @@
 //! Command line: argument parsing, input decoding, output and `--dir` batch mode.
 namespace bleedability.cmd
 
-priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --no-links              Markdown: keep the text of links, drop their addresses\n  --with-title            Markdown and text: start with the title\n  --outline               Markdown: list the headings and where they are, not the body\n  --max-chars <n>         Markdown and text: stop between blocks near n characters (default 0 = unlimited)\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --no-links              Markdown: keep the text of links, drop their addresses\n  --with-title            Markdown and text: start with the title\n  --outline               Markdown: list the headings and where they are, not the body\n  --max-chars <n>         Markdown and text: stop between blocks near n characters (default 0 = unlimited)\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if the input is not HTML, has no readable article or gives empty output\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
   --check                 Print whether the page looks like an article (true or false); exit 1 if not
   --check-min-length <n>  Shortest paragraph --check counts (default 140)
   --check-min-score <x>   Score --check needs (default 20)
@@ -390,6 +390,14 @@ priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted needs { std
     if !input.warning.is_empty() {
         complain("warning: $shown: ${input.warning}")
     }
+    // Readability takes any text for HTML, and so does --compat.
+    let plain = if c.tune.compat { "" } else { bleedability.sniff.plain_format(input.text) }
+    if !plain.is_empty() {
+        if c.strict {
+            return Converted { failure: "$shown looks like $plain, not HTML" }
+        }
+        complain("warning: $shown looks like $plain, not HTML; line breaks and markup may be lost")
+    }
     if c.check {
         let found = bleedability.extract.readerable(input.text, options(c), c.check_length, c.check_score)
         let refused = judge_limits(c, shown, found.limits)
@@ -636,7 +644,7 @@ priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sy
     }
     try {
         if keep {
-            publish(path, text)?
+            publish(path, text, [])?
         } else {
             if found is .Ok(_) {
                 std.sys.Fs.write(target, std.bytes.of_str(text))?
@@ -668,10 +676,33 @@ priv fn writable(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 /// Most names `publish` tries for its temporary file.
 priv const MAX_TEMP: u64 = 100
 
+/// Writes `text` to a new temporary file in `folder` ("" for the current one) and returns its path
+/// and identity.
+priv fn stage(folder: str, text: str, durable: bool) -> (str, str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let (pid, seed) = std.sys.Fs.temp_seed("bleedability")
+    loop (i: u64 = 0) {
+        // Not named after the output, whose own name may already be as long as is allowed.
+        let name = ".bleedability-$pid-$seed-$i.tmp"
+        let temp = if folder.is_empty() { name } else { std.path.join(folder, name) }
+        let made = try create(temp, text, durable)
+        match made {
+            .Ok(id) => return (temp, id.clone()),
+            .Err(e) => {
+                if e.kind is .Exists && i + 1 < MAX_TEMP {
+                    continue(i + 1)
+                }
+                // `Exists` would be read as a statement about the output.
+                fail std.sys.IoError { kind: if e.kind is .Exists { .Denied } else { e.kind }, path: e.path.clone() }
+            },
+        }
+    }
+}
+
 /// Creates `path` with `text`, whole or not at all; fails `Exists` when anything is there.
 /// The text goes to a temporary file beside it, which then gets the name `path` in one step that
 /// cannot replace: a hard link or, on file systems without them, an exclusive rename.
-priv fn publish(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+/// With `held`, `path` lies in the last of those folders, and nothing happens once one was replaced.
+priv fn publish(path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if std.sys.Fs.exists(path)? {
         fail std.sys.IoError { kind: .Exists, path: path.clone() }
     }
@@ -680,23 +711,8 @@ priv fn publish(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails 
         .Ok(p) => p.clone(),
         .Err(_) => "",
     }
-    let (pid, seed) = std.sys.Fs.temp_seed("bleedability")
-    let temp = ""
-    loop (i: u64 = 0) {
-        // Not named after `path`, whose own name may already be as long as is allowed.
-        let name = ".bleedability-$pid-$seed-$i.tmp"
-        temp = if folder.is_empty() { name } else { std.path.join(folder, name) }
-        let made = try create(temp, text)
-        if made is .Err(e) {
-            if e.kind is .Exists && i + 1 < MAX_TEMP {
-                continue(i + 1)
-            }
-            // `Exists` would be read as a statement about `path`.
-            fail std.sys.IoError { kind: if e.kind is .Exists { .Denied } else { e.kind }, path: e.path.clone() }
-        }
-        break
-    }
-    let placed = try place_new(temp, path, text)
+    let (temp, _) = stage(folder, text, true)?
+    let placed = try place_new(temp, path, text, held)
     std.sys.Fs.remove(temp) catch {
         std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
     }
@@ -706,7 +722,8 @@ priv fn publish(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails 
 }
 
 /// Gives the finished file `temp` the name `path` as well, unless that name is taken.
-priv fn place_new(temp: str, path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn place_new(temp: str, path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    unmoved(held, temp)?
     let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(temp), std.path.OsPath.from_str(path))
     let .Err(e) = linked else {
         return
@@ -715,6 +732,7 @@ priv fn place_new(temp: str, path: str, text: str) needs { std.sys.Fs, std.sys.S
         fail std.sys.IoError { kind: .Exists, path: path.clone() }
     }
     // Writes another temporary file and renames it exclusively.
+    unmoved(held, temp)?
     let copied = try std.sys.Fs.copy_file_with(temp, path, std.sys.CopyOptions { overwrite: .FailIfExists })
     let .Err(f) = copied else {
         return
@@ -724,15 +742,19 @@ priv fn place_new(temp: str, path: str, text: str) needs { std.sys.Fs, std.sys.S
     }
     // Neither exists here. Creating `path` itself still never replaces a file, but a crash
     // before the last byte would leave a partial one.
-    create(path, text)?
+    unmoved(held, temp)?
+    let _ = create(path, text, true)?
 }
 
-/// Creates `path` exclusively and writes `text`; removes it again when that fails.
-priv fn create(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+/// Creates `path` exclusively and writes `text`; removes it again when that fails. Returns the
+/// identity of the new file. `durable` waits until the text is on the disk.
+priv fn create(path: str, text: str, durable: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .CreateNew)?
+    let id = ""
     try {
         std.sys.Fs.write_all(fd, std.bytes.of_str(text).view_of())?
-        std.sys.Fs.sync(fd, .Stable)?
+        if durable { std.sys.Fs.sync(fd, .Stable)? }
+        id = file_identity(std.sys.Fs.stat_fd(fd)?)
     } catch {
         std.sys.IoError { kind, path: at } => {
             close_after_failure(fd, path)
@@ -743,6 +765,7 @@ priv fn create(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails {
         },
     }
     std.sys.Fs.close(fd)?
+    id
 }
 
 /// Decoded input and, when characters may have been lost, why.
@@ -1004,6 +1027,11 @@ priv fn real(path: str) -> str needs { std.sys.Fs } {
 
 /// Identifies what `path` leads to, across spellings, links and junctions; "" where inodes are absent.
 priv fn identity(path: str) -> str needs { std.sys.Fs } {
+    // `stat` does not follow a link in the last place, and only then is the path worth resolving.
+    let direct = try std.sys.Fs.stat(path)
+    if direct is .Ok(st) && !(st.kind is .Symlink) {
+        return file_identity(st)
+    }
     let found = try std.sys.Fs.stat(real(path))
     let .Ok(st) = found else {
         return ""
@@ -1049,6 +1077,20 @@ priv fn within(path: str, dir: str) -> bool needs { std.sys.Fs } {
         previous = id
         at = std.path.join(at, "..")
         continue(i + 1)
+    }
+}
+
+/// Whether the existing file `path` leads to lies below `dir`.
+priv fn holds(dir: str, path: str) -> bool needs { std.sys.Fs } {
+    let want = identity(dir)
+    // `std.path.parent` splits at `/` only, and Windows resolves to backslashes.
+    let at = if std.os.windows() { real(path).replace("\\", "/") } else { real(path) }
+    loop {
+        let up = try std.path.parent(at)
+        let next = if up is .Ok(p) && !p.is_empty() { p.clone() } else { "." }
+        if !want.is_empty() && identity(next) == want { return true }
+        if next == at || next == "." { return false }
+        at = next
     }
 }
 
@@ -1163,7 +1205,7 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
 
 /// A name for `path` that every spelling of it shares: the identity of its nearest existing
 /// ancestor and the rest of the path.
-priv fn place(path: str) -> str needs { std.sys.Fs } {
+priv fn place(path: str, folds: bool) -> str needs { std.sys.Fs } {
     let whole = std.path.normalize(real(path))
     let at = whole.clone()
     loop {
@@ -1172,17 +1214,279 @@ priv fn place(path: str) -> str needs { std.sys.Fs } {
             let from: u64 = if at == "." && !whole.starts_with(".") { 0 } else { at.len() }
             while from < whole.len() && (whole.byte(from) == 47 || whole.byte(from) == 92) { from += 1 }
             let rest: view str = whole[from..whole.len()]
-            return "$id|${folded(rest.to_owned())}"
+            return "$id|${if folds { folded(rest.to_owned()) } else { rest.to_owned() }}"
         }
         let up = try std.path.parent(at)
         let next = match up {
             .Ok(p) => if p.is_empty() { "." } else { p.clone() },
             .Err(_) => ".",
         }
-        if next == at { return folded(whole) }
+        if next == at { return if folds { folded(whole) } else { whole } }
         at = next
     }
     ""
+}
+
+/// The outputs that more than one input would produce, as a file or as a folder, in lower case
+/// when `folds`.
+priv fn collisions(files: Vec<str>, ext: str, folds: bool) -> Set<str> {
+    let targets: Set<str> = Set.new()
+    let shared: Set<str> = Set.new()
+    let keys: Vec<str> = []
+    for rel in files {
+        let target = retarget(rel, ext)
+        let key = if folds { std.text.lower(target) } else { target }
+        if !targets.insert(key.clone()) {
+            shared.insert(key.clone())
+        }
+        keys.push(key)
+    }
+    // A file and a folder of the same name cannot both be written.
+    for key in keys {
+        for i in 0..key.len() {
+            if key.byte(i) == 47 {
+                let above: view str = key[0..i]
+                if targets.contains(above.to_owned()) {
+                    shared.insert(above.to_owned())
+                    shared.insert(key.clone())
+                }
+            }
+        }
+    }
+    shared
+}
+
+/// Whether the file system at `folder` finds a file under a name in the other case. When it cannot
+/// be asked, the answer is yes, which refuses pages instead of replacing one.
+/// A folder below may differ; `put` never replaces an output of the same run there either.
+priv fn folds_case(folder: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let made = try stage(folder, "", false)
+    let .Ok((temp, _)) = made else {
+        return true
+    }
+    let at = temp.len()
+    while at > 0 && temp.byte(at - 1) != 47 && temp.byte(at - 1) != 92 { at -= 1 }
+    let other = temp[0..at].clone()
+    other.push(std.text.upper(temp[at..temp.len()].clone()))
+    let found = try std.sys.Fs.exists(other)
+    std.sys.Fs.remove(temp) catch {
+        std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
+    }
+    match found {
+        .Ok(yes) => yes,
+        .Err(_) => true,
+    }
+}
+
+/// A folder from `--out` down to the one being written to, held open so that a link put in its
+/// place cannot redirect a write.
+/// Linux: `raw` is the folder itself and `at` goes through it, so `at` keeps leading to that folder
+/// whatever happens to its name.
+/// Elsewhere `std.sys.Fs` cannot name a file relative to an open folder. `raw` is then an empty
+/// file `guard` in the folder: Windows renames or removes no folder above an open file.
+/// `unmoved` covers the rest.
+priv struct Step {
+    /// Below `--out`, "" for itself.
+    rel: str
+    /// Its name in the file system, and its identity when it was opened.
+    path: str
+    id: str
+    at: str
+    raw: i32
+    guard: str
+}
+
+/// Lets go of the folders after the first `keep`.
+priv fn release(mut held: Vec<Step>, keep: u64) needs { std.sys.Fs, std.sys.Stdio } {
+    while held.len() > keep {
+        let last = try held.pop()
+        if last is .Ok(step) {
+            close_after_failure(std.os.from_raw(step.raw), step.path)
+            if !step.guard.is_empty() {
+                std.sys.Fs.remove(step.guard) catch {
+                    std.sys.IoError { .. } => complain("cannot remove the temporary file ${step.guard}"),
+                }
+            }
+        }
+    }
+}
+
+/// Makes `held` the folders from `--out` to `folder` below it, creating missing ones and following
+/// no link; returns why it could not, or "".
+priv fn enter(root: str, mut held: Vec<Step>, folder: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let keep: u64 = 0
+    while keep < held.len() && (held[keep].rel.is_empty() || folder == held[keep].rel || folder.starts_with("${held[keep].rel}/")) { keep += 1 }
+    release(mut held, keep)
+    if held.is_empty() {
+        // The user may name a link as --out; from here on it is the folder that link led to.
+        let path = real(root)
+        let problem = hold(mut held, "", path, path)
+        if !problem.is_empty() { return problem }
+    }
+    loop {
+        let last = held.len() - 1
+        let from = if held[last].rel.is_empty() { 0 } else { held[last].rel.len() + 1 }
+        if from >= folder.len() { return "" }
+        let to = from
+        while to < folder.len() && folder.byte(to) != 47 { to += 1 }
+        let name = folder[from..to].clone()
+        let at = std.path.join(held[last].at, name)
+        let path = std.path.join(held[last].path, name)
+        // Fails when the folder exists, which `hold` looks at.
+        let _ = try std.sys.Fs.create_dir(at)
+        let problem = hold(mut held, folder[0..to].clone(), path, at)
+        if !problem.is_empty() { return problem }
+    }
+}
+
+/// Adds the folder `at`, which must not be a link, to `held`.
+priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let found = try std.sys.Fs.stat(at)
+    let .Ok(st) = found else {
+        return "cannot open the folder $path"
+    }
+    if st.kind is .Symlink {
+        return "$path is a link or junction inside --out; not followed"
+    }
+    if !(st.kind is .Dir) {
+        return "$path is not a folder"
+    }
+    let id = file_identity(st)
+    let opened = try std.sys.Fs.open(at, .ReadNonBlockNoFollow)
+    if move opened is .Ok(fd) {
+        let raw = std.os.into_raw(move fd)
+        let through = "/proc/self/fd/$raw"
+        // Unequal without /proc, or when the folder was replaced since `stat`.
+        if !id.is_empty() && identity("$through/.") == id {
+            held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: through, raw: raw, guard: "" })
+            return ""
+        }
+        close_after_failure(std.os.from_raw(raw), path)
+    }
+    let (pid, seed) = std.sys.Fs.temp_seed("bleedability-guard")
+    let guard = std.path.join(at, ".bleedability-$pid-$seed-guard.tmp")
+    let made = try std.sys.Fs.open(guard, .CreateNew)
+    let .Ok(file) = move made else {
+        return "cannot write to the folder $path"
+    }
+    held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: at.clone(), raw: std.os.into_raw(move file), guard: guard })
+    if in_place(held) {
+        return ""
+    }
+    release(mut held, held.len() - 1)
+    "$path was replaced during the run"
+}
+
+/// Whether every held folder is still where it was opened.
+priv fn in_place(held: Vec<Step>) -> bool needs { std.sys.Fs } {
+    for i in 0..held.len() {
+        let found = try std.sys.Fs.stat(held[i].path)
+        let .Ok(st) = found else {
+            return false
+        }
+        if !(st.kind is .Dir) || file_identity(st) != held[i].id {
+            return false
+        }
+    }
+    true
+}
+
+/// Fails when a held folder was replaced. Handles need no such check. Without them, a folder swapped
+/// after this check makes the rename that follows fail, because `temp` is not in the other folder.
+priv fn unmoved(held: Vec<Step>, temp: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if held.is_empty() || held[held.len() - 1].guard.is_empty() {
+        return
+    }
+    let guarded = try std.sys.Fs.stat(held[held.len() - 1].guard)
+    if !(guarded is .Ok(_)) || !in_place(held) {
+        fail std.sys.IoError { kind: .Denied, path: temp.clone() }
+    }
+}
+
+/// Writes one output below `--out`; returns why it could not, or "". Follows no link there, and
+/// replaces neither an input nor an earlier output of this run.
+priv fn put(c: Config, mut held: Vec<Step>, rel: str, text: str, sources: Set<str>, mut outputs: Set<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let shown = under(c.out, rel)
+    let cut = rel.len()
+    while cut > 0 && rel.byte(cut - 1) != 47 { cut -= 1 }
+    let problem = enter(c.out, mut held, if cut == 0 { "" } else { rel[0..cut - 1].clone() })
+    if !problem.is_empty() {
+        return "cannot write $shown: $problem"
+    }
+    let folder = held[held.len() - 1].at.clone()
+    let target = std.path.join(folder, rel[cut..rel.len()].clone())
+    let found = try std.sys.Fs.stat(target)
+    let fresh = true
+    if found is .Ok(st) {
+        fresh = false
+        let id = file_identity(st)
+        if !id.is_empty() && outputs.contains(id) {
+            return "output $shown was already written for another input; not replaced"
+        }
+        if !id.is_empty() && sources.contains(id) {
+            return "output $shown is an input file"
+        }
+        if c.no_clobber {
+            return "not replacing existing $shown (--no-clobber)"
+        }
+        if st.kind is .Other {
+            return "not replacing $shown: it is a FIFO or device"
+        }
+        if st.kind is .Symlink {
+            return "cannot write $shown: it is a link inside --out; not followed"
+        }
+        if st.kind is .Dir {
+            return "cannot write $shown: it is a folder"
+        }
+        // A rename needs no permission on the file it replaces, so ask first.
+        if !writable(target) {
+            return "cannot write $shown: it is read-only or locked"
+        }
+    }
+    let id = ""
+    let guarded = !held[held.len() - 1].guard.is_empty()
+    try {
+        if c.no_clobber {
+            publish(target, text, held)?
+        } else if guarded {
+            id = replace(target, folder, text, !fresh, held)?
+        } else if fresh {
+            std.sys.Fs.write_atomic(target, std.bytes.of_str(text).view_of())?
+        } else {
+            // Keeps the permissions of the old file.
+            std.sys.Fs.write(target, std.bytes.of_str(text))?
+        }
+        if id.is_empty() { id = file_identity(std.sys.Fs.stat(target)?) }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            return if kind is .Exists { "not replacing existing $shown (--no-clobber)" } else { "cannot write $shown" }
+        },
+    }
+    if !id.is_empty() { outputs.insert(id) }
+    // Through a handle the page is in the right folder, but the path no longer leads there.
+    // With a guard, the rename just found the temporary file under that path.
+    if !guarded && !in_place(held) {
+        return "cannot confirm $shown: a folder above it was replaced during the run"
+    }
+    ""
+}
+
+/// Puts `text` at `target` in the last held folder in one step, for systems without folder handles.
+/// Returns the identity of the file, which the rename keeps.
+priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<Step>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let (temp, id) = stage(folder, text, durable)?
+    try {
+        unmoved(held, temp)?
+        std.sys.Fs.rename(temp, target)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Fs.remove(temp) catch {
+                std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
+            }
+            fail std.sys.IoError { kind: kind, path: path }
+        },
+    }
+    id
 }
 
 priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -1218,97 +1522,67 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let files = collect(c, mut report)
 
     // Find colliding targets and protected files before writing anything.
-    let targets: Set<str> = Set.new()
-    let shared: Set<str> = Set.new()
     let sources: Set<str> = Set.new()
     for rel in files {
-        let key = std.text.lower(retarget(rel, ext))
-        if !targets.insert(key.clone()) {
-            shared.insert(key)
-        }
         let id = identity(under(c.dir, rel))
         if !id.is_empty() {
             sources.insert(id)
         }
     }
-    // A file and a folder of the same name cannot both be written.
-    for rel in files {
-        let key = std.text.lower(retarget(rel, ext))
-        for i in 0..key.len() {
-            if key.byte(i) == 47 {
-                let above: view str = key[0..i]
-                if targets.contains(above.to_owned()) {
-                    shared.insert(above.to_owned())
-                    shared.insert(key.clone())
-                }
-            }
-        }
+    let shared = collisions(files, ext, true)
+    // Names that differ only by case are one file on some file systems, so ask this one.
+    let folds = true
+    if !shared.is_empty() && collisions(files, ext, false).len() != shared.len() {
+        folds = folds_case(c.out)
+        if !folds { shared = collisions(files, ext, false) }
     }
     if !c.manifest.is_empty() {
         let id = identity(c.manifest)
-        let at = place(c.manifest)
-        // Also protects pages that `collect` skipped.
-        let clash = !id.is_empty() && (sources.contains(id) || is_page(c.manifest))
+        let clash = !id.is_empty() && sources.contains(id)
+        // A page in either tree that this run does not list, such as one below the depth limit.
+        if !id.is_empty() && is_page(c.manifest) {
+            clash = clash || holds(c.dir, c.manifest) || holds(c.out, c.manifest)
+        }
+        let loose = place(c.manifest, true)
         for rel in files {
-            if at == place(under(c.out, retarget(rel, ext))) {
-                clash = true
+            let target = under(c.out, retarget(rel, ext))
+            if !clash && loose == place(target, true) {
+                clash = place(c.manifest, false) == place(target, false) || folds_case(c.out)
             }
         }
         if clash {
             complain("--manifest must not be an input or output file")
             return 2
         }
+        // Found only at the end, this would leave outputs that make the next try fail too.
+        if c.no_clobber && (try std.sys.Fs.stat(c.manifest)) is .Ok(_) {
+            complain("not replacing existing ${c.manifest} (--no-clobber); nothing written")
+            return 1
+        }
     }
 
     // Outputs of this run by file identity: a file system may merge names that `lower` keeps apart.
     let outputs: Set<str> = Set.new()
+    let held: Vec<Step> = []
     for rel in files {
         let source = under(c.dir, rel)
         let target_rel = retarget(rel, ext)
         let target = under(c.out, target_rel)
-        if shared.contains(std.text.lower(target_rel)) {
-            let reason = "several inputs would produce $target as a file or a folder; none written"
-            complain("$source: $reason")
-            report.failed.push(Problem { path: source.clone(), reason: reason })
-            continue
-        }
-        let at = identity(target)
-        if !at.is_empty() && outputs.contains(at) {
-            let reason = "output $target was already written for another input; not replaced"
-            complain("$source: $reason")
-            report.failed.push(Problem { path: source.clone(), reason: reason })
-            continue
-        }
-        if !at.is_empty() && sources.contains(at) {
-            let reason = "output $target is an input file"
-            complain("$source: $reason")
-            report.failed.push(Problem { path: source.clone(), reason: reason })
-            continue
-        }
-        let done = convert(c, source)
-        let problem = done.failure.clone()
-        if problem.is_empty() {
-            try {
-                let parent = try std.path.parent(target)
-                if parent is .Ok(p) {
-                    std.sys.Fs.make_dir_all(p)?
-                }
-                problem = save(target, done.text, c.no_clobber)
-            } catch {
-                std.sys.IoError { .. } => {
-                    problem = "cannot write $target"
-                },
-            }
-        }
-        if problem.is_empty() {
-            report.written.push(target.clone())
-            let made = identity(target)
-            if !made.is_empty() {
-                outputs.insert(made)
-            }
+        let problem = ""
+        if shared.contains(if folds { std.text.lower(target_rel) } else { target_rel.clone() }) {
+            problem = "several inputs would produce $target as a file or a folder; none written"
         } else {
-            complain(problem)
-            report.failed.push(Problem { path: source.clone(), reason: problem })
+            let done = convert(c, source)
+            problem = done.failure
+            if problem.is_empty() {
+                problem = put(c, mut held, target_rel, done.text, sources, mut outputs)
+            }
+        }
+        if problem.is_empty() {
+            report.written.push(target)
+        } else {
+            complain("$source: $problem")
+            report.failed.push(Problem { path: source, reason: problem })
         }
     }
     let status: u8 = if report.failed.is_empty() && report.skipped.is_empty() { 0 } else { 1 }
@@ -1320,15 +1594,21 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         for target in report.written {
             if same_file(c.manifest, target) {
                 complain("--manifest names the output $target; manifest not written")
+                release(mut held, 0)
                 return 1
             }
         }
-        let problem = save(c.manifest, manifest(report), c.no_clobber)
+        // Below --out, the manifest gets the same protection as a page.
+        let top = "${std.path.normalize(c.out)}/"
+        let whole = std.path.normalize(c.manifest)
+        let below = whole.starts_with(top)
+        let problem = if below { put(c, mut held, whole[top.len()..whole.len()].clone(), manifest(report), sources, mut outputs) } else { save(c.manifest, manifest(report), c.no_clobber) }
         if !problem.is_empty() {
             complain(problem)
-            return 1
+            status = 1
         }
     }
+    release(mut held, 0)
     status
 }
 
