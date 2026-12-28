@@ -107,16 +107,18 @@ priv fn allowed_url(d: bleedability.types.Doc, token: str) -> bool {
     false
 }
 
-/// Class tokens that say nothing about the content: Office `Mso*` styles and `overflow-hidden` utilities.
+/// Class tokens that say nothing about the content: Office `Mso*` styles, `overflow-hidden` utilities, and
+/// "widget" on a block that is a page builder's layout of columns.
 pub fn scrub_class(s: str) -> str {
-    if !s.contains("Mso") && !s.contains("-hidden") { return "${s}" }
+    let layout = s.contains("widget") && (s.contains("layout") || s.contains("columns"))
+    if !layout && !s.contains("Mso") && !s.contains("-hidden") { return "${s}" }
     let out = std.bytes.Bytes.with_capacity(s.len())
     let start: u64 = 0
     for i in 0..s.len() + 1 {
         if i < s.len() && !is_gap(s.byte(i)) { continue }
         let t: str = s[start..i]
         start = i + 1
-        if t.len() == 0 || t.starts_with("Mso") || t.ends_with("overflow-hidden") || t.ends_with("overflow-x-hidden") || t.ends_with("overflow-y-hidden") { continue }
+        if t.len() == 0 || t.starts_with("Mso") || t.ends_with("overflow-hidden") || t.ends_with("overflow-x-hidden") || t.ends_with("overflow-y-hidden") || (layout && t.ends_with("widget")) { continue }
         if out.len() > 0 { out.push_byte(32) }
         for k in 0..t.len() { out.push_byte(t.byte(k)) }
     }

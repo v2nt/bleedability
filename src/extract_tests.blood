@@ -510,3 +510,65 @@ test "issue 948: the opening section in another numbered module is kept" {
     let a = run(page("<div class=\"section node-1\"><h2>Part</h2><div class=\"row node-2\"><div class=\"column col-1\"><div class=\"module text_0\"><div class=\"inner\"><p>OPENING $w</p><p>$w</p></div></div></div></div></div><div class=\"section node-3\"><h2>Part</h2><div class=\"row node-4\"><div class=\"column col-2\"><div class=\"module text_2\"><div class=\"inner\"><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p></div></div></div></div></div>"))
     assert a.content.contains("OPENING")
 }
+
+priv fn bare(body: str) -> str {
+    "<html><head><title>A page about words and things</title></head><body>$body</body></html>"
+}
+
+test "issue 603: an article built from unlike blocks is kept whole" {
+    let w = words()
+    let a = run(bare("<div class=\"top\"><div class=\"lead\"><blockquote>FIRST $w$w</blockquote></div><div class=\"names\"><p>Name 0, of Town 0, in Country 0, joined</p><p>Name 1, of Town 1, in Country 1, joined</p><p>Name 2, of Town 2, in Country 2, joined</p><p>Name 3, of Town 3, in Country 3, joined</p><p>Name 4, of Town 4, in Country 4, joined</p><p>Name 5, of Town 5, in Country 5, joined</p><p>Name 6, of Town 6, in Country 6, joined</p><p>Name 7, of Town 7, in Country 7, joined</p><p>Name 8, of Town 8, in Country 8, joined</p><p>Name 9, of Town 9, in Country 9, joined</p><p>Name 10, of Town 10, in Country 10, joined</p><p>Name 11, of Town 11, in Country 11, joined</p><p>Name 12, of Town 12, in Country 12, joined</p><p>Name 13, of Town 13, in Country 13, joined</p></div><div class=\"end\"><blockquote>LAST $w$w</blockquote></div></div>"))
+    assert a.content.contains("FIRST")
+    assert a.content.contains("LAST")
+}
+
+test "issue 718: menus, asides and forms between the parts of a widened article are dropped" {
+    let w = words()
+    let a = run(bare("<div class=\"top\"><div class=\"lead\"><blockquote>FIRST $w$w</blockquote></div><nav>MENU <a href=\"/x\">x</a></nav><aside>ASIDE $w</aside><form>FORM $w</form><div class=\"names\"><p>Name 0, of Town 0, in Country 0, joined</p><p>Name 1, of Town 1, in Country 1, joined</p><p>Name 2, of Town 2, in Country 2, joined</p><p>Name 3, of Town 3, in Country 3, joined</p><p>Name 4, of Town 4, in Country 4, joined</p><p>Name 5, of Town 5, in Country 5, joined</p><p>Name 6, of Town 6, in Country 6, joined</p><p>Name 7, of Town 7, in Country 7, joined</p><p>Name 8, of Town 8, in Country 8, joined</p><p>Name 9, of Town 9, in Country 9, joined</p><p>Name 10, of Town 10, in Country 10, joined</p><p>Name 11, of Town 11, in Country 11, joined</p><p>Name 12, of Town 12, in Country 12, joined</p><p>Name 13, of Town 13, in Country 13, joined</p></div><div class=\"end\"><blockquote>LAST $w$w</blockquote></div></div>"))
+    assert a.content.contains("FIRST")
+    assert a.content.contains("LAST")
+    assert !a.content.contains("MENU")
+    assert !a.content.contains("ASIDE")
+    assert !a.content.contains("FORM")
+}
+
+test "issue 839: a second story beside the winner is not pulled in" {
+    let w = words()
+    let a = run(bare("<div class=\"list\"><div class=\"story one\"><p>FIRST $w$w</p><p>$w$w</p></div><div class=\"story two\"><blockquote>OTHER $w$w$w$w$w$w</blockquote></div></div>"))
+    assert !(a.content.contains("FIRST") && a.content.contains("OTHER"))
+}
+
+test "issue 860: a page of several articles is not widened to all of them" {
+    let w = words()
+    let a = run(bare("<div class=\"front\"><article class=\"x\"><p>FIRST $w$w</p></article><article class=\"y\"><blockquote>OTHER $w$w$w$w</blockquote></article></div>"))
+    assert !(a.content.contains("FIRST") && a.content.contains("OTHER"))
+}
+
+test "issue 1019: a transcript in a page builder's column widget is kept" {
+    let w = words()
+    let a = run(bare("<div class=\"node\"><div class=\"intro\"><p>INTRO $w</p><p>$w</p></div><div class=\"nwidget nlayout ncolumns row\"><div class=\"col\"><p>TRANSCRIPT $w</p><p>$w</p></div></div></div>"))
+    assert a.content.contains("TRANSCRIPT")
+}
+
+test "issue 1005: a captioned picture between two parts of an article is kept" {
+    let w = words()
+    let a = run(bare("<div class=\"body\"><div class=\"w1\"><div data-component=\"text-block\" class=\"blk\"><div class=\"rich\"><p>FIRST $w$w</p><p>$w</p></div></div></div><div class=\"w2\"><div data-component=\"image-block\" class=\"pic\"><div><figure><img src=\"/a.jpg\"><figcaption>CAPTION of the picture</figcaption></figure></div></div></div><div class=\"w3\"><div data-component=\"text-block\" class=\"blk\"><div class=\"rich\"><p>LAST $w$w</p><p>$w</p></div></div></div></div>"))
+    assert a.content.contains("FIRST")
+    assert a.content.contains("CAPTION")
+    assert a.content.contains("LAST")
+}
+
+test "issue 510: a forum topic held only in a noscript under the body is read" {
+    recovers(bare("<div id=\"app\"></div><noscript><div class=\"wrap\"><div class=\"topic-body crawler-post\">${prose("TOPIC")}</div></div></noscript>"), "TOPIC")
+}
+
+test "a noscript notice without content is not read as the article" {
+    let a = run(bare("<div id=\"app\"></div><noscript><p>NOTICE please enable scripts, then reload this page.</p></noscript>"))
+    assert !a.content.contains("NOTICE")
+}
+
+test "deeply nested noscript and content blocks finish" {
+    let deep = "<noscript><div class=\"post\">".repeat(20000)
+    let a = run(bare(deep))
+    assert !a.content.contains("post")
+}

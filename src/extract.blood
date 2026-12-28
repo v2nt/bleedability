@@ -95,6 +95,12 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         let g = bleedability.score.grab(mut d, flags, title, byline)
         if g.article == bleedability.types.NONE { break }
         byline = g.byline.clone()
+        if g.widened && byline.is_empty() {
+            // Readability would have retried this page without dropping unlikely blocks, and found it there.
+            let again = load(src, opts, mode)
+            bleedability.clean.prep_document(mut again)
+            byline = bleedability.score.late_byline(mut again, title)
+        }
         // Readability restores only body's children between attempts, so `html` and `body` keep their
         // scores and, being initialized already, never become candidates again.
         limits = limits | d.limits
@@ -285,6 +291,8 @@ priv fn splice_streamed(mut d: bleedability.types.Doc) {
         for i in 0..holes.len() {
             if holes[i].0 != key { continue }
             let hole = holes[i].1
+            // Comments, link-backs and recommendations stream in on their own; the article does without them.
+            if is_streamed_extra(d, s) { break }
             let p = bleedability.arena.parent(d, hole)
             if p == bleedability.types.NONE || bleedability.arena.is_inside(d, hole, s) { continue }
             let c = bleedability.arena.first_child(d, s)
@@ -300,6 +308,14 @@ priv fn splice_streamed(mut d: bleedability.types.Doc) {
             break
         }
     }
+}
+
+/// Whether a streamed segment opens with a block named as something other than the article.
+priv fn is_streamed_extra(d: bleedability.types.Doc, s: u32) -> bool {
+    let c = bleedability.arena.first_element(d, s)
+    if c == bleedability.types.NONE { return false }
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}")
+    bleedability.heuristics.has_any(names, "comment|pingback|recommend|related|sponsor|newsletter")
 }
 
 /// Declarative shadow DOM: the shadow tree stays in its host and slots take the host's own children.
@@ -364,6 +380,12 @@ priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
 priv fn unhide(mut d: bleedability.types.Doc) {
     let n: u32 = 0
     while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "nav") {
+            let next = bleedability.arena.next_skip(d, 0, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+            continue
+        }
         if bleedability.arena.is_element(d, n) && !bleedability.heuristics.is_visible(d, n) {
             let dialog = bleedability.arena.is_tag(d, n, "dialog") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal")
             if !dialog {
@@ -383,8 +405,7 @@ priv fn in_content(d: bleedability.types.Doc, n: u32) -> bool {
         if c == bleedability.types.NONE || depth >= 8 { break }
         if bleedability.arena.is_tag(d, c, "article") || bleedability.arena.is_tag(d, c, "main") { return true }
         if bleedability.arena.is_element(d, c) && !bleedability.arena.is_tag(d, c, "body") && !bleedability.arena.is_tag(d, c, "html") {
-            let names = "${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}".lower()
-            if names.contains("content") || names.contains("post") || names.contains("entry") || names.contains("article") { return true }
+            if is_named_content(d, c) { return true }
         }
         c = bleedability.arena.parent(d, c)
         continue(depth + 1)
@@ -392,10 +413,29 @@ priv fn in_content(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
-/// `noscript` copies of the body become ordinary blocks.
+priv fn is_named_content(d: bleedability.types.Doc, n: u32) -> bool {
+    let names = "${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}".lower()
+    names.contains("content") || names.contains("post") || names.contains("entry") || names.contains("article")
+}
+
+/// `noscript` copies of the body become ordinary blocks: those inside page content, and those that
+/// hold it themselves, as forum pages for readers without scripts do.
 priv fn open_noscript(mut d: bleedability.types.Doc) {
     for n in bleedability.arena.by_tag(d, 0, "noscript") {
         if in_content(d, n) { bleedability.arena.set_tag(mut d, n, "div") }
+    }
+    let n = bleedability.arena.next_in(d, 0, 0)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "article") || bleedability.arena.is_tag(d, n, "main") || (bleedability.arena.is_tag(d, n, "div") && is_named_content(d, n)) {
+            let c = bleedability.arena.parent(d, n)
+            loop (depth: u64 = 0) {
+                if c == bleedability.types.NONE || depth >= 8 { break }
+                if bleedability.arena.is_tag(d, c, "noscript") { bleedability.arena.set_tag(mut d, c, "div") }
+                c = bleedability.arena.parent(d, c)
+                continue(depth + 1)
+            }
+        }
+        n = bleedability.arena.next_in(d, 0, n)
     }
 }
 
