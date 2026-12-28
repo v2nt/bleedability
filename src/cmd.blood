@@ -550,7 +550,7 @@ priv fn more(mut f: Feed, most: u64) -> bool needs { std.sys.Stdio } fails { std
 }
 
 /// Answers pages from stdin until it ends, so a caller pays for one process start, not one per page.
-/// A request is `LENGTH`, `LENGTH URL` or `LENGTH URL CHARSET` (`-` for no URL), a newline, then that many bytes of HTML. An answer is
+/// A request is `LENGTH`, `LENGTH URL` or `LENGTH URL CHARSET` (`-` for no URL but `--url`), a newline, then that many bytes of HTML. An answer is
 /// `ok LENGTH` or `error LENGTH`, a newline, then the output or the reason. One bad page does not
 /// end the stream; a bad request line does, since the next one cannot be found.
 priv fn stream(mut c: Config) -> u8 needs { std.sys.Stdio } {
@@ -573,8 +573,11 @@ priv fn stream(mut c: Config) -> u8 needs { std.sys.Stdio } {
                 end = seen
             }
             count += 1
-            let line = if end < f.buf.len() { decode_with_warning(f.buf.view_of()[f.at..end]).text.trim() } else { "" }
-            let words = line.split(" ")
+            let line = if end < f.buf.len() && end - f.at <= MAX_REQUEST_LINE { decode_with_warning(f.buf.view_of()[f.at..end]).text.trim() } else { "" }
+            let words: Vec<str> = []
+            for part in line.split(" ") {
+                if !part.is_empty() { words.push(part.clone()) }
+            }
             let .Some(size) = number(words.get_cloned(0).unwrap_or("")) else {
                 complain("request $count does not start with a line of LENGTH [URL [CHARSET]]")
                 return 1

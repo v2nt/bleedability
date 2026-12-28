@@ -38,6 +38,7 @@ export const open = (bin, args = []) => {
   child.on("error", (e) => stop(e.message));
   child.on("exit", (code) => stop(`bleedability ended with ${code}`));
   child.stdin.on("error", () => {});
+  const ended = new Promise((done) => child.once("close", done));
   return {
     /** Resolves to the output for `html`, or rejects with the reason. */
     extract: (html, url = "-", charset = "") =>
@@ -48,6 +49,6 @@ export const open = (bin, args = []) => {
         child.stdin.write(body);
       }),
     // Resolves when the process has ended, so its file can be deleted.
-    close: () => new Promise((done) => { child.once("close", done); child.stdin.end(); }),
+    close: () => { child.stdin.end(); return ended; },
   };
 };

@@ -67,6 +67,11 @@ try {
     const good = `ok ${Buffer.byteLength(alone)}\n${alone}`;
     const out = r.stdout.toString();
     check("--stream answers like single runs", r.status === 0 && out.startsWith(good + "error ") && out.endsWith(good) && out.includes("request 2 is"), out.slice(0, 300));
+    const long = (n) => spawnSync(bin, ["--stream"], { input: `3 ${"x".repeat(n - 2)}\nabc`, timeout: 60000 }).status;
+    check("--stream takes a request line of 65536 bytes and no more", long(65536) === 0 && long(65537) === 1 && long(67000) === 1, [long(65536), long(65537), long(67000)]);
+    const linked = `<article><p>${"Some words, and more of them. ".repeat(20)}<a href="/x">x</a></p></article>`;
+    const spaced = spawnSync(bin, ["--stream"], { input: `${linked.length}   https://a.b/c/\n${linked}`, encoding: "utf8", timeout: 60000 });
+    check("--stream takes more than one space before the URL", spaced.stdout.includes("https://a.b/x"), spaced.stdout + spaced.stderr);
     check("--stream reports a cut request", spawnSync(bin, ["--stream"], { input: "9\nabc", timeout: 60000 }).status === 1);
   }
 

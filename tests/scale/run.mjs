@@ -151,7 +151,7 @@ export function decode(p) {
   const head = p.httpCharset && as(p.httpCharset);
   if (head) return head;
   try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch {}
-  const m = /<meta[^>]{0,200}charset\s*=\s*["']?\s*([A-Za-z0-9_:.\-]+)/i.exec(b.toString("latin1", 0, 1 << 20));
+  const m = /<meta(?=[\s/])[^>]{0,200}[\s"';/]charset\s*=\s*["']?\s*([A-Za-z0-9_:.\-]+)/i.exec(b.toString("latin1", 0, 1 << 20).replace(/<!--[^]*?-->/g, ""));
   const label = m && /^utf-?16/i.test(m[1]) ? "utf-8" : m?.[1];
   return (label && as(label)) || as("windows-1252");
 }
@@ -164,6 +164,7 @@ async function main() {
     opt[k] = typeof opt[k] === "number" ? Number(process.argv[i + 1]) : process.argv[i + 1];
   }
   if (!opt.corpus || !opt.bin || !opt.out) { console.error("--corpus, --bin and --out are required"); process.exit(2); }
+  if (!(opt.workers >= 1)) { console.error("--workers must be 1 or more"); process.exit(2); }
   os.setPriority(os.constants.priority.PRIORITY_LOW); // Children inherit it on Windows; elsewhere use `nice`.
   const bin = path.resolve(opt.bin), out = path.resolve(opt.out), file = path.join(out, "results.jsonl");
   fs.mkdirSync(out, { recursive: true });
@@ -180,7 +181,7 @@ async function main() {
     for await (const l of lines(file)) { n++; try { const r = JSON.parse(l); earlier.set(r.id, { n, row: r.row, page: r.page }); } catch {} }
     for await (const l of lines(manifest)) {
       const p = JSON.parse(l), r = earlier.get(p.id);
-      if (r && !p.excluded && r.row === sha(JSON.stringify(p)) && r.page === pageSha(p)) done.add(p.id);
+      if (r && r.page && !p.excluded && r.row === sha(JSON.stringify(p)) && r.page === pageSha(p)) done.add(p.id);
     }
     const part = fs.openSync(`${file}.part`, "w");
     n = 0;

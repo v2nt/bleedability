@@ -8,7 +8,7 @@
 
 <p align="center">
   Extracts the readable article from an HTML page as Markdown, HTML, text, or JSON.<br>
-  A 1.6 MiB native binary with no Node and no browser DOM.
+  A 1.9 MiB native binary with no Node and no browser DOM.
 </p>
 
 <p align="center">
@@ -107,7 +107,7 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 | `--video-host <host>` | Also keep embeds from this host, repeatable. Replaces `allowedVideoRegex` |
 | `--no-json-ld` | `disableJSONLD` |
 
-Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, a FIFO or device as an output, skipped input (including linked directories and broken links), colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
+Exit codes: 0 success; 1 I/O error, exceeded limit, binary input (PDF, ZIP, gzip, images, MP4, SQLite, programs), a FIFO or device as an output, skipped input (including linked directories and broken links), colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
 
 Existing output files are replaced unless you pass `--no-clobber`. `--out` follows symbolic links and refuses read-only files and its own input, including `< file`. With `--dir`, links and junctions below `--out` are refused, though `--out` itself may be one; an existing manifest stops a `--no-clobber` run before any page is written; and names that differ only by case are separate files where the file system allows it.
 
@@ -128,7 +128,7 @@ Input that is clearly Markdown or JSON gives a warning, except with `--compat`; 
 For a folder of files use `--dir`. To call it from another program, start it once with `--stream` and write one request after another to its stdin:
 
 ```
-LENGTH [URL [CHARSET]]\n     length of the page in bytes; use - for no URL
+LENGTH [URL [CHARSET]]\n     length of the page in bytes; use - for none of its own (--url then applies)
 <LENGTH bytes of HTML>
 ```
 
@@ -206,7 +206,7 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
 
-The first batch run over newly written files took 11.4 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
+The first batch run over newly written files took 11.4 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The binary is 1.9 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
 <details>
 <summary>Try it on your own pages with a coding agent</summary>
@@ -224,7 +224,7 @@ Tell me plainly whether it's faster and cleaner for my pages—including any cas
 
 ## Untrusted input
 
-Scripts, event handlers, and `javascript:` and similar URLs are removed from HTML output, and Markdown output escapes text that would become markup. This is not a complete sanitiser. When you show pages from strangers, pass the HTML, or the HTML rendered from Markdown, through a dedicated sanitiser, and add a Content-Security-Policy as a second layer.
+Scripts, event handlers, and `javascript:` and similar URLs in links and sources are removed from HTML output (an image's `srcset` and `data-src`, which cannot run them, are kept as they are), and Markdown output escapes text that would become markup. This is not a complete sanitiser. When you show pages from strangers, pass the HTML, or the HTML rendered from Markdown, through a dedicated sanitiser, and add a Content-Security-Policy as a second layer.
 
 Embedded videos, iframes and remote images can remain and will contact their hosts when displayed. `--no-images` does not prevent that for other embeds, so it is not a privacy control. For services, set `--max-bytes`, `--max-nodes` and a process timeout.
 

@@ -64,6 +64,8 @@ try {
   step("other pages", go("--only", rows[0].id), "2 ", "other settings");
   fs.rmSync(path.join(dir, "3.html"));
   step("missing file", go(), "3 ", "cannot be read (ENOENT)");
+  step("still missing", go(), "3 ", "cannot be read (ENOENT)");
+  step("no workers", go("--workers", "0"), "2 ", "--workers must be 1 or more");
   step("missing file in the report", report(), "3 pages run; not run: 0 removed by the virus scanner, 1 missing files, 0 unreadable");
   put(3, page);
   step("file is back", go(), "finished: 1 pages now, 4 in all");

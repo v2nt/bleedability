@@ -166,7 +166,7 @@ test "md text beside a marker does not change it" {
 }
 
 test "md a bare address takes no backslashes" {
-    assert plain_page("<p>at http://x.y/*z*, or</p>").contains("at <http://x.y/*z*>, or")
+    assert plain_page("<p>at http://x.y/*z*/w, or</p>").contains("at <http://x.y/*z*/w>, or")
     assert plain_page("<p>at https://x.y/_a_/F_(b).</p>").contains("at <https://x.y/_a_/F_(b)>.")
     assert plain_page("<p>at https://x.y/a_b.</p>").contains("at https://x.y/a_b.")
     assert plain_page("<p>at https://x.y/a*.</p>").contains("at <https://x.y/a>\\*.")
