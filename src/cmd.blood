@@ -838,8 +838,8 @@ priv fn reads_as_utf8(b: [u8], given: str) -> bool {
     // From 0xEF on, the first byte may begin a BOM.
     if !given.is_empty() || b.len() < 3 || b[0] >= 0xEF { return false }
     let label = declared_charset(b, EARLY)
-    // Only without a label and with an escape does `decode_as` look for a later one.
-    if label.is_empty() { return std.bytes.find_byte_opt(b, 0x1B) is .None }
+    // Only without a known label and with an escape does `decode_as` look for a later one.
+    if bleedability.charset_tables.canonical(label).is_empty() { return std.bytes.find_byte_opt(b, 0x1B) is .None }
     bleedability.charset_tables.canonical(label) != "iso-2022-jp"
 }
 
@@ -864,7 +864,6 @@ priv fn decode_as(b: [u8], given: str) -> Decoded {
     let strict = try std.text.from_utf8_slice(b)
     // A browser parses on and changes encoding at a later <meta>.
     let plain = strict is .Ok(t) && !t.contains("\u{1B}")
-    // A name that byte 1024 cuts in two is no name either.
     if !plain && bleedability.charset_tables.canonical(label).is_empty() {
         let later = declared_charset(b, LATE)
         if !later.is_empty() { label = later }
@@ -993,6 +992,8 @@ priv fn declared_charset(b: [u8], reach: u64) -> str {
                     typed = true
                 }
             }
+            // As in a browser, a tag that the end cuts names nothing: `iso-8859-1` may go on with a 5.
+            if i >= n { break }
             let label = if has_direct { std.text.trim(direct).clone() } else if typed { content_charset(content) } else { "" }
             if bleedability.charset_tables.canonical(label) != "" { return label }
             if unknown.is_empty() { unknown = label }
