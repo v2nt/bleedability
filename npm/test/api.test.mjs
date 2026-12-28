@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { BleedabilityError, createExtractor, load } from 'bleedability';
 
 const module = new WebAssembly.Module(readFileSync(new URL('../dist/bleedability.wasm', import.meta.url)));
@@ -128,4 +129,12 @@ test('a trapped instance is replaced', () => {
   assert.equal(isReaderable('a'), true);
   assert.throws(() => isReaderable('a'), trapped);
   assert.equal(made.length, 2);
+});
+
+test('a buffer from another realm is read, and onWarning must be a function', () => {
+  const foreign = runInNewContext('new ArrayBuffer(size)', { size: Buffer.byteLength(page) });
+  assert.equal(foreign instanceof ArrayBuffer, false);
+  new Uint8Array(foreign).set(Buffer.from(page));
+  assert.equal(lib.extract(foreign).textContent, lib.extract(page).textContent);
+  assert.throws(() => lib.extract(page, { onWarning: 'log' }), /onWarning must be a function/);
 });

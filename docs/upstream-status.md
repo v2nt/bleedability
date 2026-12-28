@@ -330,6 +330,9 @@ Listed: every issue, and every pull request that was open or closed without merg
 | A contact form or a list of common questions is not taken for a discussion | default | `a contact form and common questions are not a discussion` |
 | A list split over several tables of the same shape keeps every row | default | `a list split over several tables keeps every row` |
 | Text slotted into a closed panel of a shadow root is kept, but not into a dialog or menu | default | `text slotted into a closed panel is kept, but not into a dialog` |
+| Emphasis markers stand where CommonMark reads them: outside a link, picture or code at the edge, and beside CJK punctuation | both (Markdown only) | `tests/markdown/roundtrip.mjs`, `src/render_tests.blood` |
+| A bare address holding `*` or `_` is written as `<address>`; closing signs stay outside it | both (Markdown only) | `md a bare address takes no backslashes` |
+| ELF, EXE, WASM, MP4, WebP, SQLite and PDF after white space are refused as binary | both | `tests/cli/cli.mjs` |
 
 ## Already covered (301)
 

@@ -60,6 +60,7 @@ const FORMATS = ['markdown', 'html', 'text'];
 
 function argumentsFor(table, options, isText) {
   if (options === null || typeof options !== 'object') throw new TypeError('options must be an object');
+  if (options.onWarning !== undefined && typeof options.onWarning !== 'function') throw new TypeError('onWarning must be a function');
   const args = [];
   for (const [name, value] of Object.entries(options)) {
     if (value === undefined || name === 'onWarning') continue;
@@ -74,7 +75,8 @@ function argumentsFor(table, options, isText) {
 
 function bytesOf(html) {
   if (typeof html === 'string') return encoder.encode(html);
-  if (html instanceof ArrayBuffer) return new Uint8Array(html);
+  // By tag, not instanceof: a buffer may come from another realm (a frame, a vm context, a test runner).
+  if (Object.prototype.toString.call(html) === '[object ArrayBuffer]') return new Uint8Array(html);
   if (ArrayBuffer.isView(html)) return new Uint8Array(html.buffer, html.byteOffset, html.byteLength);
   throw new TypeError('html must be a string, an ArrayBuffer or a view of one');
 }
