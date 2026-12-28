@@ -14,13 +14,14 @@ const extra = {
   "euc-jp": [[0x8f, 0xb0, 0xa1], [0x8f, 0xb0, 0x41], [0x8e, 0xb1]],
 };
 const jp = [0x1b, 0x24, 0x42, 0x46, 0x7c, 0x4b, 0x5c, 0x1b, 0x28, 0x4a, 0x5c, 0x1b, 0x28, 0x42, 0x2e];
-// Node 22 has no decoder for this one; Node 24 does.
-const optional = ["iso-8859-16"];
-const known_here = (name) => { try { return !!new TextDecoder(name); } catch { return false; } };
-const absent = optional.filter((name) => !known_here(name));
+// Node 22 lacks the first of these and departs from the standard in the others; Node 24 follows it.
+// One byte of each with the standard's answer shows whether this Node can serve as the reference.
+const probes = { "iso-8859-16": [0xa4, "\u20ac"], "koi8-u": [0xae, "\u045e"], "windows-874": [0xdb, "\ufffd"], "windows-1253": [0xaa, "\ufffd"], "windows-1255": [0xca, "\u05ba"] };
+const follows = ([name, [byte, want]]) => { try { return new TextDecoder(name).decode(Uint8Array.of(byte)) === want; } catch { return false; } };
+const absent = Object.entries(probes).filter((p) => !follows(p)).map(([name]) => name);
 let bad = 0;
 for (const name of [...singles, ...pairs, "iso-2022-jp"]) {
-  if (absent.includes(name)) { console.log(`SKIP ${name}: this Node cannot decode it`); continue; }
+  if (absent.includes(name)) { console.log(`SKIP ${name}: this Node does not decode it as the standard says`); continue; }
   const cells = [];
   if (singles.includes(name)) for (let x = 0x80; x < 256; x++) cells.push([x]);
   if (pairs.includes(name)) for (let x = 0x80; x < 256; x++) for (let y = 0x40; y < 256; y++) cells.push([x, y]);
