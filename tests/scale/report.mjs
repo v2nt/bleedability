@@ -1,4 +1,4 @@
-// node tests/scale/report.mjs --out RUN_DIR [--sig TEXT] [--samples 3] [--last 2000]
+// node tests/scale/report.mjs --out RUN_DIR [--sig TEXT] [--samples 3] [--last 2000] [--before OLDER_RUN_DIR]
 // Groups the findings of a run. With --sig: samples of the groups whose name starts with TEXT.
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +18,11 @@ for await (const l of readline.createInterface({ input: fs.createReadStream(path
     groups.get(name).push({ id: +r.id, page: r, detail });
   }
 }
+const older = new Map(), before = arg("--before");
+if (before) for await (const l of readline.createInterface({ input: fs.createReadStream(path.join(before, "results.jsonl")) })) {
+  const r = JSON.parse(l);
+  for (const name of new Set(r.f.map((x) => x[0]))) { if (!older.has(name)) older.set(name, new Set()); older.get(name).add(+r.id); }
+}
 const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
 if (sig) {
   for (const [name, list] of sorted) if (name.startsWith(sig)) {
@@ -27,9 +32,12 @@ if (sig) {
   }
 } else {
   console.log(`${pages} pages, ${excluded} of them removed by the virus scanner,`, Object.fromEntries(sizes), "\ncompared with Readability:", Object.fromEntries([...oracle].sort((a, b) => b[1] - a[1])));
-  console.log(`pages  in the last ${last}  group`);
+  console.log(`pages  in the last ${last}${before ? "  before  new pages  pages gone" : ""}  group`);
+  if (before) for (const name of older.keys()) if (!groups.has(name)) sorted.push([name, []]);
   for (const [name, list] of sorted) {
+    const old = older.get(name) ?? new Set(), now = new Set(list.map((x) => x.id));
+    const change = before ? ` ${String(old.size).padStart(7)} ${String([...now].filter((x) => !old.has(x)).length).padStart(6)} ${String([...old].filter((x) => !now.has(x)).length).padStart(6)}` : "";
     const late = list.filter((x) => x.id > top - last).length;
-    console.log(`${String(list.length).padStart(5)} ${String(late).padStart(6)}${late === list.length ? " only there" : ""}  ${name}`);
+    console.log(`${String(list.length).padStart(5)} ${String(late).padStart(6)}${change}${late && late === list.length ? " only there" : ""}  ${name}`);
   }
 }

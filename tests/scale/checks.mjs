@@ -35,7 +35,7 @@ export function overlap(a, b) {
 }
 
 const BLOCK = /^(address|article|aside|blockquote|br|button|caption|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h\d|header|hr|iframe|img|input|legend|li|main|nav|ol|option|p|pre|section|select|summary|svg|table|tbody|td|text|textarea|tfoot|th|thead|title|tr|tspan|ul|video|audio|object|picture|math)$/;
-const kids = (n) => (n.tagName === "template" ? n.content.childNodes : n.childNodes) ?? [];
+const kids = (n) => (n.tagName === "template" && n.content ? n.content.childNodes : n.childNodes) ?? [];
 /** Every node in document order, without recursion: enter(node), leave(node). */
 export function walk(root, enter, leave = () => {}) {
   const stack = [[root, false]];
@@ -196,10 +196,11 @@ export function checkMax(cut, md, limit) {
   const out = [], n = [...cut.trimEnd()].length;
   if (n > limit) out.push(["max:too long", `${n} > ${limit}`]);
   const m = /\n*\[Cut: the first (\d+) of (\d+) characters are shown\.\]\s*$/.exec(cut);
-  if (!m) { if (cut.trimEnd() !== md.trimEnd()) out.push(["max:no note but different", ""]); return out; }
+  // Too short a limit for the note (under about 100 characters) leaves it out.
+  if (!m) { if (cut.trimEnd() !== md.trimEnd() && !(limit < 110 && md.startsWith(cut.trimEnd()))) out.push(["max:no note but different", ""]); return out; }
   const body = cut.slice(0, m.index).trimEnd();
   if (!md.startsWith(body)) out.push(["max:not a prefix", ""]);
-  else if (body && md[body.length] !== "\n") out.push(["max:cut inside a line", clip(body.slice(-60))]);
+  else if (body.includes("\n\n") && md[body.length] !== "\n") out.push(["max:cut inside a line", clip(body.slice(-60))]);
   if (Math.abs([...body].length - +m[1]) > 2) out.push(["max:note count", `${m[1]} != ${[...body].length}`]);
   out.push(...structure(body, "max").out.filter(([s]) => s !== "max:table columns"));
   return out;

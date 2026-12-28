@@ -50,7 +50,7 @@ class Stream {
     if (!this.child) this.start();
     return new Promise((done) => {
       this.done = done; this.need = 1;
-      this.timer = setTimeout(() => { const c = this.child; this.child = null; c?.kill("SIGKILL"); this.settle({ fail: "hang", why: `over ${this.timeout} ms` }); }, this.timeout);
+      this.timer = setTimeout(() => { const c = this.child; this.child = null; c?.stdout.removeAllListeners("data"); c?.kill("SIGKILL"); this.settle({ fail: "hang", why: `over ${this.timeout} ms` }); }, this.timeout);
       this.child.stdin.write(`${p.body.length} ${p.url}${p.httpCharset ? ` ${p.httpCharset}` : ""}\n`);
       this.child.stdin.write(p.body);
     });
@@ -98,7 +98,8 @@ async function worker() {
       const want = o[name];
       if (want) {
         const r = spawnSync(bin, [path.join(corpus, p.file), "--url", p.url, ...(p.httpCharset ? ["--charset", p.httpCharset] : []), ...configs[name]], { maxBuffer: 1 << 28, timeout, killSignal: "SIGKILL" });
-        if (r.status === 1 && /cannot read/.test(r.stderr) && !readPage(p)) {} // Marked as excluded.
+        // This process has just read the file, so only the virus scanner can be in the way.
+        if (r.status === 1 && /cannot read/.test(r.stderr)) p.excluded = "blocked";
         else if (r.error || (r.status !== 0 && !(r.status === 1 && (want.error || name === "check")))) p.f.push([`single:exit ${r.status}`, `${name} ${r.error?.message ?? r.stderr}`.slice(0, 200)]);
         else if (want.ok && !r.stdout.equals(want.ok)) p.f.push(["single:differs from stream", `${name} ${r.stdout.length} / ${want.ok.length} bytes`]);
         else if (want.error && r.status === 0) p.f.push(["single:accepts what stream refuses", String(want.error)]);
@@ -216,7 +217,13 @@ async function main() {
         if (over) return;
         if (m.pid) pid = m.pid;
         if (m.at) where = { id: m.at, stage: m.stage };
-        if (m.result) { const p = pages.find((x) => x.id === m.result.id); if (p.skipped) m.result.oracle = `reference: ${p.skipped}`; write(m.result); pages = pages.filter((x) => x !== p); }
+        if (m.result) { const p = pages.find((x) => x.id === m.result.id); if (p.skipped) m.result.oracle = `reference: ${p.skipped}`; write(m.result); pages = pages.filter((x) => x !== p);
+          if (m.result.excluded) { // Stop at once: `corpus.py scan` removes the page, then the same command resumes.
+            over = true;
+            console.log(`page ${p.id} was removed or blocked by the virus scanner (${m.result.excluded}): run corpus.py scan, then this command again`);
+            return sink.end(() => process.exit(3));
+          }
+        }
         if (m.idle) {
           clearTimeout(timer);
           const turn = pull.then(next); pull = turn.then(() => {});
