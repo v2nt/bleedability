@@ -6,6 +6,91 @@
   "titleMatchPct": 100,
   "bylineMatchPct": 100,
   "siteNameMatchPct": 100,
+  "byline": {
+    "referencePresent": {
+      "matched": 76,
+      "total": 76
+    },
+    "referenceAbsent": {
+      "matched": 54,
+      "total": 54
+    }
+  },
+  "siteName": {
+    "referencePresent": {
+      "matched": 62,
+      "total": 62
+    },
+    "referenceAbsent": {
+      "matched": 68,
+      "total": 68
+    }
+  },
+  "presenceMismatch": 0,
+  "referenceNullArticles": 0,
+  "textExact": {
+    "matched": 130,
+    "total": 130
+  },
+  "domStructure": {
+    "matched": 130,
+    "total": 130,
+    "attributes": [
+      "href",
+      "src",
+      "srcset",
+      "alt",
+      "title",
+      "colspan",
+      "rowspan",
+      "lang",
+      "dir"
+    ],
+    "referenceSanitized": true
+  },
+  "manifest": {
+    "fixtures": 130,
+    "snapshots": 130,
+    "missingSnapshot": [],
+    "missingSource": [],
+    "missingFixture": []
+  },
+  "versions": {
+    "bin": "bleedability 0.1.0",
+    "node": "v24.20.0",
+    "readability": "0.6.0",
+    "jsdom": "26.1.0"
+  },
+  "failures": [],
+  "fixtureDisagreements": [
+    {
+      "name": "mathjax",
+      "fields": {
+        "textContent": {
+          "expectedNonSpaceLength": 774,
+          "oracleNonSpaceLength": 479
+        }
+      }
+    },
+    {
+      "name": "mercurial",
+      "fields": {
+        "title": {
+          "expected": "Evolve: Shared Mutable History — evolve extension for Mercurial",
+          "oracle": "Shared Mutable History — evolve extension for Mercurial"
+        }
+      }
+    },
+    {
+      "name": "title-en-dash",
+      "fields": {
+        "title": {
+          "expected": "Lorem ipsum dolor sit amet",
+          "oracle": "Lorem ipsum dolor sit amet – My website"
+        }
+      }
+    }
+  ],
   "worst10": [
     {
       "name": "001",
@@ -13,12 +98,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 5450,
       "gotLen": 5450,
-      "elapsedMs": 35.38
+      "elapsedMs": 16.38
     },
     {
       "name": "002",
@@ -26,12 +117,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 20026,
       "gotLen": 20026,
-      "elapsedMs": 35.13
+      "elapsedMs": 23.56
     },
     {
       "name": "003-metadata-preferred",
@@ -39,12 +136,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 9.77
+      "elapsedMs": 13.22
     },
     {
       "name": "004-metadata-space-separated-properties",
@@ -52,12 +155,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 10.31
+      "elapsedMs": 14.09
     },
     {
       "name": "005-unescape-html-entities",
@@ -65,12 +174,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 19,
       "gotLen": 19,
-      "elapsedMs": 9.96
+      "elapsedMs": 13.16
     },
     {
       "name": "aclu",
@@ -78,12 +193,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 16436,
       "gotLen": 16436,
-      "elapsedMs": 16.09
+      "elapsedMs": 22.87
     },
     {
       "name": "aktualne",
@@ -91,12 +212,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 7650,
       "gotLen": 7650,
-      "elapsedMs": 11.81
+      "elapsedMs": 26.64
     },
     {
       "name": "archive-of-our-own",
@@ -104,12 +231,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 35510,
       "gotLen": 35510,
-      "elapsedMs": 20.36
+      "elapsedMs": 19.97
     },
     {
       "name": "ars-1",
@@ -117,12 +250,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 6445,
       "gotLen": 6445,
-      "elapsedMs": 11.15
+      "elapsedMs": 15.38
     },
     {
       "name": "article-author-tag",
@@ -130,12 +269,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 18193,
       "gotLen": 18193,
-      "elapsedMs": 16.45
+      "elapsedMs": 21.25
     }
   ],
   "cases": [
@@ -145,12 +290,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 5450,
       "gotLen": 5450,
-      "elapsedMs": 35.38
+      "elapsedMs": 16.38
     },
     {
       "name": "002",
@@ -158,12 +309,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 20026,
       "gotLen": 20026,
-      "elapsedMs": 35.13
+      "elapsedMs": 23.56
     },
     {
       "name": "003-metadata-preferred",
@@ -171,12 +328,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 9.77
+      "elapsedMs": 13.22
     },
     {
       "name": "004-metadata-space-separated-properties",
@@ -184,12 +347,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 10.31
+      "elapsedMs": 14.09
     },
     {
       "name": "005-unescape-html-entities",
@@ -197,12 +366,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 19,
       "gotLen": 19,
-      "elapsedMs": 9.96
+      "elapsedMs": 13.16
     },
     {
       "name": "aclu",
@@ -210,12 +385,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 16436,
       "gotLen": 16436,
-      "elapsedMs": 16.09
+      "elapsedMs": 22.87
     },
     {
       "name": "aktualne",
@@ -223,12 +404,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 7650,
       "gotLen": 7650,
-      "elapsedMs": 11.81
+      "elapsedMs": 26.64
     },
     {
       "name": "archive-of-our-own",
@@ -236,12 +423,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 35510,
       "gotLen": 35510,
-      "elapsedMs": 20.36
+      "elapsedMs": 19.97
     },
     {
       "name": "ars-1",
@@ -249,12 +442,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 6445,
       "gotLen": 6445,
-      "elapsedMs": 11.15
+      "elapsedMs": 15.38
     },
     {
       "name": "article-author-tag",
@@ -262,12 +461,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 18193,
       "gotLen": 18193,
-      "elapsedMs": 16.45
+      "elapsedMs": 21.25
     },
     {
       "name": "base-url",
@@ -275,12 +480,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 11
+      "elapsedMs": 16.38
     },
     {
       "name": "base-url-base-element",
@@ -288,12 +499,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 11.4
+      "elapsedMs": 15.48
     },
     {
       "name": "base-url-base-element-relative",
@@ -301,12 +518,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 11.05
+      "elapsedMs": 15.93
     },
     {
       "name": "basic-tags-cleaning",
@@ -314,12 +537,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 924,
       "gotLen": 924,
-      "elapsedMs": 9.27
+      "elapsedMs": 14.56
     },
     {
       "name": "bbc-1",
@@ -327,12 +556,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 5180,
       "gotLen": 5180,
-      "elapsedMs": 12.93
+      "elapsedMs": 20
     },
     {
       "name": "blogger",
@@ -340,12 +575,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 23085,
       "gotLen": 23085,
-      "elapsedMs": 14.2
+      "elapsedMs": 20.52
     },
     {
       "name": "breitbart",
@@ -353,12 +594,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2888,
       "gotLen": 2888,
-      "elapsedMs": 20.56
+      "elapsedMs": 20.89
     },
     {
       "name": "bug-1255978",
@@ -366,12 +613,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 9207,
       "gotLen": 9207,
-      "elapsedMs": 17.47
+      "elapsedMs": 27.95
     },
     {
       "name": "buzzfeed-1",
@@ -379,12 +632,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 3465,
       "gotLen": 3465,
-      "elapsedMs": 15.97
+      "elapsedMs": 24.18
     },
     {
       "name": "citylab-1",
@@ -392,12 +651,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 13148,
       "gotLen": 13148,
-      "elapsedMs": 13.58
+      "elapsedMs": 22.01
     },
     {
       "name": "clean-links",
@@ -405,12 +670,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 97645,
       "gotLen": 97645,
-      "elapsedMs": 24.84
+      "elapsedMs": 35.95
     },
     {
       "name": "cnet",
@@ -418,12 +689,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 4780,
       "gotLen": 4780,
-      "elapsedMs": 14.15
+      "elapsedMs": 65.6
     },
     {
       "name": "cnet-svg-classes",
@@ -431,12 +708,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2652,
       "gotLen": 2652,
-      "elapsedMs": 12.61
+      "elapsedMs": 53.97
     },
     {
       "name": "cnn",
@@ -444,12 +727,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 3397,
       "gotLen": 3397,
-      "elapsedMs": 13.99
+      "elapsedMs": 50.08
     },
     {
       "name": "comment-inside-script-parsing",
@@ -457,12 +746,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 923,
       "gotLen": 923,
-      "elapsedMs": 9.2
+      "elapsedMs": 63.13
     },
     {
       "name": "daringfireball-1",
@@ -470,12 +765,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1816,
       "gotLen": 1816,
-      "elapsedMs": 11.45
+      "elapsedMs": 25.07
     },
     {
       "name": "data-url-image",
@@ -483,12 +784,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 2962,
       "gotLen": 2962,
-      "elapsedMs": 12.28
+      "elapsedMs": 68.44
     },
     {
       "name": "dev418",
@@ -496,12 +803,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 2350,
       "gotLen": 2350,
-      "elapsedMs": 10.93
+      "elapsedMs": 17.47
     },
     {
       "name": "dropbox-blog",
@@ -509,12 +822,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 38422,
       "gotLen": 38422,
-      "elapsedMs": 15.78
+      "elapsedMs": 94.31
     },
     {
       "name": "ebb-org",
@@ -522,12 +841,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 12157,
       "gotLen": 12157,
-      "elapsedMs": 12.61
+      "elapsedMs": 49.36
     },
     {
       "name": "ehow-1",
@@ -535,12 +860,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 4240,
       "gotLen": 4240,
-      "elapsedMs": 12.65
+      "elapsedMs": 82.7
     },
     {
       "name": "ehow-2",
@@ -548,12 +879,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 5238,
       "gotLen": 5238,
-      "elapsedMs": 13.85
+      "elapsedMs": 87.44
     },
     {
       "name": "embedded-videos",
@@ -561,12 +898,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 990,
       "gotLen": 990,
-      "elapsedMs": 11.04
+      "elapsedMs": 149.91
     },
     {
       "name": "engadget",
@@ -574,12 +917,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 33026,
       "gotLen": 33026,
-      "elapsedMs": 24.42
+      "elapsedMs": 31.25
     },
     {
       "name": "firefox-nightly-blog",
@@ -587,12 +936,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 20617,
       "gotLen": 20617,
-      "elapsedMs": 18.03
+      "elapsedMs": 28.07
     },
     {
       "name": "folha",
@@ -600,12 +955,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 3083,
       "gotLen": 3083,
-      "elapsedMs": 17.02
+      "elapsedMs": 20.86
     },
     {
       "name": "gitlab-blog",
@@ -613,12 +974,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 8658,
       "gotLen": 8658,
-      "elapsedMs": 13.83
+      "elapsedMs": 21.21
     },
     {
       "name": "gmw",
@@ -626,12 +993,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 4398,
       "gotLen": 4398,
-      "elapsedMs": 27.9
+      "elapsedMs": 27.33
     },
     {
       "name": "google-sre-book-1",
@@ -639,12 +1012,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 43616,
       "gotLen": 43616,
-      "elapsedMs": 18.9
+      "elapsedMs": 20.43
     },
     {
       "name": "guardian-1",
@@ -652,12 +1031,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 17128,
       "gotLen": 17128,
-      "elapsedMs": 18.78
+      "elapsedMs": 28.8
     },
     {
       "name": "heise",
@@ -665,12 +1050,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 1984,
       "gotLen": 1984,
-      "elapsedMs": 15.57
+      "elapsedMs": 17.1
     },
     {
       "name": "herald-sun-1",
@@ -678,12 +1069,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 5151,
       "gotLen": 5151,
-      "elapsedMs": 14.52
+      "elapsedMs": 23.03
     },
     {
       "name": "hidden-nodes",
@@ -691,12 +1088,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1042,
       "gotLen": 1042,
-      "elapsedMs": 10.63
+      "elapsedMs": 22.01
     },
     {
       "name": "hukumusume",
@@ -704,12 +1107,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 9826,
       "gotLen": 9826,
-      "elapsedMs": 18.14
+      "elapsedMs": 21.53
     },
     {
       "name": "iab-1",
@@ -717,12 +1126,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 5868,
       "gotLen": 5868,
-      "elapsedMs": 17.35
+      "elapsedMs": 21.81
     },
     {
       "name": "ietf-1",
@@ -730,12 +1145,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 44450,
       "gotLen": 44450,
-      "elapsedMs": 17.49
+      "elapsedMs": 23.57
     },
     {
       "name": "invalid-attributes",
@@ -743,12 +1164,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 156,
       "gotLen": 156,
-      "elapsedMs": 14.46
+      "elapsedMs": 16.08
     },
     {
       "name": "js-link-replacement",
@@ -756,12 +1183,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 42,
       "gotLen": 42,
-      "elapsedMs": 12.11
+      "elapsedMs": 21.37
     },
     {
       "name": "keep-images",
@@ -769,12 +1202,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 44848,
       "gotLen": 44848,
-      "elapsedMs": 23.97
+      "elapsedMs": 29.92
     },
     {
       "name": "keep-tabular-data",
@@ -782,12 +1221,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 26442,
       "gotLen": 26442,
-      "elapsedMs": 19.91
+      "elapsedMs": 19.89
     },
     {
       "name": "la-nacion",
@@ -795,12 +1240,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 8851,
       "gotLen": 8851,
-      "elapsedMs": 16.45
+      "elapsedMs": 16.95
     },
     {
       "name": "lazy-image-1",
@@ -808,12 +1259,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 22728,
       "gotLen": 22728,
-      "elapsedMs": 23.21
+      "elapsedMs": 35.58
     },
     {
       "name": "lazy-image-2",
@@ -821,12 +1278,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 88818,
       "gotLen": 88818,
-      "elapsedMs": 40.51
+      "elapsedMs": 39.36
     },
     {
       "name": "lazy-image-3",
@@ -834,12 +1297,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 52,
       "gotLen": 52,
-      "elapsedMs": 9.87
+      "elapsedMs": 12.64
     },
     {
       "name": "lemonde-1",
@@ -847,12 +1316,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 11288,
       "gotLen": 11288,
-      "elapsedMs": 14.51
+      "elapsedMs": 27.09
     },
     {
       "name": "liberation-1",
@@ -860,12 +1335,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2315,
       "gotLen": 2315,
-      "elapsedMs": 16.35
+      "elapsedMs": 19.39
     },
     {
       "name": "lifehacker-post-comment-load",
@@ -873,12 +1354,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 15571,
       "gotLen": 15571,
-      "elapsedMs": 27.58
+      "elapsedMs": 30
     },
     {
       "name": "lifehacker-working",
@@ -886,12 +1373,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 15571,
       "gotLen": 15571,
-      "elapsedMs": 24.42
+      "elapsedMs": 25.96
     },
     {
       "name": "links-in-tables",
@@ -899,12 +1392,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 5807,
       "gotLen": 5807,
-      "elapsedMs": 16.36
+      "elapsedMs": 18.03
     },
     {
       "name": "lwn-1",
@@ -912,12 +1411,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 64667,
       "gotLen": 64667,
-      "elapsedMs": 26.48
+      "elapsedMs": 22.91
     },
     {
       "name": "mathjax",
@@ -925,12 +1430,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 999,
       "gotLen": 999,
-      "elapsedMs": 17.16
+      "elapsedMs": 20.57
     },
     {
       "name": "medicalnewstoday",
@@ -938,12 +1449,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 9534,
       "gotLen": 9534,
-      "elapsedMs": 23.1
+      "elapsedMs": 18.12
     },
     {
       "name": "medium-1",
@@ -951,12 +1468,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 36709,
       "gotLen": 36709,
-      "elapsedMs": 21.18
+      "elapsedMs": 21.3
     },
     {
       "name": "medium-2",
@@ -964,12 +1487,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 4439,
       "gotLen": 4439,
-      "elapsedMs": 16.94
+      "elapsedMs": 15.79
     },
     {
       "name": "medium-3",
@@ -977,12 +1506,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 52977,
       "gotLen": 52977,
-      "elapsedMs": 34.03
+      "elapsedMs": 26.61
     },
     {
       "name": "mercurial",
@@ -990,12 +1525,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 38727,
       "gotLen": 38727,
-      "elapsedMs": 27.16
+      "elapsedMs": 18.8
     },
     {
       "name": "metadata-content-missing",
@@ -1003,12 +1544,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 25.32
+      "elapsedMs": 15.74
     },
     {
       "name": "missing-paragraphs",
@@ -1016,12 +1563,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 3193,
       "gotLen": 3193,
-      "elapsedMs": 29.08
+      "elapsedMs": 28.49
     },
     {
       "name": "mozilla-1",
@@ -1029,12 +1582,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 3389,
       "gotLen": 3389,
-      "elapsedMs": 37.66
+      "elapsedMs": 19.54
     },
     {
       "name": "mozilla-2",
@@ -1042,12 +1601,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2535,
       "gotLen": 2535,
-      "elapsedMs": 22.19
+      "elapsedMs": 33.46
     },
     {
       "name": "msn",
@@ -1055,12 +1620,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 1983,
       "gotLen": 1983,
-      "elapsedMs": 46.57
+      "elapsedMs": 18.6
     },
     {
       "name": "normalize-spaces",
@@ -1068,12 +1639,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 947,
       "gotLen": 947,
-      "elapsedMs": 21.33
+      "elapsedMs": 14.47
     },
     {
       "name": "nytimes-1",
@@ -1081,12 +1658,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 6617,
       "gotLen": 6617,
-      "elapsedMs": 42.07
+      "elapsedMs": 19.62
     },
     {
       "name": "nytimes-2",
@@ -1094,12 +1677,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 8572,
       "gotLen": 8572,
-      "elapsedMs": 46.93
+      "elapsedMs": 19.31
     },
     {
       "name": "nytimes-3",
@@ -1107,12 +1696,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 21630,
       "gotLen": 21630,
-      "elapsedMs": 42.12
+      "elapsedMs": 18.51
     },
     {
       "name": "nytimes-4",
@@ -1120,12 +1715,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 19775,
       "gotLen": 19775,
-      "elapsedMs": 108.15
+      "elapsedMs": 22.59
     },
     {
       "name": "nytimes-5",
@@ -1133,12 +1734,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 20546,
       "gotLen": 20546,
-      "elapsedMs": 96.44
+      "elapsedMs": 31.79
     },
     {
       "name": "ol",
@@ -1146,12 +1753,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 122,
       "gotLen": 122,
-      "elapsedMs": 13.49
+      "elapsedMs": 12.89
     },
     {
       "name": "parsely-metadata",
@@ -1159,12 +1772,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 984,
       "gotLen": 984,
-      "elapsedMs": 27.35
+      "elapsedMs": 10.64
     },
     {
       "name": "pixnet",
@@ -1172,12 +1791,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 18354,
       "gotLen": 18354,
-      "elapsedMs": 82.34
+      "elapsedMs": 20.84
     },
     {
       "name": "qq",
@@ -1185,12 +1810,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 2064,
       "gotLen": 2064,
-      "elapsedMs": 18.85
+      "elapsedMs": 16.45
     },
     {
       "name": "quanta-1",
@@ -1198,12 +1829,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 26398,
       "gotLen": 26398,
-      "elapsedMs": 53.81
+      "elapsedMs": 18.2
     },
     {
       "name": "remove-aria-hidden",
@@ -1211,12 +1848,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 282,
       "gotLen": 282,
-      "elapsedMs": 79.95
+      "elapsedMs": 12.84
     },
     {
       "name": "remove-extra-brs",
@@ -1224,12 +1867,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 924,
       "gotLen": 924,
-      "elapsedMs": 19.37
+      "elapsedMs": 12.52
     },
     {
       "name": "remove-extra-paragraphs",
@@ -1237,12 +1886,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 959,
       "gotLen": 959,
-      "elapsedMs": 15.92
+      "elapsedMs": 13.08
     },
     {
       "name": "remove-script-tags",
@@ -1250,12 +1905,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 944,
       "gotLen": 944,
-      "elapsedMs": 14.09
+      "elapsedMs": 14
     },
     {
       "name": "reordering-paragraphs",
@@ -1263,12 +1924,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1966,
       "gotLen": 1966,
-      "elapsedMs": 14.08
+      "elapsedMs": 12.61
     },
     {
       "name": "replace-brs",
@@ -1276,12 +1943,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 896,
       "gotLen": 896,
-      "elapsedMs": 116.89
+      "elapsedMs": 12
     },
     {
       "name": "replace-font-tags",
@@ -1289,12 +1962,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 921,
       "gotLen": 921,
-      "elapsedMs": 32.65
+      "elapsedMs": 20.59
     },
     {
       "name": "royal-road",
@@ -1302,12 +1981,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 72030,
       "gotLen": 72030,
-      "elapsedMs": 50.87
+      "elapsedMs": 26.16
     },
     {
       "name": "rtl-1",
@@ -1315,12 +2000,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 19.05
+      "elapsedMs": 12.33
     },
     {
       "name": "rtl-2",
@@ -1328,12 +2019,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 15.85
+      "elapsedMs": 12.58
     },
     {
       "name": "rtl-3",
@@ -1341,12 +2038,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 10.5
+      "elapsedMs": 13.87
     },
     {
       "name": "rtl-4",
@@ -1354,12 +2057,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 11.51
+      "elapsedMs": 12.44
     },
     {
       "name": "salon-1",
@@ -1367,12 +2076,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 18428,
       "gotLen": 18428,
-      "elapsedMs": 24.16
+      "elapsedMs": 34.91
     },
     {
       "name": "schema-org-context-object",
@@ -1380,12 +2095,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 14191,
       "gotLen": 14191,
-      "elapsedMs": 19.05
+      "elapsedMs": 17.56
     },
     {
       "name": "seattletimes-1",
@@ -1393,12 +2114,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 18553,
       "gotLen": 18553,
-      "elapsedMs": 18.24
+      "elapsedMs": 17.58
     },
     {
       "name": "simplyfound-1",
@@ -1406,12 +2133,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2353,
       "gotLen": 2353,
-      "elapsedMs": 13.54
+      "elapsedMs": 12.46
     },
     {
       "name": "social-buttons",
@@ -1419,12 +2152,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 2435,
       "gotLen": 2435,
-      "elapsedMs": 10.56
+      "elapsedMs": 11.98
     },
     {
       "name": "spiceworks",
@@ -1432,12 +2171,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 7146,
       "gotLen": 7146,
-      "elapsedMs": 16.44
+      "elapsedMs": 24.58
     },
     {
       "name": "style-tags-removal",
@@ -1445,12 +2190,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 938,
       "gotLen": 938,
-      "elapsedMs": 11.23
+      "elapsedMs": 10.63
     },
     {
       "name": "svg-parsing",
@@ -1458,12 +2209,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 2256,
       "gotLen": 2256,
-      "elapsedMs": 10.68
+      "elapsedMs": 13.6
     },
     {
       "name": "table-style-attributes",
@@ -1471,12 +2228,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 10788,
       "gotLen": 10788,
-      "elapsedMs": 14.37
+      "elapsedMs": 17.93
     },
     {
       "name": "telegraph",
@@ -1484,12 +2247,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 3699,
       "gotLen": 3699,
-      "elapsedMs": 15.97
+      "elapsedMs": 16.74
     },
     {
       "name": "theverge",
@@ -1497,12 +2266,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 9018,
       "gotLen": 9018,
-      "elapsedMs": 19.65
+      "elapsedMs": 15.63
     },
     {
       "name": "title-and-h1-discrepancy",
@@ -1510,12 +2285,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 1089,
       "gotLen": 1089,
-      "elapsedMs": 12.73
+      "elapsedMs": 11.65
     },
     {
       "name": "title-en-dash",
@@ -1523,12 +2304,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 997,
       "gotLen": 997,
-      "elapsedMs": 10.42
+      "elapsedMs": 10.36
     },
     {
       "name": "tmz-1",
@@ -1536,12 +2323,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 1707,
       "gotLen": 1707,
-      "elapsedMs": 13.63
+      "elapsedMs": 12.86
     },
     {
       "name": "toc-missing",
@@ -1549,12 +2342,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 50750,
       "gotLen": 50750,
-      "elapsedMs": 20.56
+      "elapsedMs": 22.18
     },
     {
       "name": "topicseed-1",
@@ -1562,12 +2361,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 12393,
       "gotLen": 12393,
-      "elapsedMs": 12.97
+      "elapsedMs": 14
     },
     {
       "name": "tumblr",
@@ -1575,12 +2380,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2932,
       "gotLen": 2932,
-      "elapsedMs": 11.27
+      "elapsedMs": 14.25
     },
     {
       "name": "v8-blog",
@@ -1588,12 +2399,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 18092,
       "gotLen": 18092,
-      "elapsedMs": 14.06
+      "elapsedMs": 17.01
     },
     {
       "name": "videos-1",
@@ -1601,12 +2418,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 30760,
       "gotLen": 30760,
-      "elapsedMs": 18.8
+      "elapsedMs": 32.25
     },
     {
       "name": "videos-2",
@@ -1614,12 +2437,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 12729,
       "gotLen": 12729,
-      "elapsedMs": 15.75
+      "elapsedMs": 20.68
     },
     {
       "name": "visibility-hidden",
@@ -1627,12 +2456,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 415,
       "gotLen": 415,
-      "elapsedMs": 13.25
+      "elapsedMs": 13.66
     },
     {
       "name": "wapo-1",
@@ -1640,12 +2475,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 11972,
       "gotLen": 11972,
-      "elapsedMs": 16.64
+      "elapsedMs": 20.52
     },
     {
       "name": "wapo-2",
@@ -1653,12 +2494,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 9421,
       "gotLen": 9421,
-      "elapsedMs": 14.2
+      "elapsedMs": 16.43
     },
     {
       "name": "webmd-1",
@@ -1666,12 +2513,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 4301,
       "gotLen": 4301,
-      "elapsedMs": 13.47
+      "elapsedMs": 12.88
     },
     {
       "name": "webmd-2",
@@ -1679,12 +2532,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 3541,
       "gotLen": 3541,
-      "elapsedMs": 13.49
+      "elapsedMs": 14.35
     },
     {
       "name": "wikia",
@@ -1692,12 +2551,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 4309,
       "gotLen": 4309,
-      "elapsedMs": 21.92
+      "elapsedMs": 16.93
     },
     {
       "name": "wikipedia",
@@ -1705,12 +2570,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 41787,
       "gotLen": 41787,
-      "elapsedMs": 28.82
+      "elapsedMs": 28.54
     },
     {
       "name": "wikipedia-2",
@@ -1718,12 +2589,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 229754,
       "gotLen": 229754,
-      "elapsedMs": 71.99
+      "elapsedMs": 74.37
     },
     {
       "name": "wikipedia-3",
@@ -1731,12 +2608,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 18922,
       "gotLen": 18922,
-      "elapsedMs": 18.76
+      "elapsedMs": 18.83
     },
     {
       "name": "wikipedia-4",
@@ -1744,12 +2627,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 50975,
       "gotLen": 50975,
-      "elapsedMs": 25.84
+      "elapsedMs": 22.75
     },
     {
       "name": "wordpress",
@@ -1757,12 +2646,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": false,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 4751,
       "gotLen": 4751,
-      "elapsedMs": 16.24
+      "elapsedMs": 15.07
     },
     {
       "name": "yahoo-1",
@@ -1770,12 +2665,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 7919,
       "gotLen": 7919,
-      "elapsedMs": 18.67
+      "elapsedMs": 17.79
     },
     {
       "name": "yahoo-2",
@@ -1783,12 +2684,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 4903,
       "gotLen": 4903,
-      "elapsedMs": 33.29
+      "elapsedMs": 33.33
     },
     {
       "name": "yahoo-3",
@@ -1796,12 +2703,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 3786,
       "gotLen": 3786,
-      "elapsedMs": 20.81
+      "elapsedMs": 17.6
     },
     {
       "name": "yahoo-4",
@@ -1809,12 +2722,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": true,
       "siteMatch": true,
       "oracleLen": 2019,
       "gotLen": 2019,
-      "elapsedMs": 16.06
+      "elapsedMs": 14.13
     },
     {
       "name": "youth",
@@ -1822,12 +2741,18 @@
       "f1": 1,
       "precision": 1,
       "recall": 1,
+      "referenceNull": false,
+      "presenceMatch": true,
+      "textExact": true,
+      "domMatch": true,
       "titleMatch": true,
+      "bylineRef": true,
       "bylineMatch": true,
+      "siteRef": false,
       "siteMatch": true,
       "oracleLen": 3353,
       "gotLen": 3353,
-      "elapsedMs": 16.58
+      "elapsedMs": 14.34
     }
   ]
 }

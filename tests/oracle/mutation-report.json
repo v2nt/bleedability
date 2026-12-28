@@ -1,0 +1,114 @@
+{
+  "note": "Merged from 4 shards (0-3) per seed. Reproduce: node tests/oracle/mutate.mjs --bin <exe> --fixtures tests/fixtures/test-pages --rounds 3 --seed <seed> --shard <i>/4 --out <file>",
+  "seeds": [
+    {
+      "seed": 73,
+      "baseline": {
+        "attempts": 130,
+        "referenceExceptions": 0,
+        "referenceNull": 0,
+        "compared": 130,
+        "crashed": 0,
+        "exact": 130,
+        "htmlCompared": 130,
+        "htmlSame": 130
+      },
+      "mutation": {
+        "attempts": 390,
+        "referenceExceptions": 0,
+        "referenceNull": 25,
+        "compared": 390,
+        "crashed": 0,
+        "exact": 387,
+        "htmlCompared": 365,
+        "htmlSame": 361,
+        "noopEdits": 14,
+        "duplicates": 1,
+        "distinctChanged": 375
+      },
+      "mismatches": {
+        "textContent": [
+          "002-1",
+          "wikipedia-2-3",
+          "lwn-1-1"
+        ]
+      },
+      "crashes": [],
+      "failures": []
+    },
+    {
+      "seed": 404,
+      "baseline": {
+        "attempts": 130,
+        "referenceExceptions": 0,
+        "referenceNull": 0,
+        "compared": 130,
+        "crashed": 0,
+        "exact": 130,
+        "htmlCompared": 130,
+        "htmlSame": 130
+      },
+      "mutation": {
+        "attempts": 390,
+        "referenceExceptions": 0,
+        "referenceNull": 26,
+        "compared": 390,
+        "crashed": 0,
+        "exact": 386,
+        "htmlCompared": 364,
+        "htmlSame": 357,
+        "noopEdits": 10,
+        "duplicates": 0,
+        "distinctChanged": 380
+      },
+      "mismatches": {
+        "textContent": [
+          "keep-tabular-data-1",
+          "links-in-tables-2",
+          "lwn-1-1",
+          "wikia-1"
+        ],
+        "length": [
+          "links-in-tables-2",
+          "wikia-1"
+        ]
+      },
+      "crashes": [],
+      "failures": []
+    }
+  ],
+  "rounds": 3,
+  "pageSeed": "(seed * 1000003 + pageIndex * 1009 + round) >>> 0",
+  "corpus": {
+    "pages": 130,
+    "sha256": "344e6162c37ea50d467e131c43cfb8bfdf0381b0809cef52298bfda5927bc812"
+  },
+  "versions": {
+    "bin": "bleedability 0.1.0",
+    "node": "v24.20.0",
+    "readability": "0.6.0",
+    "jsdom": "26.1.0"
+  },
+  "normalized": [
+    "exact compares ok, title, byline, siteName, publishedTime, excerpt, lang, dir, length, textContent; HTML content is not part of it and is reported separately",
+    "a missing value, null, empty string, 0 and false are treated as equal",
+    "when the reference finds no article only ok is compared, and the page is left out of the HTML denominator",
+    "HTML ignores comments and the escaping of quotes and of < > inside attributes",
+    "the reference tree has the CLI's safety removals applied (sanitize.mjs) and keeps language-*/lang-* classes",
+    "input is converted to well-formed UTF-16 and a leading BOM is dropped before the reference parses it",
+    "inputs on which the reference throws are not compared"
+  ],
+  "total": {
+    "attempts": 780,
+    "referenceExceptions": 0,
+    "referenceNull": 51,
+    "compared": 780,
+    "crashed": 0,
+    "exact": 773,
+    "htmlCompared": 729,
+    "htmlSame": 718,
+    "noopEdits": 24,
+    "duplicates": 1,
+    "distinctChanged": 755
+  }
+}
