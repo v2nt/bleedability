@@ -1,6 +1,35 @@
-# bleedability
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
+    <img alt="bleedability" src="docs/assets/logo-light.svg" width="352">
+  </picture>
+</p>
 
-Extracts the readable article from an HTML page as Markdown, HTML, text or JSON. It is a port of [Mozilla Readability](https://github.com/mozilla/readability) (main at [`ab4027a`](https://github.com/mozilla/readability/commit/ab4027a8b37669745016869a37a504727992b2ba), newer than 0.6.0) to [Blood](https://github.com/anomalyco/blood): one small native binary, no Node and no browser DOM.
+<p align="center">
+  Extracts the readable article from an HTML page as Markdown, HTML, text, or JSON.<br>
+  A 1.6 MiB native binary with no Node and no browser DOM.
+</p>
+
+<p align="center">
+  <a href="https://github.com/v2nt/bleedability/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/v2nt/bleedability/ci.yml?branch=main&style=flat-square&label=ci"></a>
+  <a href="https://github.com/v2nt/bleedability/releases"><img alt="Release" src="https://img.shields.io/github/v/release/v2nt/bleedability?style=flat-square&color=c52b30"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-4e5359?style=flat-square"></a>
+  <a href="https://github.com/anomalyco/blood"><img alt="Built in Blood" src="https://img.shields.io/badge/blood-0.0.25-c52b30?style=flat-square"></a>
+</p>
+
+---
+
+A port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` at [`ab4027a`](https://github.com/mozilla/readability/commit/ab4027a8b37669745016869a37a504727992b2ba), newer than `0.6.0`) to [Blood](https://github.com/anomalyco/blood).
+
+## Install
+
+Download a prebuilt archive (`linux-x86_64`, `macos-arm64`, or `windows-x86_64`, with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang`:
+
+```sh
+blood pkg fetch
+blood build bleedability.main -o dist/bleedability   # add .exe on Windows
+```
 
 ## Quickstart
 
@@ -8,13 +37,7 @@ Extracts the readable article from an HTML page as Markdown, HTML, text or JSON.
 bleedability page.html                                   # Markdown to stdout
 curl -sL https://example.com/post | bleedability --url https://example.com/post --format json
 bleedability --dir pages --out articles --format html    # whole folder
-```
-
-Build from source with Blood 0.0.25 and clang:
-
-```sh
-blood pkg fetch
-blood build bleedability.main -o dist/bleedability       # add .exe on Windows
+bleedability --check page.html                           # true or false (exit code 0 or 1)
 ```
 
 ## Two modes
@@ -134,6 +157,14 @@ Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`
 
 ## Benchmarks
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-light.svg">
+    <img alt="Benchmark medians comparing bleedability against Node + jsdom across cold start, batch time, and peak memory" src="docs/assets/bench-light.svg" width="760">
+  </picture>
+</p>
+
 Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both sides emit plain text only. Spread and first-run times are in [results.md](tests/bench/results.md).
 
 | Run | bleedability | Readability + jsdom | Ratio |
@@ -150,6 +181,20 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
 
 The first batch run over newly written files took 11.4 s: Windows Defender scans each new HTML file the first time a program opens it, about 50 ms a file, and `cat` and `type` pay the same. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux; not yet run on Linux).
+
+<details>
+<summary>Try it on your own pages with a coding agent</summary>
+
+Paste this into your agent to see whether switching is worth it for your workload:
+
+```text
+Grab the latest bleedability release for this OS (verify SHA256SUMS.txt) or build it from source in a temp dir.
+Run it on 5–10 HTML pages from my project (or save a few URLs I read) alongside my current extractor.
+Compare cold start, batch/warm time, peak memory, and diff the extracted text and metadata.
+Tell me plainly whether it's faster and cleaner for my pages—including any case where it's worse.
+```
+
+</details>
 
 ## Untrusted input
 
@@ -175,18 +220,16 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 ## Tests
 
 ```sh
-blood check && blood lint --dead && blood test
-blood test bleedability.extract_tests --fuzz 30s
 npm ci --prefix tests/oracle && npm ci --prefix tests/markdown
-node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text
-for i in 0 1 2 3; do node tests/oracle/mutate.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --rounds 3 --seed 73 --shard $i/4 --min-exact 95 || break; done # four parts: one run can exceed Node's 2 GB heap
-node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --mode default --min-f1 0.99 --min-median 0.99 --min-title 95
-node tests/cli/cli.mjs --bin dist/bleedability
-node tests/cli/charsets.mjs dist/bleedability
-node tests/hostile/hostile.mjs --bin dist/bleedability
-node tests/markdown/roundtrip.mjs --bin dist/bleedability --min-text-f1 0.99
+bash scripts/gate.sh dist/bleedability full   # add .exe on Windows (Git Bash)
 ```
 
-## Licence
+[gate.sh](scripts/gate.sh) runs the unit, fuzz, parity, mutation, command line, character set, hostile input and Markdown suites, and lists each command with its thresholds. `quick` in place of `full` leaves out the fuzz, mutation and Markdown suites.
 
-MIT, see [LICENSE](LICENSE). Readability is Apache-2.0; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project rules and checks, and [DESIGN.md](DESIGN.md) for logo and asset rules.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Mozilla Readability is Apache-2.0; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
