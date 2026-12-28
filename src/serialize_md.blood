@@ -138,13 +138,58 @@ priv fn finish(w: Writer) -> str {
 }
 
 /// `$5 and $10` cannot be a formula, as a closing `$` is never followed by a digit, but next to a
-/// real formula every dollar sign counts.
+/// real formula every dollar sign counts. So it does next to one that cannot be escaped, in inline
+/// code, an address or a title: `$5` would open a formula that ends there.
 priv fn dollar_mode(d: bleedability.types.Doc, root: u32) -> u64 {
     if d.tune.compat { return 0 }
     for m in bleedability.arena.by_tag(d, root, "math") {
         if !bleedability.math.tex_of(d, m).is_empty() { return 2 }
     }
+    // Where the open code element and the open cell or heading end; the root while none is open.
+    let code = root
+    let line = root
+    let n = bleedability.arena.first_child(d, root)
+    while n != bleedability.types.NONE {
+        if n == code { code = root }
+        if n == line { line = root }
+        if bleedability.arena.is_text(d, n) {
+            if code != root && closes_formula(d.nodes[n.to_u64()].text) { return 2 }
+            n = bleedability.arena.next_in(d, root, n)
+            continue
+        }
+        match bleedability.arena.tag_of(d, n) {
+            "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                if line == root { line = bleedability.arena.next_skip(d, root, n) }
+            },
+            "code" | "kbd" | "samp" | "tt" => {
+                if code == root { code = bleedability.arena.next_skip(d, root, n) }
+            },
+            "pre" => {
+                // A listing is a block of its own, except where all is one line.
+                if line == root {
+                    n = bleedability.arena.next_skip(d, root, n)
+                    continue
+                }
+                if code == root { code = bleedability.arena.next_skip(d, root, n) }
+            },
+            "a" | "img" | "source" | "video" | "iframe" | "embed" | "audio" => {
+                for name in ["href", "src", "srcset", "title"] {
+                    if closes_formula(bleedability.arena.attr(d, n, name).to_owned()) { return 2 }
+                }
+            },
+            _ => {},
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
     1
+}
+
+/// Whether `s` holds a dollar sign that could end a formula.
+priv fn closes_formula(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == 36 && (i + 1 == s.len() || s.byte(i + 1) < 48 || s.byte(i + 1) > 57) { return true }
+    }
+    false
 }
 
 /// The key of a note definition that can be written as a block of its own here, or `""`.
@@ -1167,7 +1212,13 @@ priv fn flank(mut w: Writer, s: str) -> u64 {
     }
     // A link still to open needs its label.
     if linking && i == s.len() { return 0 }
-    w.out.push_str(s[0..i])
+    // Next to a marker instead of its own neighbour, a `$` could end a formula and a `*` emphasis.
+    let slash = false
+    for k in 0..i {
+        if !slash && (s.byte(k) == 42 || (s.byte(k) == 36 && w.dollars > 0)) { w.out.push_byte(92) }
+        slash = s.byte(k) == 92 && !slash
+        w.out.push_byte(s.byte(k))
+    }
     i
 }
 

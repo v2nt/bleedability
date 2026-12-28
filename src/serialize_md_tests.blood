@@ -216,3 +216,11 @@ test "md listings keep blank last lines" {
 test "md markers around a table start inside its cells" {
     assert md("<b><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td></td></tr></table></b>") == "| **a** | **b** |\n| --- | --- |\n| **c** | |\n"
 }
+
+test "md dollar signs cannot pair with one in code, a title or an address" {
+    assert md("<p>$$5 and <code>$$HOME</code></p>") == "\\$$5 and `$$HOME`\n"
+    assert md("<p>$$5 <a href=\"/u?$$x\">b</a></p>") == "\\$$5 [b](/u?$$x)\n"
+    assert md("<p>$$5 <a href=/u title=\"$$x\">b</a></p>") == "\\$$5 [b](/u \"$$x\")\n"
+    assert md("<p>$$5 and $$10</p><pre>$$HOME</pre>").starts_with("$$5 and $$10\n")
+    assert md("<p>w<i>$$5w</i>w</p>") == "w\\$$*5w*w\n"
+}
