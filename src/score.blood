@@ -851,7 +851,7 @@ priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, p
     if main != bleedability.types.NONE && within(d, main, top) { return top }
     // A winner outside `main` is a notice or a panel, and what it lies in stays furniture.
     let inner = if main == bleedability.types.NONE || within(d, top, main) { top } else { bleedability.types.NONE }
-    let Prose { long, text, .. } = measure_prose(d, f, page, inner)
+    let Prose { long, plain, text } = measure_prose(d, f, page, inner)
     let wide = bleedability.types.NONE
     if main != bleedability.types.NONE && outweighs(long, text, main, top, inner != bleedability.types.NONE) {
         wide = main
@@ -864,11 +864,54 @@ priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, p
         wide = entries(d, text, page, top)
         if wide != bleedability.types.NONE && !(text[wide.to_u64()] >= 500 && text[top.to_u64()] * 4 < text[wide.to_u64()]) { return top }
     }
+    if wide == bleedability.types.NONE && main == bleedability.types.NONE {
+        wide = implied_main(d, long, plain, page, top)
+        if wide == page {
+            // `body` stays in place: attempts and the reading direction rely on it.
+            wide = bleedability.arena.new_element(mut d, "div")
+            bleedability.arena.move_children(mut d, page, wide)
+            bleedability.arena.append(mut d, page, wide)
+        }
+        if wide != bleedability.types.NONE { drop_frame(mut d, wide, top) }
+    }
     if wide == bleedability.types.NONE { return top }
     let inside = inner != bleedability.types.NONE
     drop_furniture(mut d, f, wide, if inside { top } else { wide })
     if !d.nodes[wide.to_u64()].scored { initialize(mut d, wide, f) }
     wide
+}
+
+/// On a page without `main`, the smallest block with most of the page's unlinked text when the winner is
+/// a small section of it, or NONE. A winner inside the page's one post is no section of the page.
+priv fn implied_main(d: bleedability.types.Doc, long: Vec<u64>, plain: Vec<u64>, page: u32, top: u32) -> u32 {
+    let all = plain[page.to_u64()]
+    if all < 500 || plain[top.to_u64()] * 4 >= all || lone_story(d, plain, page, top) != bleedability.types.NONE { return bleedability.types.NONE }
+    let a = top
+    while a != page && plain[a.to_u64()] * 10 < all * 8 {
+        a = bleedability.arena.parent(d, a)
+    }
+    if outweighs(long, plain, a, top, true) { a } else { bleedability.types.NONE }
+}
+
+/// Removes what frames a page rather than fills it: headers, menus and other blocks of mostly links
+/// that name themselves so. Real `main` elements leave these outside.
+priv fn drop_frame(mut d: bleedability.types.Doc, wide: u32, top: u32) {
+    let n = bleedability.arena.next_in(d, wide, wide)
+    while n != bleedability.types.NONE {
+        if n == top || !bleedability.arena.is_element(d, n) {
+            n = bleedability.arena.next_skip(d, wide, n)
+            continue
+        }
+        let tag: view str = bleedability.arena.tag_of(d, n)
+        let framed = tag == "header" || ((tag == "div" || tag == "section" || tag == "ul") && named(d, n, "header|navbar|navigation|menu|breadcrumb|masthead|topbar|top-bar|toolbar"))
+        if framed && !within(d, top, n) && bleedability.heuristics.link_density(d, n) >= 0.4 {
+            let next = bleedability.arena.next_skip(d, wide, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+        } else {
+            n = bleedability.arena.next_in(d, wide, n)
+        }
+    }
 }
 
 /// The nearest ancestor of `top` with three or more children like the one that leads to `top`, which
