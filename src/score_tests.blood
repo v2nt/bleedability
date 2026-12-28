@@ -1,7 +1,7 @@
 namespace bleedability.score_tests
 
 priv fn prepared(html: str) -> bleedability.types.Doc {
-    let d = bleedability.dom.parse(html)
+    let d = bleedability.dom.parse_limited(html, 0)
     bleedability.clean.prep_document(mut d)
     d
 }
@@ -118,7 +118,7 @@ test "consent boxes, player bars, modals and clipped text are dropped" {
 }
 
 test "s, u and bdi stay inside their paragraph" {
-    let d = bleedability.dom.parse("<div><u>x</u><bdi>y</bdi><s>z</s></div>")
+    let d = bleedability.dom.parse_limited("<div><u>x</u><bdi>y</bdi><s>z</s></div>", 0)
     let div = bleedability.arena.next_in(d, 0, 0)
     while !bleedability.arena.is_tag(d, div, "div") {
         div = bleedability.arena.next_in(d, 0, div)
@@ -167,4 +167,52 @@ test "text after a blockquote inside font survives br replacement" {
     let s = sentence(5)
     let text = out("<html><body><table><tr><td><font>$s<br><br><blockquote>crock $s</blockquote><br><br>ZEBRA $s</font></td></tr></table></body></html>", "", false)
     assert text.contains("crock") && text.contains("ZEBRA")
+}
+
+test "over 256 strong alternatives under one wrapper still promote to it" {
+    let body = ""
+    for _i in 0..300 {
+        body.push("<div><p>${sentence(3)}</p></div>")
+    }
+    let d = prepared("<html><body><div id=\"wrap\">${body}</div></body></html>")
+    d.tune.top_candidates = 1000
+    let g = attempt(mut d, "", "")
+    assert bleedability.arena.inner_text(d, g.article).len() > sentence(3).len() * 299
+}
+
+test "footnote siblings are matched against the article's fragment links" {
+    let p = "<p>${sentence(4)}<a href=\"#n1\">1</a></p>"
+    let d = prepared("<html><body><div><div class=\"body\">$p$p$p$p</div><div class=\"footnotes\"><ol><li id=\"n1\">keptnote explains the point, at some length, with a comma, and more, and more, to be kept.</li></ol></div><div class=\"footnotes\"><ol><li id=\"n2\">droppednote explains another point, at some length, with a comma, and more, and more.</li></ol></div></div></body></html>")
+    let g = attempt(mut d, "", "")
+    let text = bleedability.arena.inner_text(d, g.article)
+    assert text.contains("keptnote") && !text.contains("droppednote")
+}
+
+test "blocks built like the winner under other wrappers are kept" {
+    let ten = ""
+    for _i in 0..10 {
+        ten.push("<p>${sentence(5)}</p>")
+    }
+    let main = "<div class=\"wrap\"><div class=\"mid\"><div class=\"body\">${ten}</div></div></div>"
+    let other = "<div class=\"wrap\"><div class=\"mid\"><div class=\"body\"><p>Cousinmarker ${sentence(2)}</p></div></div></div>"
+    let html = "<html><body><div id=\"page\">${other}${main}</div></body></html>"
+    let d = prepared(html)
+    let g = attempt(mut d, "", "")
+    assert bleedability.arena.inner_text(d, g.article).contains("Cousinmarker")
+}
+
+test "a prose block ahead of the winner is kept as its introduction, not in compat" {
+    let body = "<div id=\"main\"><p>${sentence(8)}</p><p>${sentence(8)}</p><p>${sentence(8)}</p><p>${sentence(8)}</p><p>${sentence(8)}</p><p>${sentence(8)}</p></div>"
+    let intro = "<div id=\"pre\"><p>Intromarker ${sentence(5)}</p><p>${sentence(5)}</p></div>"
+    let html = "<html><body><div>${intro}${body}</div></body></html>"
+    let d = prepared(html)
+    let g = attempt(mut d, "", "")
+    assert bleedability.arena.inner_text(d, g.article).contains("Intromarker")
+}
+
+test "a one-row table with a header cell does not rescue an unlikely wrapper" {
+    let bar = "<table class=\"sidebar\"><tr><th>Jumpbar</th><td>a b c</td></tr></table>"
+    let d = prepared("<html><body><div><p>${sentence(8)}</p><p>${sentence(8)}</p>${bar}</div></body></html>")
+    let g = attempt(mut d, "", "")
+    assert !bleedability.arena.inner_text(d, g.article).contains("Jumpbar")
 }

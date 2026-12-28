@@ -290,3 +290,28 @@ test "an @id publisher and a one-word headline yield to richer sources" {
     assert(m.site_name == "Site")
     assert(m.title != "Spiruline")
 }
+
+test "wider json-ld search never replaces what upstream finds" {
+    // Upstream takes no `@type` list, so the node only fills what the metas leave empty.
+    let json = "{\"@context\":\"https://schema.org\",\"@type\":[\"Article\",\"WebPage\"],\"datePublished\":\"2026-08-27\",\"publisher\":{\"name\":\"AndroidSage\"},\"description\":\"Wide\"}"
+    let d = doc(false)
+    tag(mut d, "property", "og:site_name", "Android Sage")
+    tag(mut d, "property", "article:published_time", "2021-08-27")
+    script(mut d, json)
+    assert(read(d).site_name == "Android Sage")
+    assert(read(d).published_time == "2021-08-27")
+    assert(read(d).excerpt == "Wide")
+    assert(ld_of(json, false).published_time == "2026-08-27")
+    assert(ld_of(json, false).site_name == "AndroidSage")
+    assert(ld_of(json, true).published_time == "")
+}
+
+test "several author metas are all named outside compat mode" {
+    for compat in [false, true] {
+        let d = doc(compat)
+        tag(mut d, "name", "author", "Ada One")
+        tag(mut d, "name", "author", "Bo Two")
+        tag(mut d, "name", "author", "Ada One")
+        assert(read(d).byline == if compat { "Ada One" } else { "Ada One, Bo Two" })
+    }
+}

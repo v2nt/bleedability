@@ -1,7 +1,7 @@
 namespace bleedability.readerable_tests
 
 priv fn check(body: str) -> bool {
-    bleedability.readerable.is_probably_readerable(bleedability.dom.parse("<html><body>${body}</body></html>"), 140, 20.0)
+    bleedability.readerable.is_probably_readerable(bleedability.dom.parse_limited("<html><body>${body}</body></html>", 0), 140, 20.0)
 }
 
 priv fn long() -> str {
@@ -22,4 +22,30 @@ test "readerable follows the upstream scoring and visibility rules" {
     assert !check("<ul><li>$p$p</li></ul>")
     assert !check("<div class=\"x\"><p class=\"comment\">$t</p><p aria-hidden=\"true\">$t</p></div>")
     assert check("<p style=\"visibility:hidden\">$t</p><p>$t</p>")
+}
+
+priv fn filler(n: u64) -> str {
+    let s = ""
+    for _i in 0..n {
+        s.push("abcdefghij")
+    }
+    s
+}
+
+test "a long rejected paragraph does not hide a later qualifying one" {
+    let html = "<p>${filler(1000)}</p><p>${filler(1100)}</p>"
+    assert bleedability.readerable.is_probably_readerable(bleedability.dom.parse_limited(html, 0), 10500, 20.0)
+}
+
+test "trimmed lengths ignore edge space across nested nodes" {
+    let d = bleedability.dom.parse_limited("<p> \n<b>  </b><i> ab </i> <b>c  </b><i> </i></p>", 0)
+    assert bleedability.readerable.is_probably_readerable(d, 5, -1.0)
+    assert !bleedability.readerable.is_probably_readerable(d, 6, -1.0)
+}
+
+test "css comments do not hide a display declaration" {
+    let t = long()
+    assert !check("<p style=\"display/**/:none\">$t$t$t$t</p>")
+    assert !check("<p style=\"/* a; */display: none /* open\">$t$t$t$t</p>")
+    assert check("<p style=\"content:'/*';color:red\">$t$t$t$t</p>")
 }

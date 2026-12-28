@@ -35,20 +35,23 @@ priv struct Run {
     dir: str
     byline: str
     limits: u32
+    /// Lead pictures of the prepared page, so it is never parsed a second time for them.
+    leads: Leads
 }
 
 /// Parses one attempt's document. Node ids are the same for the same arguments.
 priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
     let d = bleedability.dom.parse_with(src, opts.max_nodes, !opts.tune.compat)
     d.tune = opts.tune.clone()
+    // Counted on the parsed document, before any transform adds or removes elements.
+    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
+        d.limits |= bleedability.types.LIMIT_ELEMENTS
+    }
     if !opts.tune.compat && (d.limits & bleedability.types.LIMIT_NODES) == 0 {
         if src.contains("S:") { splice_streamed(mut d) }
-        if src.contains("shadowrootmode") { flatten_shadow(mut d) }
+        flatten_shadow(mut d)
         if mode == UNHIDE { unhide(mut d) }
         if mode == NOSCRIPT { open_noscript(mut d) }
-    }
-    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
-        d.limits |= bleedability.types.LIMIT_NODES
     }
     d
 }
@@ -65,10 +68,11 @@ priv fn elements_in(d: bleedability.types.Doc) -> u64 {
 }
 
 /// Readability's retry loop over one source.
-priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str) -> Run {
+priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str, wanted: bool) -> Run {
     // As in Readability, a zero threshold means the default.
     let threshold = if opts.char_threshold == 0 { 500 } else { opts.char_threshold }
     bleedability.clean.prep_document(mut d)
+    let leads = if wanted { lead_candidates(d, opts.url) } else { Leads {} }
     let limits = d.limits
     let flags = bleedability.types.Flags {}
     let byline = first_byline.clone()
@@ -109,7 +113,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         restore_scores(mut d, kept)
         continue(attempt + 1)
     }
-    Run { doc: move best, article: best_article, len: best_len, dir: move dir, byline: move byline, limits: limits }
+    Run { doc: move best, article: best_article, len: best_len, dir: move dir, byline: move byline, limits: limits, leads: move leads }
 }
 
 /// Whether a fallback result is clearly more of an article than a near-empty one.
@@ -118,7 +122,7 @@ priv fn much_better(len: u64, than: u64) -> bool { len >= 2 * TINY && len > 2 * 
 /// Runs the whole pipeline with Readability's retry flags.
 pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
     let d = load(src, opts, PLAIN)
-    if (d.limits & bleedability.types.LIMIT_NODES) != 0 {
+    if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 {
         return bleedability.types.Article { limits: d.limits }
     }
     let meta = bleedability.metadata.read(d)
@@ -134,38 +138,50 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         dir: meta.dir.clone(),
     }
     out.image = web_url(base_of(d, opts.url), meta.image)
-    let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline.clone())
+    let wanted = !opts.tune.compat && opts.keep_images && may_have_lead(src)
+    let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline.clone(), wanted)
     let limits = r.limits | meta.limits
     let primary = true
     if !opts.tune.compat && r.len < TINY {
         // Cheapest and safest first; a later one wins only by being much longer again.
         let templated = templated_source(src, opts)
         if !templated.is_empty() {
-            let t = run(templated, opts, PLAIN, mut load(templated, opts, PLAIN), meta.title, meta.byline.clone())
+            let t = run(templated, opts, PLAIN, mut load(templated, opts, PLAIN), meta.title, meta.byline.clone(), false)
             if much_better(t.len, r.len) {
                 r = t
                 primary = false
             }
         }
         if r.len < TINY && src.contains("<noscript") {
-            let t = run(src, opts, NOSCRIPT, mut load(src, opts, NOSCRIPT), meta.title, meta.byline.clone())
+            let t = run(src, opts, NOSCRIPT, mut load(src, opts, NOSCRIPT), meta.title, meta.byline.clone(), false)
             if much_better(t.len, r.len) {
                 r = t
                 primary = false
             }
         }
         if r.len < TINY && (src.contains("hidden") || src.contains("display")) {
-            let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline.clone())
+            let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline.clone(), false)
             if much_better(t.len, r.len) {
                 r = t
                 primary = false
             }
         }
     }
+    // Where Readability finds only the headline, a scrap of streamed text (interface instructions,
+    // a widget caption) is no improvement on it. Only near-empty streamed pages pay for a second run.
+    if !opts.tune.compat && r.len < TINY && src.contains("S:") {
+        let strict = opts.clone()
+        strict.tune.compat = true
+        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline.clone(), false)
+        if t.article != bleedability.types.NONE && t.len < r.len && bleedability.score.js_trim(bleedability.arena.inner_text(t.doc, t.article)) == meta.title {
+            r = t
+            primary = false
+        }
+    }
     out.limits = limits
-    let Run { doc: best, article: best_article, dir, byline, .. } = r
+    let Run { doc: best, article: best_article, dir, byline, leads, .. } = r
     if best_article == bleedability.types.NONE { return out }
-    if primary && !opts.tune.compat && opts.keep_images && !has_media(best, best_article) && may_have_lead(src) { add_lead_image(mut best, best_article, mut load(src, opts, PLAIN), opts.url) }
+    if primary && !leads.pictures.is_empty() && !has_media(best, best_article) { add_lead_image(mut best, best_article, leads) }
     bleedability.clean.post_process(mut best, best_article, opts)
     out.limits = limits | best.limits
     if out.excerpt.is_empty() { out.excerpt = first_excerpt(best, best_article) }
@@ -261,7 +277,7 @@ priv fn splice_streamed(mut d: bleedability.types.Doc) {
 /// Declarative shadow DOM: the shadow tree stays in its host and slots take the host's own children.
 /// Children no slot asks for are kept, so no text is lost.
 priv fn flatten_shadow(mut d: bleedability.types.Doc) {
-    let roots = bleedability.arena.by_tag(d, 0, "bl-shadow")
+    let roots = bleedability.arena.by_tag(d, 0, bleedability.dom.SHADOW)
     for i in 0..roots.len() { bleedability.arena.set_tag(mut d, roots[i], "div") }
     let count = if roots.len() < 256 { roots.len() } else { 256 }
     for i in 0..count {
@@ -392,7 +408,7 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
     if lead { src } else { "" }
 }
 
-/// A cheap test that spares most pages the second parse `add_lead_image` needs.
+/// A cheap test that spares most pages the walk `lead_candidates` does.
 priv fn may_have_lead(src: str) -> bool {
     if !src.contains("<img") || !src.contains("<h1") { return false }
     for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image"] {
@@ -412,56 +428,89 @@ priv fn has_media(d: bleedability.types.Doc, article: u32) -> bool {
     false
 }
 
+/// The first lead picture under one headline of the parsed page.
+priv struct Lead {
+    at: u32
+    src: str
+    alt: Option<str>
+    width: Option<str>
+    height: Option<str>
+}
+
+priv struct Leads {
+    /// Document position of each `p`, by node id; 0 for every other node.
+    places: Vec<u32> = []
+    /// Document position of each `h1`.
+    headlines: Vec<u32> = []
+    pictures: Vec<Lead> = []
+}
+
+priv fn optional_attr(d: bleedability.types.Doc, n: u32, name: str) -> Option<str> {
+    if bleedability.arena.has_attr(d, n, name) { .Some(bleedability.arena.attr(d, n, name).to_owned()) } else { .None }
+}
+
+priv fn lead_candidates(d: bleedability.types.Doc, url: str) -> Leads {
+    let out = Leads {}
+    for _ in 0..d.nodes.len() { out.places.push(0) }
+    let base = base_of(d, url)
+    let open = false
+    let place: u32 = 1
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "p") { out.places[n.to_u64()] = place }
+        if bleedability.arena.is_tag(d, n, "h1") {
+            out.headlines.push(place)
+            open = true
+        }
+        if open && bleedability.arena.is_tag(d, n, "img") {
+            let source = lead_source(d, n)
+            if !source.is_empty() {
+                open = false
+                let src = web_url(base, source)
+                out.pictures.push(Lead { at: place, src: src, alt: optional_attr(d, n, "alt"), width: optional_attr(d, n, "width"), height: optional_attr(d, n, "height") })
+            }
+        }
+        place += 1
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    out
+}
+
 /// Prepends the picture between the headline and the body when the result has no image at all.
-priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, mut page: bleedability.types.Doc, url: str) {
-    bleedability.clean.prep_document(mut page)
-    // The first real paragraph of the result, found again in the untouched page by its id.
-    let start = bleedability.types.NONE
+priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, leads: Leads) {
+    // The first real paragraph of the result, found again in the parsed page by its id.
+    let start: u32 = 0
     let paragraphs = bleedability.arena.by_tag(best, article, "p")
     let tries = if paragraphs.len() < 8 { paragraphs.len() } else { 8 }
     for i in 0..tries {
         let p = paragraphs[i]
-        if start == bleedability.types.NONE && p.to_u64() < page.nodes.len() && bleedability.arena.is_tag(page, p, "p") && bleedability.arena.js_len(bleedability.arena.inner_text(best, p)) >= 80 {
-            start = p
+        if start == 0 && p.to_u64() < leads.places.len() && leads.places[p.to_u64()] != 0 && bleedability.arena.js_len(bleedability.arena.inner_text(best, p)) >= 80 {
+            start = leads.places[p.to_u64()]
         }
     }
-    if start == bleedability.types.NONE { return }
-    let headline = false
-    let found = bleedability.types.NONE
-    let source = ""
-    let n: u32 = 0
-    while n != bleedability.types.NONE && n != start {
-        if bleedability.arena.is_tag(page, n, "h1") {
-            headline = true
-            found = bleedability.types.NONE
-        }
-        if headline && found == bleedability.types.NONE && bleedability.arena.is_tag(page, n, "img") {
-            let s = lead_source(page, n)
-            if !s.is_empty() {
-                found = n
-                source = s
-            }
-        }
-        n = bleedability.arena.next_in(page, 0, n)
+    let headline: u32 = 0
+    for i in 0..leads.headlines.len() {
+        if leads.headlines[i] < start { headline = std.num.max(headline, leads.headlines[i]) }
     }
-    if found == bleedability.types.NONE || n != start { return }
-    let src = web_url(base_of(page, url), source)
-    if src.is_empty() { return }
-    let figure = bleedability.arena.new_element(mut best, "figure")
-    let img = bleedability.arena.new_element(mut best, "img")
-    bleedability.arena.set_attr(mut best, img, "src", src)
-    for name in ["alt", "width", "height"] {
-        if bleedability.arena.has_attr(page, found, name) {
-            let value = bleedability.arena.attr(page, found, name).to_owned()
-            bleedability.arena.set_attr(mut best, img, name, value)
+    if headline == 0 { return }
+    for i in 0..leads.pictures.len() {
+        let at = leads.pictures[i].at
+        if at < headline || at >= start { continue }
+        if leads.pictures[i].src.is_empty() { return }
+        let figure = bleedability.arena.new_element(mut best, "figure")
+        let img = bleedability.arena.new_element(mut best, "img")
+        bleedability.arena.set_attr(mut best, img, "src", leads.pictures[i].src.clone())
+        if leads.pictures[i].alt is .Some(v) { bleedability.arena.set_attr(mut best, img, "alt", v.clone()) }
+        if leads.pictures[i].width is .Some(v) { bleedability.arena.set_attr(mut best, img, "width", v.clone()) }
+        if leads.pictures[i].height is .Some(v) { bleedability.arena.set_attr(mut best, img, "height", v.clone()) }
+        bleedability.arena.append(mut best, figure, img)
+        let first = bleedability.arena.first_child(best, article)
+        if first == bleedability.types.NONE {
+            bleedability.arena.append(mut best, article, figure)
+        } else {
+            bleedability.arena.insert_before(mut best, article, figure, first)
         }
-    }
-    bleedability.arena.append(mut best, figure, img)
-    let first = bleedability.arena.first_child(best, article)
-    if first == bleedability.types.NONE {
-        bleedability.arena.append(mut best, article, figure)
-    } else {
-        bleedability.arena.insert_before(mut best, article, figure, first)
+        return
     }
 }
 

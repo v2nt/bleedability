@@ -174,7 +174,7 @@ test "post_process resolves against base href" {
 }
 
 priv fn post(src: str, url: str, images: bool) -> str {
-    let d = bleedability.dom.parse("<body><div id=a>${src}</div>")
+    let d = bleedability.dom.parse_limited("<body><div id=a>${src}</div>", 0)
     let body = bleedability.arena.by_tag(d, 0, "body").get_cloned(0) ?? 0
     bleedability.clean.post_process(mut d, body, bleedability.types.Options { url: url.clone(), keep_images: images })
     bleedability.serialize_html.render(d, body)
@@ -451,5 +451,36 @@ test "configured video hosts keep their embeds" {
         let _ = attr_el(mut d, art, "iframe", "src", "https://media.example/v/1")
         run(mut d, art, "")
         assert count(d, "iframe") == 1
+    }
+}
+
+test "source only picture keeps its label and paragraph outside compat" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let p = el(mut d, art, "p")
+        let pic = el(mut d, p, "picture")
+        let _ = attr_el(mut d, pic, "source", "srcset", "/wide.png 640w")
+        let _ = attr_el(mut d, pic, "img", "alt", "Picture")
+        prep_document(mut d)
+        assert bleedability.arena.has_attr(d, pic, "alt") == !compat
+        run(mut d, art, "")
+        assert count(d, "picture") == if compat { 0 } else { 1 }
+    }
+}
+
+test "a gallery inside a modal dialog gets no reprieve" {
+    for modal in [false, true] {
+        let d = base(false)
+        let art = el(mut d, 0, "div")
+        let wrap = attr_el(mut d, art, "div", "id", if modal { "modal-slideshow" } else { "gallery" })
+        let list = el(mut d, wrap, "ul")
+        for i in 0..3 {
+            let item = el(mut d, list, "li")
+            let figure = el(mut d, item, "figure")
+            let _ = attr_el(mut d, figure, "img", "src", "/a.jpg")
+        }
+        run(mut d, art, "")
+        assert count(d, "img") == if modal { 0 } else { 3 }
     }
 }

@@ -1,7 +1,7 @@
 namespace bleedability.serialize_md
 
 priv fn md(src: str) -> str {
-    let d = bleedability.dom.parse("<div id=r>${src}</div>")
+    let d = bleedability.dom.parse_limited("<div id=r>${src}</div>", 0)
     let root = bleedability.arena.by_tag(d, 0, "div")[0]
     let opts = bleedability.types.Options {}
     render(d, root, opts)
@@ -149,4 +149,25 @@ test "md keeps images inside code and picture labels" {
     let a = md("<p><code><a href=\"x\"><img src=\"i.png\" alt=Q></a></code></p>")
     assert a.contains("![Q](i.png)")
     assert md("<p><code>k<img src=\"i.png\" alt=Q></code></p>") == "`k` ![Q](i.png)\n"
+}
+
+test "content after a nested list stays in the parent item" {
+    assert md("<ol><li>root<ul><li>child</li></ul>parent tail.</li></ol>").contains("- child\n\n   parent tail.")
+}
+
+test "ordered numbers beyond the marker limit stay literal" {
+    let big = md("<ol start=\"999999999\"><li>a</li><li>b</li></ol>")
+    assert big.contains("999999999\\. a")
+    assert big.contains("1000000000\\. b")
+    assert md("<ol start=\"+6\"><li>a</li></ol>").contains("6. a")
+    assert md("<ol start=\" 6 \"><li>a</li></ol>").contains("6. a")
+}
+
+test "inline code keeps its spaces" {
+    assert md("<p><code>x  y</code></p>").contains("`x  y`")
+    assert md("<p>A<code> x </code>.</p>").contains("A`  x  `.")
+}
+
+test "punctuation-only emphasis leaves no asterisks" {
+    assert md("<p>A<em>.</em>B</p>").contains("A.B")
 }

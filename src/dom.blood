@@ -465,7 +465,7 @@ priv fn head_tag(mut p: P, t: bleedability.tokenizer.Token) -> bool {
         "title" | "style" | "script" | "noframes" => raw(mut p, t),
         "template" => {
             if p.shadow && p.body != NONE && shadow_template(t) {
-                let _ = push(mut p, "bl-shadow", t.attrs, 0)
+                let _ = push(mut p, SHADOW, t.attrs, 0)
             } else {
                 let _ = leaf(mut p, t.name, t.attrs)
                 skip_template(mut p)
@@ -1209,24 +1209,25 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
     false
 }
 
-/// Parses HTML into an arena document (html/head/body always present).
-pub fn parse(src: str) -> bleedability.types.Doc { parse_limited(src, 0) }
+/// Tag of a parsed declarative shadow root. The space keeps any tag a page writes from matching it.
+pub const SHADOW: str = "bl shadow"
 
-/// Parses `src`, giving up with `LIMIT_NODES` once the arena holds more than `max_nodes` nodes (0 is unlimited).
 /// Closes the innermost open declarative shadow root.
 priv fn end_shadow(mut p: P) -> bool {
     let at: u64 = 0
     for i in 1..p.open.len() {
-        if name_of(p, p.open[i]) == "bl-shadow" { at = i }
+        if name_of(p, p.open[i]) == SHADOW { at = i }
     }
     if at == 0 { return false }
     pop_to(mut p, at)
     true
 }
 
+/// Parses HTML into an arena document (html/head/body always present), giving up with `LIMIT_NODES`
+/// once the arena holds more than `max_nodes` nodes (0 is unlimited).
 pub fn parse_limited(src: str, max_nodes: u64) -> bleedability.types.Doc { parse_with(src, max_nodes, false) }
 
-/// `shadow` keeps `template[shadowrootmode]` content as a `bl-shadow` element instead of dropping it.
+/// `shadow` keeps `template[shadowrootmode]` content as a [`SHADOW`] element instead of dropping it.
 pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.Doc {
     let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
     loop {

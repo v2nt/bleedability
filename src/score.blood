@@ -36,7 +36,23 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     if d.tune.compat || synthetic {
         merge_siblings(mut d, f, holder, top, article)
     } else {
+        // Cousins ahead of the winner go in first so the article keeps document order.
+        let blocks = cousins(d, f, top)
+        let behind: Vec<u32> = []
+        let passed = false
+        for i in 0..blocks.len() {
+            if blocks[i] == top {
+                passed = true
+            } else if passed {
+                behind.push(blocks[i])
+            } else {
+                bleedability.arena.append(mut d, article, blocks[i])
+            }
+        }
         merge_split(mut d, f, holder, top, article)
+        for i in 0..behind.len() {
+            if !within(d, behind[i], article) { bleedability.arena.append(mut d, article, behind[i]) }
+        }
     }
     bleedability.clean.prep_article(mut d, article, f, title)
 
@@ -164,8 +180,19 @@ priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
         at = bleedability.arena.next_in(d, n, at)
     }
     let text = one_line(out.to_str() ?? "")
+    // Only "By" or "Published on" is left: the date was the content, so keep it.
+    if is_byline_stub(text) { text = one_line(bleedability.arena.text_content(d, n)) }
     if bleedability.arena.js_len(text) >= 100 { return "" }
     text
+}
+
+/// Whether `text` has no word besides those that introduce a name or a date.
+priv fn is_byline_stub(text: str) -> bool {
+    for w in bleedability.heuristics.lower(text).split(" ") {
+        let word = w.replace(":", "")
+        if word != "" && word != "by" && word != "on" && word != "at" && word != "published" && word != "posted" && word != "updated" && word != "|" && word != "-" && word != "," { return false }
+    }
+    true
 }
 
 priv fn is_date(d: bleedability.types.Doc, n: u32) -> bool {
@@ -214,7 +241,7 @@ priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
 
 /// Whether `n` holds a real article body: an `article` or `itemprop=articleBody` with much unlinked text.
 priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> bool {
-    if named(d, n, "comment|disqus|related|footer|sidebar|menu") { return false }
+    if named(d, n, BOILERPLATE) { return false }
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE && budget > 0 {
         budget -= 1
@@ -266,6 +293,7 @@ priv fn is_header_heading(d: bleedability.types.Doc, n: u32, tag: str, match_str
 /// A table with header cells or a caption, not a layout grid.
 priv fn is_data_table(d: bleedability.types.Doc, n: u32, mut budget: u64) -> bool {
     let found = false
+    let rows: u64 = 0
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE && budget > 0 {
         budget -= 1
@@ -273,11 +301,13 @@ priv fn is_data_table(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
             let t: view str = bleedability.arena.tag_of(d, c)
             // A table that nests tables is a layout grid.
             if t == "table" { return false }
+            if t == "tr" { rows += 1 }
             if t == "th" || t == "thead" || t == "caption" { found = true }
         }
         c = bleedability.arena.next_in(d, n, c)
     }
-    found
+    // A lone row is a jump bar or a toolbar, not data.
+    found && rows >= 2
 }
 
 /// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score.
@@ -444,25 +474,42 @@ priv fn score_elements(mut d: bleedability.types.Doc, f: bleedability.types.Flag
 
 /// Scales scores by link density and returns the best `Tune.top_candidates`, best first.
 priv fn rank(mut d: bleedability.types.Doc, candidates: Vec<u32>) -> Vec<u32> {
-    let top: Vec<u32> = []
     for i in 0..candidates.len() {
         let c = candidates[i]
         let score = d.nodes[c.to_u64()].score * (1.0 - bleedability.heuristics.link_density(d, c))
         d.nodes[c.to_u64()].score = score
-        let at: u64 = 0
-        while at < top.len() && !(score > d.nodes[top[at].to_u64()].score) {
-            at += 1
-        }
-        if at >= d.tune.top_candidates { continue }
+    }
+    // Stable bottom-up merge sort: ties keep document-scoring order, as upstream's insertion does.
+    let sorted: Vec<u32> = []
+    for i in 0..candidates.len() {
+        sorted.push(candidates[i])
+    }
+    let width: u64 = 1
+    while width < sorted.len() {
         let next: Vec<u32> = []
-        for t in 0..at {
-            next.push(top[t])
+        let left: u64 = 0
+        while left < sorted.len() {
+            let mid = if left + width < sorted.len() { left + width } else { sorted.len() }
+            let end = if mid + width < sorted.len() { mid + width } else { sorted.len() }
+            let i = left
+            let j = mid
+            while i < mid || j < end {
+                if j < end && (i >= mid || d.nodes[sorted[j].to_u64()].score > d.nodes[sorted[i].to_u64()].score) {
+                    next.push(sorted[j])
+                    j += 1
+                } else {
+                    next.push(sorted[i])
+                    i += 1
+                }
+            }
+            left = end
         }
-        next.push(c)
-        for t in at..top.len() {
-            if next.len() < d.tune.top_candidates { next.push(top[t]) }
-        }
-        top = next
+        sorted = next
+        width = width * 2
+    }
+    let top: Vec<u32> = []
+    for i in 0..sorted.len() {
+        if i < d.tune.top_candidates { top.push(sorted[i]) }
     }
     top
 }
@@ -482,7 +529,8 @@ priv fn promote(mut d: bleedability.types.Doc, f: bleedability.types.Flags, firs
         if best != 0.0 && d.nodes[list[i].to_u64()].score / best >= 0.75 {
             lists += 1
             let a = bleedability.arena.parent(d, list[i])
-            while a != bleedability.types.NONE {
+            // Three is all `promote` asks for, and a saturated node's ancestors are saturated too.
+            while a != bleedability.types.NONE && shared[a.to_u64()] < 3 {
                 shared[a.to_u64()] = shared[a.to_u64()] + 1
                 a = bleedability.arena.parent(d, a)
             }
@@ -566,6 +614,8 @@ priv fn prefer_titled(mut d: bleedability.types.Doc, f: bleedability.types.Flags
     titled
 }
 
+priv const BOILERPLATE: str = "comment|disqus|related|footer|sidebar|menu"
+
 /// Unlinked prose in at least two real paragraphs, in a block not named as page furniture.
 priv fn is_prose_block(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u32) -> bool {
     if named(d, n, "comment|disqus|reply|related|recirc|promo|share|social|newsletter|subscri|sidebar|teaser|widget|card|footer|author|bio|advert|sponsor|recommend|popular|trending") { return false }
@@ -584,6 +634,69 @@ priv fn is_twin(d: bleedability.types.Doc, a: u32, b: u32) -> bool {
     let tag: view str = bleedability.arena.tag_of(d, a)
     let class_name: view str = bleedability.arena.attr(d, a, "class")
     (tag == "div" || tag == "section") && !class_name.is_empty() && bleedability.arena.tag_of(d, b) == tag && bleedability.arena.attr(d, b, "class") == class_name
+}
+
+/// Blocks built like the top candidate, at the same depth under a shared wrapper: a body split across
+/// containers. Every wrapper in between has the top's tag, and one classed differently must not be chrome.
+priv fn cousins(d: bleedability.types.Doc, f: bleedability.types.Flags, top: u32) -> Vec<u32> {
+    let found: Vec<u32> = []
+    if !is_prose_block(d, f, top) { return found }
+    // The top candidate and its wrappers, up to eight levels or `body`.
+    let chain: Vec<u32> = [top]
+    while chain.len() <= 8 && below_body(d, chain[chain.len() - 1]) {
+        chain.push(bleedability.arena.parent(d, chain[chain.len() - 1]))
+    }
+    let height = chain.len() - 1
+    let row: Vec<u32> = [chain[height]]
+    for _level in 0..height {
+        let next: Vec<u32> = []
+        for i in 0..row.len() {
+            let c = bleedability.arena.first_element(d, row[i])
+            while c != bleedability.types.NONE {
+                next.push(c)
+                c = bleedability.arena.next_element(d, c)
+            }
+        }
+        row = next
+    }
+    for i in 0..row.len() {
+        let n = row[i]
+        if n == top || (is_twin(d, top, n) && is_cousin(d, f, chain, n)) { found.push(n) }
+    }
+    found
+}
+
+priv fn is_cousin(d: bleedability.types.Doc, f: bleedability.types.Flags, chain: Vec<u32>, n: u32) -> bool {
+    let a = n
+    for level in 0..chain.len() - 1 {
+        let mine = chain[level]
+        if a == mine { break }
+        let tag: view str = bleedability.arena.tag_of(d, a)
+        if tag != bleedability.arena.tag_of(d, mine) { return false }
+        let same = bleedability.arena.attr(d, a, "class") == bleedability.arena.attr(d, mine, "class")
+        if !same && (named(d, a, BOILERPLATE) || bleedability.heuristics.class_weight(d, a, f) < 0.0) { return false }
+        a = bleedability.arena.parent(d, a)
+    }
+    if named(d, n, BOILERPLATE) || bleedability.heuristics.link_density(d, n) >= 0.2 { return false }
+    let prose = false
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, c) {
+            if named(d, c, "author|bio|byline") { return false }
+            if !prose && bleedability.arena.tag_of(d, c) == "p" { prose = bleedability.heuristics.inner_len(d, c) >= 100 }
+        }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    prose
+}
+
+/// Whether `n` is `article` or inside it.
+priv fn within(d: bleedability.types.Doc, n: u32, article: u32) -> bool {
+    let a = n
+    while a != bleedability.types.NONE && a != article {
+        a = bleedability.arena.parent(d, a)
+    }
+    a == article
 }
 
 /// `merge_siblings`, plus the twins of the top candidate's wrapper when the body is split across them.
@@ -610,8 +723,14 @@ priv fn merge_split(mut d: bleedability.types.Doc, f: bleedability.types.Flags, 
     }
 }
 
+/// A substantial prose `div` or `section` ahead of the winner, such as an abstract before the body.
+priv fn is_intro(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u32) -> bool {
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    !d.tune.compat && (tag == "div" || tag == "section") && bleedability.heuristics.inner_len(d, n) >= 500 && is_prose_block(d, f, n)
+}
+
 /// Ids that links inside `top` point to, for footnote blocks kept beside it.
-priv fn cites(d: bleedability.types.Doc, top: u32, notes: u32) -> bool {
+priv fn cites(d: bleedability.types.Doc, targets: Vec<str>, notes: u32) -> bool {
     let named_notes = false
     let note_class = bleedability.arena.attr(d, notes, "class").to_owned()
     for t in note_class.split(" ") {
@@ -624,22 +743,30 @@ priv fn cites(d: bleedability.types.Doc, top: u32, notes: u32) -> bool {
         if bleedability.arena.is_element(d, c) && !bleedability.arena.attr(d, c, "id").is_empty() { ids.push("#${bleedability.arena.attr(d, c, "id")}") }
         c = bleedability.arena.next_in(d, notes, c)
     }
-    ids.sort()
-    c = top
+    for i in 0..ids.len() {
+        let lo: u64 = 0
+        let hi = targets.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if targets[mid] < ids[i] { lo = mid + 1 } else { hi = mid }
+        }
+        if lo < targets.len() && targets[lo] == ids[i] { return true }
+    }
+    false
+}
+
+/// The sorted fragment links inside `top`.
+priv fn fragment_targets(d: bleedability.types.Doc, top: u32) -> Vec<str> {
+    let targets: Vec<str> = []
+    let c = top
     while c != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == "a" {
-            let href = bleedability.arena.attr(d, c, "href").to_owned()
-            let lo: u64 = 0
-            let hi = ids.len()
-            while lo < hi {
-                let mid = (lo + hi) / 2
-                if ids[mid] < href { lo = mid + 1 } else { hi = mid }
-            }
-            if lo < ids.len() && ids[lo] == href { return true }
+        if bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == "a" && bleedability.arena.attr(d, c, "href").starts_with("#") {
+            targets.push("${bleedability.arena.attr(d, c, "href")}")
         }
         c = bleedability.arena.next_in(d, top, c)
     }
-    false
+    targets.sort()
+    targets
 }
 
 /// Moves the top candidate and its related siblings into `article`.
@@ -647,10 +774,13 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flag
     let top_score = d.nodes[top.to_u64()].score
     let threshold: f64 = if top_score * 0.2 > 10.0 { top_score * 0.2 } else { 10.0 }
     let class_name = bleedability.arena.attr(d, top, "class").to_owned()
+    let targets = fragment_targets(d, top)
+    let seen_top = false
     let s = bleedability.arena.first_element(d, holder)
     while s != bleedability.types.NONE {
         let next = bleedability.arena.next_element(d, s)
         let take = s == top
+        if take { seen_top = true }
         if !take {
             let bonus: f64 = if !class_name.is_empty() && bleedability.arena.attr(d, s, "class") == class_name { top_score * 0.2 } else { 0.0 }
             if d.nodes[s.to_u64()].scored && d.nodes[s.to_u64()].score + bonus >= threshold {
@@ -667,7 +797,7 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flag
             }
         }
         if !take && !d.tune.compat {
-            take = (is_twin(d, top, s) && is_prose_block(d, f, s)) || cites(d, top, s)
+            take = (is_twin(d, top, s) && is_prose_block(d, f, s)) || cites(d, targets, s) || (!seen_top && is_intro(d, f, s))
         }
         if take {
             let tag = bleedability.arena.tag_of(d, s).to_owned()

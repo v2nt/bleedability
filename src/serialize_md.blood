@@ -23,6 +23,7 @@ priv struct Mark {
 }
 
 /// One open list; `literal` writes numbers CommonMark would renumber as text.
+@derive(Copy)
 priv struct List {
     ordered: bool
     literal: bool
@@ -294,7 +295,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             // An alternate list is followed by a plain one, so record no match for it.
             w.ended = if alt { 0 } else { w.out.len() }
             w.ended_key = w.lists.len() * 4 + (if list.ordered { 1 } else { 0 })
-            brk(mut w, if w.lists.is_empty() { 2 } else { 1 })
+            brk(mut w, if w.lists.is_empty() || item_goes_on(d, n) { 2 } else { 1 })
         },
         "li" => {
             flush_label(mut w)
@@ -406,7 +407,7 @@ priv fn open_list(mut w: Writer, d: bleedability.types.Doc, n: u32, ordered: boo
     while ordered && c != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, c, "li") {
             let number = integer(bleedability.arena.attr(d, c, "value")) ?? next
-            if number != expected || number < 0 { literal = true }
+            if number != expected || number < 0 || number > 999999999 { literal = true }
             next = number + step
             expected += 1
         }
@@ -419,6 +420,28 @@ priv fn open_list(mut w: Writer, d: bleedability.types.Doc, n: u32, ordered: boo
     w.alts.push(alt && !w.plain)
     w.lists.push(List { ordered: ordered, literal: literal && !w.plain, next: start })
     w.steps.push(step)
+}
+
+/// Whether the list item holding the nested list `n` has content of its own after it. Without a
+/// blank line CommonMark reads that content as a continuation of the last nested item.
+priv fn item_goes_on(d: bleedability.types.Doc, n: u32) -> bool {
+    let m = n
+    loop (step: u64 = 0) {
+        let c = bleedability.arena.next_sibling(d, m)
+        while c != bleedability.types.NONE {
+            if bleedability.arena.is_element(d, c) {
+                let tag: view str = bleedability.arena.tag_of(d, c)
+                return tag != "li" && tag != "ul" && tag != "ol" && tag != "menu"
+            }
+            if bleedability.arena.is_text(d, c) && !collapse(d.nodes[c.to_u64()].text).is_empty() && collapse(d.nodes[c.to_u64()].text) != " " { return true }
+            c = bleedability.arena.next_sibling(d, c)
+        }
+        m = bleedability.arena.parent(d, m)
+        // Only inline wrappers can lie between a list and its item; stop early on anything deeper.
+        if step >= 8 || m == bleedability.types.NONE || bleedability.arena.is_tag(d, m, "li") { return false }
+        continue(step + 1)
+    }
+    false
 }
 
 priv fn push_item(mut w: Writer) {
@@ -454,16 +477,22 @@ priv fn flush_label(mut w: Writer) {
     brk(mut w, 1)
 }
 
+/// HTML integer: leading spaces, a sign, then digits, ignoring what follows.
 priv fn integer(s: str) -> Option<i64> {
-    let negative = s.len() > 0 && s.byte(0) == 45
-    let from: u64 = if negative { 1 } else { 0 }
-    if s.len() == from || s.len() - from > 9 { return .None }
+    let from: u64 = 0
+    while from < s.len() && (s.byte(from) == 32 || (s.byte(from) >= 9 && s.byte(from) <= 13)) { from += 1 }
+    let negative = from < s.len() && s.byte(from) == 45
+    if negative || (from < s.len() && s.byte(from) == 43) { from += 1 }
     let v: i64 = 0
-    for i in from..s.len() {
-        let c = s.byte(i)
-        if c < 48 || c > 57 { return .None }
+    let digits: u64 = 0
+    while from + digits < s.len() {
+        let c = s.byte(from + digits)
+        if c < 48 || c > 57 { break }
         v = v * 10 + (c - 48).to_i64()
+        if v > 999999999999 { return .None }
+        digits += 1
     }
+    if digits == 0 { return .None }
     .Some(if negative { -v } else { v })
 }
 
@@ -834,6 +863,8 @@ priv fn raw(mut w: Writer, s: str) {
     w.fresh = false
     w.low = w.frames.len()
     let from = flank(mut w, s)
+    // Everything moved outside the marker: open it only once there is something to wrap.
+    if from > 0 && from == s.len() { return }
     for k in 0..w.marks.len() {
         if !w.marks[k].open && !w.hold {
             if w.marks[k].kind == 4 && w.out.len() > 0 && w.out.view_of()[w.out.len() - 1] == 33 {
@@ -852,8 +883,10 @@ priv fn raw(mut w: Writer, s: str) {
 priv fn flank(mut w: Writer, s: str) -> u64 {
     if w.hold || w.plain { return 0 }
     let opening = false
+    let linking = false
     for k in 0..w.marks.len() {
-        if !w.marks[k].open && w.marks[k].kind != 4 { opening = true }
+        if w.marks[k].open { continue }
+        if w.marks[k].kind == 4 { linking = true } else { opening = true }
     }
     let end = w.out.len()
     if !opening || end == 0 || !is_alnum(w.out.view_of()[end - 1]) || unicode_punct(w.out.view_of(), end) { return 0 }
@@ -863,6 +896,8 @@ priv fn flank(mut w: Writer, s: str) -> u64 {
         if width == 0 { break }
         i += width
     }
+    // A link still to open needs its label.
+    if linking && i == s.len() { return 0 }
     w.out.push_str(s[0..i])
     i
 }
@@ -1058,17 +1093,42 @@ priv fn push_ticks(mut out: std.bytes.Bytes, count: u64) {
     for _ in 0..count { out.push_byte(96) }
 }
 
+/// A code span's characters: spaces and tabs stay as written, while a run holding a line break is
+/// source wrapping and becomes one space.
+priv fn code_text(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let from = i
+        let broken = false
+        while i < s.len() && (s.byte(i) == 32 || (s.byte(i) >= 9 && s.byte(i) <= 13)) {
+            if s.byte(i) != 32 && s.byte(i) != 9 { broken = true }
+            i += 1
+        }
+        if i == from {
+            while i < s.len() && s.byte(i) != 32 && (s.byte(i) < 9 || s.byte(i) > 13) { i += 1 }
+            out.push_str(s[from..i])
+        } else if !broken {
+            out.push_str(s[from..i])
+        } else if from > 0 && i < s.len() {
+            out.push_byte(32)
+        }
+    }
+    out.to_str() ?? ""
+}
+
 priv fn code_span(mut w: Writer, text: str) {
-    let all = collapse(text)
-    let a: u64 = 0
-    let b = all.len()
-    if a < b && all.byte(a) == 32 { a += 1 }
-    if a < b && all.byte(b - 1) == 32 { b -= 1 }
-    if a > 0 && !w.bol { w.space = true }
-    if a < b {
-        let body: view str = all[a..b]
+    let all = code_text(text)
+    // Line breaks at either end stay outside the span as ordinary spacing.
+    let edge = collapse(text)
+    let before = edge.len() > 0 && edge.byte(0) == 32 && (all.is_empty() || all.byte(0) != 32)
+    let after = edge.len() > 0 && edge.byte(edge.len() - 1) == 32 && (all.is_empty() || all.byte(all.len() - 1) != 32)
+    if before && !w.bol { w.space = true }
+    if !collapse(all).is_empty() && collapse(all) != " " {
+        let body: view str = all[0..all.len()]
         let fence = longest_ticks(body) + 1
-        let pad = body.byte(0) == 96 || body.byte(body.len() - 1) == 96
+        // CommonMark strips one space from each end when both have one, so pad those, and backticks.
+        let pad = body.byte(0) == 96 || body.byte(body.len() - 1) == 96 || (body.byte(0) == 32 && body.byte(body.len() - 1) == 32)
         let out = std.bytes.Bytes.new()
         push_ticks(mut out, fence)
         if pad { out.push_byte(32) }
@@ -1083,7 +1143,8 @@ priv fn code_span(mut w: Writer, text: str) {
         if !w.bol && ends_in_tick(w) { w.space = true }
         raw(mut w, done)
     }
-    if b < all.len() { w.space = true }
+    if after { w.space = true }
+    if collapse(all) == " " { w.space = true }
 }
 
 /// Whether the output ends in an unescaped backtick.

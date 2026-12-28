@@ -2,6 +2,9 @@
 namespace bleedability.cmd
 
 priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
+  --check                 Print whether the page looks like an article (true or false); exit 1 if not
+  --check-min-length <n>  Shortest paragraph --check counts (default 140)
+  --check-min-score <x>   Score --check needs (default 20)
   --compat                Reproduce Mozilla Readability exactly, without the improvements
   --top-candidates <n>    Candidates to compare when choosing the article (default 5)
   --link-density-modifier <x>  Added to the link density limits when cleaning (default 0)
@@ -12,6 +15,8 @@ priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the read
   --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error, limit exceeded, skipped or colliding input, or no article with --strict, 2 invalid arguments.\n"
 
 priv const MAX_DEPTH: u64 = 64
+/// Parents `within` climbs: far more than a path can hold.
+priv const MAX_CLIMB: u64 = 4096
 
 priv struct Config {
     file: str = ""
@@ -32,6 +37,9 @@ priv struct Config {
     max_nodes: u64 = 0
     max_elements: u64 = 0
     tune: bleedability.types.Tune = bleedability.types.Tune {}
+    check: bool = false
+    check_length: u64 = 140
+    check_score: f64 = 20.0
 }
 
 /// Runs the tool on `args` (without the program name) and returns the exit status.
@@ -104,11 +112,13 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             value = arg[name.len() + 1..arg.len()].clone()
             inline = true
         }
-        if name == "--compat" || name == "--keep-classes" || name == "--no-json-ld" || name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
+        if name == "--check" || name == "--compat" || name == "--keep-classes" || name == "--no-json-ld" || name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
             if inline {
                 return "$name takes no value"
             }
-            if name == "--compat" {
+            if name == "--check" {
+                c.check = true
+            } else if name == "--compat" {
                 c.tune.compat = true
             } else if name == "--keep-classes" {
                 c.tune.keep_classes = true
@@ -129,7 +139,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             }
             continue(i + 1)
         }
-        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" && name != "--max-elements" && name != "--top-candidates" && name != "--keep-class" && name != "--video-host" && name != "--link-density-modifier" {
+        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" && name != "--max-elements" && name != "--top-candidates" && name != "--keep-class" && name != "--video-host" && name != "--link-density-modifier" && name != "--check-min-length" && name != "--check-min-score" {
             return "unknown option '$name'"
         }
         let next = i + 1
@@ -153,11 +163,15 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             c.tune.preserve_classes.push(value)
         } else if name == "--video-host" {
             c.tune.video_hosts.push(bleedability.heuristics.lower(value))
-        } else if name == "--link-density-modifier" {
+        } else if name == "--link-density-modifier" || name == "--check-min-score" {
             let .Some(modifier) = decimal(value) else {
                 return "$name needs a decimal number, got '$value'"
             }
-            c.tune.link_density_modifier = modifier
+            if name == "--check-min-score" {
+                c.check_score = modifier
+            } else {
+                c.tune.link_density_modifier = modifier
+            }
         } else if name == "--manifest" {
             c.manifest = value
         } else if name == "--format" {
@@ -181,6 +195,8 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
                 c.max_bytes = threshold
             } else if name == "--max-nodes" {
                 c.max_nodes = threshold
+            } else if name == "--check-min-length" {
+                c.check_length = threshold
             } else if name == "--max-elements" {
                 c.max_elements = threshold
             } else if name == "--top-candidates" {
@@ -198,6 +214,9 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
         return "--manifest needs --dir"
     }
     if !c.dir.is_empty() {
+        if c.check {
+            return "--check cannot be combined with --dir"
+        }
         if c.has_file {
             return "--dir cannot be combined with FILE or stdin"
         }
@@ -301,6 +320,8 @@ priv fn close_quietly(move fd: std.os.Fd) needs { std.sys.Fs } {
 priv struct Converted {
     text: str = ""
     failure: str = ""
+    /// `--check` said no.
+    negative: bool = false
 }
 
 /// Converts `path` (stdin when empty), printing warnings but not the failure.
@@ -313,11 +334,22 @@ priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.S
     if c.max_bytes > 0 && raw.len() > c.max_bytes {
         return Converted { failure: "$shown exceeds --max-bytes ${c.max_bytes}" }
     }
+    let format = binary_format(raw)
+    if !format.is_empty() {
+        return Converted { failure: "$shown is $format, not HTML" }
+    }
     let input = decode_with_warning(raw.view_of())
     if !input.warning.is_empty() {
         complain("warning: $shown: ${input.warning}")
     }
+    if c.check {
+        let yes = bleedability.extract.readerable(input.text, options(c), c.check_length, c.check_score)
+        return Converted { text: if yes { "true\n" } else { "false\n" }, negative: !yes }
+    }
     let article = bleedability.extract.extract(input.text, options(c))
+    if (article.limits & bleedability.types.LIMIT_ELEMENTS) != 0 {
+        return Converted { failure: "$shown exceeds --max-elements ${c.max_elements}" }
+    }
     if (article.limits & bleedability.types.LIMIT_NODES) != 0 {
         return Converted { failure: "$shown exceeds --max-nodes ${c.max_nodes}" }
     }
@@ -332,6 +364,18 @@ priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.S
         return Converted { failure: "no readable article in $shown for this format (empty output)" }
     }
     Converted { text: text }
+}
+
+/// The name of a common binary format `b` starts like, or "".
+priv fn binary_format(b: Vec<u8>) -> str {
+    if b.len() < 5 { return "" }
+    if b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46 && b[4] == 0x2d { return "a PDF" }
+    if b[0] == 0x50 && b[1] == 0x4b && b[2] == 3 && b[3] == 4 { return "a ZIP archive" }
+    if b[0] == 0x1f && b[1] == 0x8b { return "gzip data" }
+    if b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47 { return "a PNG image" }
+    if b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff { return "a JPEG image" }
+    if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38 { return "a GIF image" }
+    ""
 }
 
 /// Names of the `LIMIT_*` bits set in `limits`.
@@ -385,14 +429,15 @@ priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 1
     }
     if c.out.is_empty() {
-        return emit(done.text)
+        let status = emit(done.text)
+        return if done.negative { 1 } else { status }
     }
     let problem = save(c.out, done.text, c.no_clobber)
     if !problem.is_empty() {
         complain(problem)
         return 1
     }
-    0
+    if done.negative { 1 } else { 0 }
 }
 
 /// Writes `text` to `path`; returns why it could not, or "".
@@ -437,12 +482,7 @@ pub struct Decoded {
 }
 
 /// Decodes input bytes to UTF-8 and never fails: BOMs win, then valid UTF-8,
-/// then the declared charset, else lossy UTF-8.
-pub fn decode(b: [u8]) -> str {
-    decode_with_warning(b).text
-}
-
-/// `decode`, also saying when the result is lossy.
+/// then the declared charset, else lossy UTF-8. Says when the result is lossy.
 pub fn decode_with_warning(b: [u8]) -> Decoded {
     let n = b.len()
     if n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
@@ -475,8 +515,8 @@ priv fn utf8(b: [u8]) -> Decoded {
     Decoded { text: std.text.from_utf8_lossy(b), warning: "input is not valid UTF-8; invalid bytes were replaced" }
 }
 
-/// The whole, lower-cased charset label of the first `<meta>` in the first 1024 bytes that
-/// has one, or "". Comments are skipped.
+/// The lower-cased charset label of the first `<meta>` in the first 1024 bytes that names an
+/// encoding, else the first label there, or "". Comments are skipped.
 priv fn declared_charset(b: [u8]) -> str {
     let limit = std.num.min(b.len(), 1024)
     let head = std.bytes.Bytes.new()
@@ -486,6 +526,7 @@ priv fn declared_charset(b: [u8]) -> str {
     }
     let s = std.text.from_utf8_lossy(head.view_of())
     let n = s.len()
+    let unknown = ""
     let i: u64 = 0
     while i < n {
         if at(s, i, "<!--") {
@@ -495,6 +536,7 @@ priv fn declared_charset(b: [u8]) -> str {
         } else if at(s, i, "<meta") && i + 5 < n && (s.byte(i + 5) <= 32 || s.byte(i + 5) == 47) {
             i += 5
             let direct = ""
+            let has_direct = false
             let content = ""
             let typed = false
             // Attributes, so that "charset" in another name or value does not count.
@@ -521,24 +563,33 @@ priv fn declared_charset(b: [u8]) -> str {
                 }
                 let value = s[start..i].clone()
                 if i < n && (s.byte(i) == 34 || s.byte(i) == 39) { i += 1 }
-                if name == "charset" && direct.is_empty() {
-                    direct = value
+                if name == "charset" {
+                    // The first of repeated attributes counts, even when it is empty.
+                    if !has_direct { direct = value }
+                    has_direct = true
                 } else if name == "content" && content.is_empty() {
                     content = value
                 } else if name == "http-equiv" && value == "content-type" {
                     typed = true
                 }
             }
-            if !direct.is_empty() { return std.text.trim(direct).clone() }
-            if typed {
-                let label = content_charset(content)
-                if !label.is_empty() { return label }
-            }
+            let label = if has_direct { std.text.trim(direct).clone() } else if typed { content_charset(content) } else { "" }
+            if is_encoding(label) { return label }
+            if unknown.is_empty() { unknown = label }
         } else {
             i += 1
         }
     }
-    ""
+    unknown
+}
+
+/// Whether a label looks like one the WHATWG Encoding Standard defines, supported here or not.
+priv fn is_encoding(label: str) -> bool {
+    if label == "l1" || label == "l2" || label == "l9" { return true }
+    for start in "iso-|iso8859|iso88|iso_8859|windows-|cp125|cp819|cp866|x-cp125|x-mac|mac|koi|big5|x-x-big5|cn-big5|gb|x-gb|chinese|euc-|x-euc|shift|sjis|x-sjis|ms932|ms_kanji|windows-31j|ks_c|ksc|korean|utf|unicode|x-unicode|ucs-2|latin|csiso|cseuc|csshift|csbig5|csgb|cskoi|csmac|csksc|csibm|csunicode|ibm8|866|ascii|us-ascii|ansi_x3|tis-620|dos-874|hebrew|greek|arabic|cyrillic|logical|visual|ecma-|elot_|asmo-".split("|") {
+        if label.starts_with(start) { return true }
+    }
+    false
 }
 
 /// The label after `charset=` in a content-type value, or "".
@@ -719,7 +770,7 @@ priv fn within(path: str, dir: str) -> bool needs { std.sys.Fs } {
         if id == want {
             break true
         }
-        if id.is_empty() || id == previous || i >= MAX_DEPTH {
+        if id.is_empty() || id == previous || i >= MAX_CLIMB {
             break false
         }
         previous = id
@@ -810,6 +861,30 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
     files
 }
 
+/// A name for `path` that every spelling of it shares: the identity of its nearest existing
+/// ancestor and the rest of the path.
+priv fn place(path: str) -> str needs { std.sys.Fs } {
+    let whole = std.path.normalize(path)
+    let at = whole.clone()
+    loop {
+        let id = identity(at)
+        if !id.is_empty() {
+            let from: u64 = if at == "." && !whole.starts_with(".") { 0 } else { at.len() }
+            while from < whole.len() && (whole.byte(from) == 47 || whole.byte(from) == 92) { from += 1 }
+            let rest: view str = whole[from..whole.len()]
+            return "$id|${folded(rest.to_owned())}"
+        }
+        let up = try std.path.parent(at)
+        let next = match up {
+            .Ok(p) => if p.is_empty() { "." } else { p.clone() },
+            .Err(_) => ".",
+        }
+        if next == at { return folded(whole) }
+        at = next
+    }
+    ""
+}
+
 priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let root = try std.sys.Fs.stat(c.dir)
     let is_dir = match root {
@@ -856,12 +931,26 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             sources.insert(id)
         }
     }
+    // A file and a folder of the same name cannot both be written.
+    for rel in files {
+        let key = std.text.lower(retarget(rel, ext))
+        for i in 0..key.len() {
+            if key.byte(i) == 47 {
+                let above: view str = key[0..i]
+                if targets.contains(above.to_owned()) {
+                    shared.insert(above.to_owned())
+                    shared.insert(key.clone())
+                }
+            }
+        }
+    }
     if !c.manifest.is_empty() {
         let id = identity(c.manifest)
-        let at = folded(std.path.normalize(c.manifest))
-        let clash = !id.is_empty() && sources.contains(id)
+        let at = place(c.manifest)
+        // Also protects pages that `collect` skipped.
+        let clash = !id.is_empty() && (sources.contains(id) || is_page(c.manifest))
         for rel in files {
-            if at == folded(std.path.normalize(under(c.out, retarget(rel, ext)))) {
+            if at == place(under(c.out, retarget(rel, ext))) {
                 clash = true
             }
         }
@@ -876,7 +965,7 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         let target_rel = retarget(rel, ext)
         let target = under(c.out, target_rel)
         if shared.contains(std.text.lower(target_rel)) {
-            let reason = "several inputs would produce $target; none written"
+            let reason = "several inputs would produce $target as a file or a folder; none written"
             complain("$source: $reason")
             report.failed.push(Problem { path: source.clone(), reason: reason })
             continue

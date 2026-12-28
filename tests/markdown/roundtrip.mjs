@@ -3,8 +3,8 @@
 // of the source DOM would see is lost. Expectations come from the DOM of the Readability oracle
 // snapshots and of our own HTML. Needs `npm ci` in tests/oracle too (jsdom).
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,8 +33,8 @@ const any = new MarkdownIt({ html: false }), raw = new MarkdownIt({ html: true }
 for (const m of [any, raw]) m.validateLink = () => true;
 const def = new MarkdownIt({ html: false });
 
-const run = (name) => new Promise((done) => execFile(bin,
-  [join(pages, name, 'source.html'), '--format', 'json', '--url', baseOf(name)],
+const run = (name, flags) => new Promise((done) => execFile(bin,
+  [join(pages, name, 'source.html'), '--format', 'json', '--url', baseOf(name), ...flags],
   { maxBuffer: 1 << 28, timeout: 30000 }, (err, out) => {
     try { done(JSON.parse(out)); } catch { done({ error: String(err) }); }
   }));
@@ -156,8 +156,10 @@ function compare(want, got, base) {
 const unsafe = (r) => r.href.some((u) => u.startsWith('#') || /^\s*(javascript|vbscript|data):/i.test(u))
   || r.img.some((i) => /^(javascript|vbscript):/i.test(i.url) || (/^data:/i.test(i.url) && !RASTER.test(i.url)));
 
-async function check(name) {
-  const r = await run(name);
+// The oracle snapshots are Readability's output, so they bind `--compat`; the default mode drops
+// more on purpose and is held to its own HTML.
+async function check(name, compat) {
+  const r = await run(name, compat ? ['--compat'] : []);
   if (r.error || typeof r.markdown !== 'string') return { name, errors: [r.error ?? 'no markdown'], score: {} };
   const md = r.markdown, out = any.render(md), errors = [];
   // With html on, any difference from html off means raw HTML (or a comment) survived.
@@ -166,7 +168,7 @@ async function check(name) {
   if (unsafe(loose)) errors.push('dead fragment or script/data URL');
   const oracle = JSON.parse(readFileSync(join(snapshots, `${name}.json`), 'utf8')).content ?? '';
   const score = {}, details = {};
-  for (const [source, html] of [['oracle', oracle], ['own', r.content ?? '']]) {
+  for (const [source, html] of [...(compat ? [['oracle', oracle]] : []), ['own', r.content ?? '']]) {
     const want = expect(html, base);
     for (const [pass, got] of [['any', loose], ['default', strict]]) {
       const { miss, total } = compare(want, got, base);
@@ -176,31 +178,74 @@ async function check(name) {
       }
     }
   }
-  return { name, errors, score, details };
+  return { name: compat ? `${name} (compat)` : name, errors, score, details };
+}
+
+// Structure the word and URL metrics cannot see, asserted on the rendered DOM of small pages:
+// which list item owns a text, how many ordered items there are and their numbers, and the exact
+// characters of inline code.
+const filler = '<p>This ordinary paragraph gives the extractor, which wants prose, enough text to keep the article. '.repeat(8) + '</p>';
+const ownText = (li) => { const c = li.cloneNode(true); for (const l of c.querySelectorAll('ul,ol')) l.remove(); return c.textContent.replace(/\s+/g, ' ').trim(); };
+// A number the list shows, either counted by the list or written out as text.
+const numbered = (li) => {
+  const literal = /^(\d+)\.\s*(.*)$/.exec(ownText(li));
+  if (literal) return `${literal[1]} ${literal[2]}`;
+  const list = li.parentElement;
+  return list.localName === 'ol' ? `${+(list.getAttribute('start') ?? 1) + [...list.children].indexOf(li)} ${ownText(li)}` : ownText(li);
+};
+const items = (body) => [...body.querySelectorAll('li')];
+const ordered = (start, numbers) => [
+  `<ol start="${start}"><li>alpha</li><li>beta</li><li>gamma</li></ol>`,
+  (b) => items(b).map(numbered), numbers.map((n, i) => `${n} ${['alpha', 'beta', 'gamma'][i]}`),
+];
+const STRUCTURE = {
+  'list ownership': ['<ol><li>root<ul><li>child</li></ul>parent tail.</li></ol>', (b) => items(b).map(ownText), ['root parent tail.', 'child']],
+  'ordered past marker limit': ordered('999999999', [999999999, 1000000000, 1000000001]),
+  'ordered ten digits': ordered('1000000000', [1000000000, 1000000001, 1000000002]),
+  'ordered signed start': ordered('+6', [6, 7, 8]),
+  'ordered padded start': ordered(' 6 ', [6, 7, 8]),
+  'inline code spaces': ['<p>Run <code>x  y</code> now.</p>', (b) => [...b.querySelectorAll('code')].map((c) => c.textContent), ['x  y']],
+  'padded inline code': ['<p>A<code> x </code>.</p>', (b) => [...b.querySelectorAll('p')].filter((p) => p.querySelector('code')).map((p) => p.textContent), ['A x .']],
+  'punctuation emphasis': ['<p>Mark A<em>.</em>B here.</p>', (b) => [...b.querySelectorAll('p')].map((p) => p.textContent).filter((t) => t.startsWith('Mark')), ['Mark A.B here.']],
+};
+
+async function structure() {
+  const dir = mkdtempSync(join(tmpdir(), 'roundtrip-')), failed = [];
+  for (const [name, [html, read, want]] of Object.entries(STRUCTURE)) {
+    const file = join(dir, 'page.html');
+    writeFileSync(file, `<html><body><article>${filler}${html}${filler}</article></body></html>`);
+    const md = await new Promise((done) => execFile(bin, [file, '--format', 'json'], { timeout: 30000 }, (err, out) => {
+      try { done(JSON.parse(out).markdown); } catch { done(''); }
+    }));
+    const got = JSON.stringify(read(parse(any.render(md ?? ''))));
+    if (got !== JSON.stringify(want)) failed.push(`structure ${name}: ${got} != ${JSON.stringify(want)}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+  return failed;
 }
 
 const show = arg('--show');
 if (show) {
-  const r = await check(show);
+  const r = await check(show, process.argv.includes('--compat'));
   console.log(JSON.stringify({ errors: r.errors, below: Object.fromEntries(Object.entries(r.details ?? {}).filter(([k]) => r.score[k] < 1)) }, null, 1).slice(0, 4000));
   process.exit(0);
 }
-const names = readdirSync(pages), results = [];
+const names = readdirSync(pages).flatMap((n) => [[n, false], [n, true]]), results = [];
 let next = 0;
 await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, async () => {
-  while (next < names.length) results.push(await check(names[next++]));
+  while (next < names.length) results.push(await check(...names[next++]));
 }));
 const minText = +(arg('--min-text-f1') ?? 0);
-const failures = [];
+const failures = await structure();
 for (const r of results.sort((a, b) => a.name.localeCompare(b.name))) {
   for (const e of r.errors) failures.push(`${r.name}: ${e}`);
   for (const [k, floor] of Object.entries(FLOORS)) {
-    const limit = EXCEPTIONS[r.name]?.[k] ?? floor;
+    const limit = EXCEPTIONS[r.name.replace(' (compat)', '')]?.[k] ?? floor;
     if (r.score[k] < limit) failures.push(`${r.name}: ${k} ${r.score[k].toFixed(4)} < ${limit} (${r.details[k].missed}/${r.details[k].of}, ${r.details[k].source}, ${r.details[k].pass} validation)`);
   }
 }
 const mean = Object.fromEntries(Object.keys(FLOORS).map((k) => [k, results.reduce((n, r) => n + (r.score[k] ?? 0), 0) / results.length]));
-console.log(`pages ${results.length} failures ${failures.length}`);
+console.log(`renders ${results.length} failures ${failures.length}`);
 console.log('mean ' + Object.entries(mean).map(([k, v]) => `${k}=${v.toFixed(4)}`).join(' '));
 for (const f of failures.slice(0, 40)) console.log(f);
 if (failures.length || mean.text < minText) process.exit(1);

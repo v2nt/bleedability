@@ -93,7 +93,7 @@ test "soup never crashes or leaves active markup" (seed: u64, mut t: std.Tape) {
     assert !a.content.contains("\"javascript:")
     assert !a.content.contains(" onerror=\"")
     assert !a.content.contains(" onload=\"")
-    let again = bleedability.dom.parse(a.content)
+    let again = bleedability.dom.parse_limited(a.content, 0)
     let one = bleedability.serialize_html.render(again, 0)
     assert !one.contains("<script")
     assert bleedability.render.json(a, false).len() > 0
@@ -227,10 +227,10 @@ test "lead figure before the body is kept when the result has no image" {
     assert !run(script).content.contains("javascript:")
 }
 
-test "max elements reports the node limit" {
+test "max elements reports the element limit" {
     let a = bleedability.extract.extract("<body><p>a</p><p>b</p></body>", bleedability.types.Options { max_elements: 3 })
     assert !a.ok
-    assert (a.limits & bleedability.types.LIMIT_NODES) != 0
+    assert a.limits == bleedability.types.LIMIT_ELEMENTS
     assert bleedability.extract.extract("<body><p>a</p></body>", bleedability.types.Options { max_elements: 4 }).limits == 0
 }
 
@@ -244,4 +244,24 @@ test "readerable accepts an article and rejects a stub" {
     let o = bleedability.types.Options {}
     assert bleedability.extract.readerable("<body><article>${prose("Readable")}${prose("Further")}</article></body>", o, 50, 5.0)
     assert !bleedability.extract.readerable("<body><p>Hi.</p></body>", o, 140, 20.0)
+}
+
+test "max_elements counts descendants of the parsed document" {
+    let html = "<body><div><div><div><div><p>deep</p></div></div></div></div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options { max_elements: 5 })
+    assert a.limits == bleedability.types.LIMIT_ELEMENTS
+    assert a.content.is_empty()
+}
+
+test "a literal bl-shadow element is not treated as a shadow root" {
+    let html = "<body><article><bl-shadow><p>${prose("Literal")}</p><slot></slot></bl-shadow></article></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.content.contains("<bl-shadow>")
+}
+
+test "a streamed interface scrap does not replace a title-only result" {
+    let html = "<html dir=\"ltr\"><head><title>Variam profile page</title></head><body><div><template id=\"B:2\"></template></div><div>Variam profile page</div><div><div><header><template id=\"B:4\"></template></header></div></div><div hidden id=\"S:4\"><div><div>When autocomplete results are available use up and down arrows to review and enter to select. Touch device users, explore by touch or with swipe gestures.</div></div></div></body></html>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert !a.text_content.contains("autocomplete")
+    assert a.dir == "ltr"
 }

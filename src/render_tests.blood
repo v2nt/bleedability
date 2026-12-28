@@ -2,13 +2,13 @@ namespace bleedability.render
 
 test "json keeps key order, nulls absent metadata and escapes controls" {
     let a = bleedability.types.Article { ok: true, title: "q\"\\\n\u{1}\u{2028}é", length: 3, markdown: "m" }
-    let expected = "{\"ok\":true,\"title\":\"q\\\"\\\\\\n\\u0001\\u2028é\",\"byline\":null,\"siteName\":null,\"publishedTime\":null,\"excerpt\":null,\"lang\":null,\"dir\":null,\"length\":3,\"readingTimeMin\":0,\"textContent\":\"\",\"content\":\"\",\"markdown\":\"m\"}\n"
+    let expected = "{\"ok\":true,\"title\":\"q\\\"\\\\\\n\\u0001\\u2028é\",\"byline\":null,\"siteName\":null,\"image\":null,\"publishedTime\":null,\"excerpt\":null,\"lang\":null,\"dir\":null,\"length\":3,\"readingTimeMin\":0,\"textContent\":\"\",\"content\":\"\",\"markdown\":\"m\"}\n"
     assert json(a, false) == expected
 }
 
 test "metadata only and LF only bodies" {
     let a = bleedability.types.Article { ok: true, lang: "en", markdown: "a\r\nb\r" }
     assert render(a, .Md, false) == "a\nb\n"
-    assert render(a, .Md, true) == "{\"ok\":true,\"title\":null,\"byline\":null,\"siteName\":null,\"publishedTime\":null,\"excerpt\":null,\"lang\":\"en\",\"dir\":null}\n"
+    assert render(a, .Md, true) == "{\"ok\":true,\"title\":null,\"byline\":null,\"siteName\":null,\"image\":null,\"publishedTime\":null,\"excerpt\":null,\"lang\":\"en\",\"dir\":null}\n"
     assert render(bleedability.types.Article { markdown: "x" }, .Md, false) == ""
 }

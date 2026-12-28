@@ -59,38 +59,11 @@
     "bin": "bleedability 0.1.0",
     "node": "v24.20.0",
     "readability": "0.6.0",
+    "readabilitySource": "https://codeload.github.com/mozilla/readability/tar.gz/ab4027a8b37669745016869a37a504727992b2ba",
     "jsdom": "26.1.0"
   },
   "failures": [],
-  "fixtureDisagreements": [
-    {
-      "name": "mathjax",
-      "fields": {
-        "textContent": {
-          "expectedNonSpaceLength": 774,
-          "oracleNonSpaceLength": 479
-        }
-      }
-    },
-    {
-      "name": "mercurial",
-      "fields": {
-        "title": {
-          "expected": "Evolve: Shared Mutable History — evolve extension for Mercurial",
-          "oracle": "Shared Mutable History — evolve extension for Mercurial"
-        }
-      }
-    },
-    {
-      "name": "title-en-dash",
-      "fields": {
-        "title": {
-          "expected": "Lorem ipsum dolor sit amet",
-          "oracle": "Lorem ipsum dolor sit amet – My website"
-        }
-      }
-    }
-  ],
+  "fixtureDisagreements": [],
   "worst10": [
     {
       "name": "001",
@@ -109,7 +82,7 @@
       "siteMatch": true,
       "oracleLen": 5450,
       "gotLen": 5450,
-      "elapsedMs": 16.38
+      "elapsedMs": 92.54
     },
     {
       "name": "002",
@@ -128,7 +101,7 @@
       "siteMatch": true,
       "oracleLen": 20026,
       "gotLen": 20026,
-      "elapsedMs": 23.56
+      "elapsedMs": 30.67
     },
     {
       "name": "003-metadata-preferred",
@@ -147,7 +120,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 13.22
+      "elapsedMs": 23.49
     },
     {
       "name": "004-metadata-space-separated-properties",
@@ -166,7 +139,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 14.09
+      "elapsedMs": 16.69
     },
     {
       "name": "005-unescape-html-entities",
@@ -185,7 +158,7 @@
       "siteMatch": true,
       "oracleLen": 19,
       "gotLen": 19,
-      "elapsedMs": 13.16
+      "elapsedMs": 19.98
     },
     {
       "name": "aclu",
@@ -202,9 +175,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 16436,
-      "gotLen": 16436,
-      "elapsedMs": 22.87
+      "oracleLen": 14759,
+      "gotLen": 14759,
+      "elapsedMs": 52.96
     },
     {
       "name": "aktualne",
@@ -221,9 +194,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 7650,
-      "gotLen": 7650,
-      "elapsedMs": 26.64
+      "oracleLen": 6547,
+      "gotLen": 6547,
+      "elapsedMs": 39.18
     },
     {
       "name": "archive-of-our-own",
@@ -240,9 +213,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 35510,
-      "gotLen": 35510,
-      "elapsedMs": 19.97
+      "oracleLen": 31086,
+      "gotLen": 31086,
+      "elapsedMs": 39.04
     },
     {
       "name": "ars-1",
@@ -259,9 +232,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 6445,
-      "gotLen": 6445,
-      "elapsedMs": 15.38
+      "oracleLen": 5947,
+      "gotLen": 5947,
+      "elapsedMs": 28.12
     },
     {
       "name": "article-author-tag",
@@ -280,7 +253,7 @@
       "siteMatch": true,
       "oracleLen": 18193,
       "gotLen": 18193,
-      "elapsedMs": 21.25
+      "elapsedMs": 34.38
     }
   ],
   "cases": [
@@ -301,7 +274,7 @@
       "siteMatch": true,
       "oracleLen": 5450,
       "gotLen": 5450,
-      "elapsedMs": 16.38
+      "elapsedMs": 92.54
     },
     {
       "name": "002",
@@ -320,7 +293,7 @@
       "siteMatch": true,
       "oracleLen": 20026,
       "gotLen": 20026,
-      "elapsedMs": 23.56
+      "elapsedMs": 30.67
     },
     {
       "name": "003-metadata-preferred",
@@ -339,7 +312,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 13.22
+      "elapsedMs": 23.49
     },
     {
       "name": "004-metadata-space-separated-properties",
@@ -358,7 +331,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 14.09
+      "elapsedMs": 16.69
     },
     {
       "name": "005-unescape-html-entities",
@@ -377,7 +350,7 @@
       "siteMatch": true,
       "oracleLen": 19,
       "gotLen": 19,
-      "elapsedMs": 13.16
+      "elapsedMs": 19.98
     },
     {
       "name": "aclu",
@@ -394,9 +367,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 16436,
-      "gotLen": 16436,
-      "elapsedMs": 22.87
+      "oracleLen": 14759,
+      "gotLen": 14759,
+      "elapsedMs": 52.96
     },
     {
       "name": "aktualne",
@@ -413,9 +386,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 7650,
-      "gotLen": 7650,
-      "elapsedMs": 26.64
+      "oracleLen": 6547,
+      "gotLen": 6547,
+      "elapsedMs": 39.18
     },
     {
       "name": "archive-of-our-own",
@@ -432,9 +405,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 35510,
-      "gotLen": 35510,
-      "elapsedMs": 19.97
+      "oracleLen": 31086,
+      "gotLen": 31086,
+      "elapsedMs": 39.04
     },
     {
       "name": "ars-1",
@@ -451,9 +424,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 6445,
-      "gotLen": 6445,
-      "elapsedMs": 15.38
+      "oracleLen": 5947,
+      "gotLen": 5947,
+      "elapsedMs": 28.12
     },
     {
       "name": "article-author-tag",
@@ -472,7 +445,7 @@
       "siteMatch": true,
       "oracleLen": 18193,
       "gotLen": 18193,
-      "elapsedMs": 21.25
+      "elapsedMs": 34.38
     },
     {
       "name": "base-url",
@@ -491,7 +464,7 @@
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 16.38
+      "elapsedMs": 17.99
     },
     {
       "name": "base-url-base-element",
@@ -510,7 +483,7 @@
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 15.48
+      "elapsedMs": 18.44
     },
     {
       "name": "base-url-base-element-relative",
@@ -529,7 +502,7 @@
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 15.93
+      "elapsedMs": 22.74
     },
     {
       "name": "basic-tags-cleaning",
@@ -546,9 +519,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 924,
-      "gotLen": 924,
-      "elapsedMs": 14.56
+      "oracleLen": 872,
+      "gotLen": 872,
+      "elapsedMs": 18.51
     },
     {
       "name": "bbc-1",
@@ -565,9 +538,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 5180,
-      "gotLen": 5180,
-      "elapsedMs": 20
+      "oracleLen": 5166,
+      "gotLen": 5166,
+      "elapsedMs": 23.23
     },
     {
       "name": "blogger",
@@ -584,9 +557,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 23085,
-      "gotLen": 23085,
-      "elapsedMs": 20.52
+      "oracleLen": 22765,
+      "gotLen": 22765,
+      "elapsedMs": 27.81
     },
     {
       "name": "breitbart",
@@ -603,9 +576,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 2888,
-      "gotLen": 2888,
-      "elapsedMs": 20.89
+      "oracleLen": 2051,
+      "gotLen": 2051,
+      "elapsedMs": 39.46
     },
     {
       "name": "bug-1255978",
@@ -622,9 +595,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 9207,
-      "gotLen": 9207,
-      "elapsedMs": 27.95
+      "oracleLen": 4500,
+      "gotLen": 4500,
+      "elapsedMs": 29.22
     },
     {
       "name": "buzzfeed-1",
@@ -641,9 +614,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 3465,
-      "gotLen": 3465,
-      "elapsedMs": 24.18
+      "oracleLen": 1777,
+      "gotLen": 1777,
+      "elapsedMs": 31.4
     },
     {
       "name": "citylab-1",
@@ -660,9 +633,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 13148,
-      "gotLen": 13148,
-      "elapsedMs": 22.01
+      "oracleLen": 12823,
+      "gotLen": 12823,
+      "elapsedMs": 38.46
     },
     {
       "name": "clean-links",
@@ -681,7 +654,7 @@
       "siteMatch": true,
       "oracleLen": 97645,
       "gotLen": 97645,
-      "elapsedMs": 35.95
+      "elapsedMs": 41.77
     },
     {
       "name": "cnet",
@@ -698,9 +671,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 4780,
-      "gotLen": 4780,
-      "elapsedMs": 65.6
+      "oracleLen": 3828,
+      "gotLen": 3828,
+      "elapsedMs": 28.07
     },
     {
       "name": "cnet-svg-classes",
@@ -717,9 +690,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 2652,
-      "gotLen": 2652,
-      "elapsedMs": 53.97
+      "oracleLen": 1706,
+      "gotLen": 1706,
+      "elapsedMs": 50.17
     },
     {
       "name": "cnn",
@@ -736,9 +709,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 3397,
-      "gotLen": 3397,
-      "elapsedMs": 50.08
+      "oracleLen": 2432,
+      "gotLen": 2432,
+      "elapsedMs": 38.48
     },
     {
       "name": "comment-inside-script-parsing",
@@ -755,9 +728,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 923,
-      "gotLen": 923,
-      "elapsedMs": 63.13
+      "oracleLen": 878,
+      "gotLen": 878,
+      "elapsedMs": 18.85
     },
     {
       "name": "daringfireball-1",
@@ -774,9 +747,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 1816,
-      "gotLen": 1816,
-      "elapsedMs": 25.07
+      "oracleLen": 1565,
+      "gotLen": 1565,
+      "elapsedMs": 28.11
     },
     {
       "name": "data-url-image",
@@ -795,7 +768,7 @@
       "siteMatch": true,
       "oracleLen": 2962,
       "gotLen": 2962,
-      "elapsedMs": 68.44
+      "elapsedMs": 30.58
     },
     {
       "name": "dev418",
@@ -814,7 +787,7 @@
       "siteMatch": true,
       "oracleLen": 2350,
       "gotLen": 2350,
-      "elapsedMs": 17.47
+      "elapsedMs": 27.59
     },
     {
       "name": "dropbox-blog",
@@ -831,9 +804,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 38422,
-      "gotLen": 38422,
-      "elapsedMs": 94.31
+      "oracleLen": 33326,
+      "gotLen": 33326,
+      "elapsedMs": 29.56
     },
     {
       "name": "ebb-org",
@@ -850,9 +823,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 12157,
-      "gotLen": 12157,
-      "elapsedMs": 49.36
+      "oracleLen": 11783,
+      "gotLen": 11783,
+      "elapsedMs": 35.94
     },
     {
       "name": "ehow-1",
@@ -869,9 +842,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 4240,
-      "gotLen": 4240,
-      "elapsedMs": 82.7
+      "oracleLen": 2750,
+      "gotLen": 2750,
+      "elapsedMs": 32.62
     },
     {
       "name": "ehow-2",
@@ -888,9 +861,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 5238,
-      "gotLen": 5238,
-      "elapsedMs": 87.44
+      "oracleLen": 4560,
+      "gotLen": 4560,
+      "elapsedMs": 25.45
     },
     {
       "name": "embedded-videos",
@@ -909,7 +882,7 @@
       "siteMatch": true,
       "oracleLen": 990,
       "gotLen": 990,
-      "elapsedMs": 149.91
+      "elapsedMs": 25.16
     },
     {
       "name": "engadget",
@@ -926,9 +899,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 33026,
-      "gotLen": 33026,
-      "elapsedMs": 31.25
+      "oracleLen": 26976,
+      "gotLen": 26976,
+      "elapsedMs": 51.59
     },
     {
       "name": "firefox-nightly-blog",
@@ -945,9 +918,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 20617,
-      "gotLen": 20617,
-      "elapsedMs": 28.07
+      "oracleLen": 19132,
+      "gotLen": 19132,
+      "elapsedMs": 28.92
     },
     {
       "name": "folha",
@@ -964,9 +937,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 3083,
-      "gotLen": 3083,
-      "elapsedMs": 20.86
+      "oracleLen": 2646,
+      "gotLen": 2646,
+      "elapsedMs": 31.45
     },
     {
       "name": "gitlab-blog",
@@ -983,9 +956,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 8658,
-      "gotLen": 8658,
-      "elapsedMs": 21.21
+      "oracleLen": 7842,
+      "gotLen": 7842,
+      "elapsedMs": 35.96
     },
     {
       "name": "gmw",
@@ -1002,9 +975,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 4398,
-      "gotLen": 4398,
-      "elapsedMs": 27.33
+      "oracleLen": 3586,
+      "gotLen": 3586,
+      "elapsedMs": 31.22
     },
     {
       "name": "google-sre-book-1",
@@ -1021,9 +994,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 43616,
-      "gotLen": 43616,
-      "elapsedMs": 20.43
+      "oracleLen": 43475,
+      "gotLen": 43475,
+      "elapsedMs": 29.62
     },
     {
       "name": "guardian-1",
@@ -1040,9 +1013,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 17128,
-      "gotLen": 17128,
-      "elapsedMs": 28.8
+      "oracleLen": 14656,
+      "gotLen": 14656,
+      "elapsedMs": 34.39
     },
     {
       "name": "heise",
@@ -1059,9 +1032,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 1984,
-      "gotLen": 1984,
-      "elapsedMs": 17.1
+      "oracleLen": 1915,
+      "gotLen": 1915,
+      "elapsedMs": 22.87
     },
     {
       "name": "herald-sun-1",
@@ -1078,9 +1051,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 5151,
-      "gotLen": 5151,
-      "elapsedMs": 23.03
+      "oracleLen": 5072,
+      "gotLen": 5072,
+      "elapsedMs": 21.26
     },
     {
       "name": "hidden-nodes",
@@ -1099,7 +1072,7 @@
       "siteMatch": true,
       "oracleLen": 1042,
       "gotLen": 1042,
-      "elapsedMs": 22.01
+      "elapsedMs": 17.32
     },
     {
       "name": "hukumusume",
@@ -1116,9 +1089,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 9826,
-      "gotLen": 9826,
-      "elapsedMs": 21.53
+      "oracleLen": 9768,
+      "gotLen": 9768,
+      "elapsedMs": 31.56
     },
     {
       "name": "iab-1",
@@ -1135,9 +1108,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 5868,
-      "gotLen": 5868,
-      "elapsedMs": 21.81
+      "oracleLen": 5790,
+      "gotLen": 5790,
+      "elapsedMs": 27.82
     },
     {
       "name": "ietf-1",
@@ -1156,7 +1129,7 @@
       "siteMatch": true,
       "oracleLen": 44450,
       "gotLen": 44450,
-      "elapsedMs": 23.57
+      "elapsedMs": 30.56
     },
     {
       "name": "invalid-attributes",
@@ -1173,9 +1146,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 156,
-      "gotLen": 156,
-      "elapsedMs": 16.08
+      "oracleLen": 110,
+      "gotLen": 110,
+      "elapsedMs": 21.05
     },
     {
       "name": "js-link-replacement",
@@ -1194,7 +1167,7 @@
       "siteMatch": true,
       "oracleLen": 42,
       "gotLen": 42,
-      "elapsedMs": 21.37
+      "elapsedMs": 18.37
     },
     {
       "name": "keep-images",
@@ -1211,9 +1184,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 44848,
-      "gotLen": 44848,
-      "elapsedMs": 29.92
+      "oracleLen": 35442,
+      "gotLen": 35442,
+      "elapsedMs": 31.57
     },
     {
       "name": "keep-tabular-data",
@@ -1230,9 +1203,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 26442,
-      "gotLen": 26442,
-      "elapsedMs": 19.89
+      "oracleLen": 25205,
+      "gotLen": 25205,
+      "elapsedMs": 31.32
     },
     {
       "name": "la-nacion",
@@ -1249,9 +1222,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 8851,
-      "gotLen": 8851,
-      "elapsedMs": 16.95
+      "oracleLen": 8829,
+      "gotLen": 8829,
+      "elapsedMs": 26.81
     },
     {
       "name": "lazy-image-1",
@@ -1268,9 +1241,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 22728,
-      "gotLen": 22728,
-      "elapsedMs": 35.58
+      "oracleLen": 17925,
+      "gotLen": 17925,
+      "elapsedMs": 28.94
     },
     {
       "name": "lazy-image-2",
@@ -1287,9 +1260,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 88818,
-      "gotLen": 88818,
-      "elapsedMs": 39.36
+      "oracleLen": 68649,
+      "gotLen": 68649,
+      "elapsedMs": 68.65
     },
     {
       "name": "lazy-image-3",
@@ -1308,7 +1281,7 @@
       "siteMatch": true,
       "oracleLen": 52,
       "gotLen": 52,
-      "elapsedMs": 12.64
+      "elapsedMs": 23.43
     },
     {
       "name": "lemonde-1",
@@ -1325,9 +1298,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 11288,
-      "gotLen": 11288,
-      "elapsedMs": 27.09
+      "oracleLen": 9968,
+      "gotLen": 9968,
+      "elapsedMs": 33.14
     },
     {
       "name": "liberation-1",
@@ -1344,9 +1317,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 2315,
-      "gotLen": 2315,
-      "elapsedMs": 19.39
+      "oracleLen": 2073,
+      "gotLen": 2073,
+      "elapsedMs": 30.79
     },
     {
       "name": "lifehacker-post-comment-load",
@@ -1363,9 +1336,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 15571,
-      "gotLen": 15571,
-      "elapsedMs": 30
+      "oracleLen": 14914,
+      "gotLen": 14914,
+      "elapsedMs": 52.86
     },
     {
       "name": "lifehacker-working",
@@ -1382,9 +1355,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 15571,
-      "gotLen": 15571,
-      "elapsedMs": 25.96
+      "oracleLen": 14914,
+      "gotLen": 14914,
+      "elapsedMs": 36.97
     },
     {
       "name": "links-in-tables",
@@ -1401,9 +1374,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 5807,
-      "gotLen": 5807,
-      "elapsedMs": 18.03
+      "oracleLen": 5772,
+      "gotLen": 5772,
+      "elapsedMs": 25.38
     },
     {
       "name": "lwn-1",
@@ -1420,9 +1393,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 64667,
-      "gotLen": 64667,
-      "elapsedMs": 22.91
+      "oracleLen": 61385,
+      "gotLen": 61385,
+      "elapsedMs": 137.14
     },
     {
       "name": "mathjax",
@@ -1439,9 +1412,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 999,
-      "gotLen": 999,
-      "elapsedMs": 20.57
+      "oracleLen": 39051,
+      "gotLen": 39051,
+      "elapsedMs": 58.14
     },
     {
       "name": "medicalnewstoday",
@@ -1458,9 +1431,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 9534,
-      "gotLen": 9534,
-      "elapsedMs": 18.12
+      "oracleLen": 8095,
+      "gotLen": 8095,
+      "elapsedMs": 80.71
     },
     {
       "name": "medium-1",
@@ -1477,9 +1450,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 36709,
-      "gotLen": 36709,
-      "elapsedMs": 21.3
+      "oracleLen": 30955,
+      "gotLen": 30955,
+      "elapsedMs": 86.19
     },
     {
       "name": "medium-2",
@@ -1498,7 +1471,7 @@
       "siteMatch": true,
       "oracleLen": 4439,
       "gotLen": 4439,
-      "elapsedMs": 15.79
+      "elapsedMs": 70.25
     },
     {
       "name": "medium-3",
@@ -1515,9 +1488,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 52977,
-      "gotLen": 52977,
-      "elapsedMs": 26.61
+      "oracleLen": 45959,
+      "gotLen": 45959,
+      "elapsedMs": 58.88
     },
     {
       "name": "mercurial",
@@ -1534,9 +1507,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 38727,
-      "gotLen": 38727,
-      "elapsedMs": 18.8
+      "oracleLen": 31677,
+      "gotLen": 31677,
+      "elapsedMs": 45.49
     },
     {
       "name": "metadata-content-missing",
@@ -1555,7 +1528,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 15.74
+      "elapsedMs": 22.28
     },
     {
       "name": "missing-paragraphs",
@@ -1574,7 +1547,7 @@
       "siteMatch": true,
       "oracleLen": 3193,
       "gotLen": 3193,
-      "elapsedMs": 28.49
+      "elapsedMs": 21.41
     },
     {
       "name": "mozilla-1",
@@ -1591,9 +1564,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 3389,
-      "gotLen": 3389,
-      "elapsedMs": 19.54
+      "oracleLen": 2078,
+      "gotLen": 2078,
+      "elapsedMs": 23.28
     },
     {
       "name": "mozilla-2",
@@ -1610,9 +1583,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 2535,
-      "gotLen": 2535,
-      "elapsedMs": 33.46
+      "oracleLen": 2491,
+      "gotLen": 2491,
+      "elapsedMs": 20.45
     },
     {
       "name": "msn",
@@ -1631,7 +1604,7 @@
       "siteMatch": true,
       "oracleLen": 1983,
       "gotLen": 1983,
-      "elapsedMs": 18.6
+      "elapsedMs": 28.58
     },
     {
       "name": "normalize-spaces",
@@ -1650,7 +1623,7 @@
       "siteMatch": true,
       "oracleLen": 947,
       "gotLen": 947,
-      "elapsedMs": 14.47
+      "elapsedMs": 21.08
     },
     {
       "name": "nytimes-1",
@@ -1667,9 +1640,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 6617,
-      "gotLen": 6617,
-      "elapsedMs": 19.62
+      "oracleLen": 5634,
+      "gotLen": 5634,
+      "elapsedMs": 35.47
     },
     {
       "name": "nytimes-2",
@@ -1686,9 +1659,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 8572,
-      "gotLen": 8572,
-      "elapsedMs": 19.31
+      "oracleLen": 7537,
+      "gotLen": 7537,
+      "elapsedMs": 38.51
     },
     {
       "name": "nytimes-3",
@@ -1705,9 +1678,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 21630,
-      "gotLen": 21630,
-      "elapsedMs": 18.51
+      "oracleLen": 17288,
+      "gotLen": 17288,
+      "elapsedMs": 30.76
     },
     {
       "name": "nytimes-4",
@@ -1724,9 +1697,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 19775,
-      "gotLen": 19775,
-      "elapsedMs": 22.59
+      "oracleLen": 16405,
+      "gotLen": 16405,
+      "elapsedMs": 30.86
     },
     {
       "name": "nytimes-5",
@@ -1743,9 +1716,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 20546,
-      "gotLen": 20546,
-      "elapsedMs": 31.79
+      "oracleLen": 18473,
+      "gotLen": 18473,
+      "elapsedMs": 52.27
     },
     {
       "name": "ol",
@@ -1764,7 +1737,7 @@
       "siteMatch": true,
       "oracleLen": 122,
       "gotLen": 122,
-      "elapsedMs": 12.89
+      "elapsedMs": 21.57
     },
     {
       "name": "parsely-metadata",
@@ -1783,7 +1756,7 @@
       "siteMatch": true,
       "oracleLen": 984,
       "gotLen": 984,
-      "elapsedMs": 10.64
+      "elapsedMs": 17.74
     },
     {
       "name": "pixnet",
@@ -1800,9 +1773,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 18354,
-      "gotLen": 18354,
-      "elapsedMs": 20.84
+      "oracleLen": 5702,
+      "gotLen": 5702,
+      "elapsedMs": 32.02
     },
     {
       "name": "qq",
@@ -1819,9 +1792,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 2064,
-      "gotLen": 2064,
-      "elapsedMs": 16.45
+      "oracleLen": 834,
+      "gotLen": 834,
+      "elapsedMs": 23.62
     },
     {
       "name": "quanta-1",
@@ -1838,9 +1811,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 26398,
-      "gotLen": 26398,
-      "elapsedMs": 18.2
+      "oracleLen": 23486,
+      "gotLen": 23486,
+      "elapsedMs": 30.6
     },
     {
       "name": "remove-aria-hidden",
@@ -1857,9 +1830,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 282,
-      "gotLen": 282,
-      "elapsedMs": 12.84
+      "oracleLen": 251,
+      "gotLen": 251,
+      "elapsedMs": 20.71
     },
     {
       "name": "remove-extra-brs",
@@ -1876,9 +1849,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 924,
-      "gotLen": 924,
-      "elapsedMs": 12.52
+      "oracleLen": 872,
+      "gotLen": 872,
+      "elapsedMs": 34.94
     },
     {
       "name": "remove-extra-paragraphs",
@@ -1895,9 +1868,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 959,
-      "gotLen": 959,
-      "elapsedMs": 13.08
+      "oracleLen": 872,
+      "gotLen": 872,
+      "elapsedMs": 20.03
     },
     {
       "name": "remove-script-tags",
@@ -1914,9 +1887,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 944,
-      "gotLen": 944,
-      "elapsedMs": 14
+      "oracleLen": 885,
+      "gotLen": 885,
+      "elapsedMs": 21.42
     },
     {
       "name": "reordering-paragraphs",
@@ -1935,7 +1908,7 @@
       "siteMatch": true,
       "oracleLen": 1966,
       "gotLen": 1966,
-      "elapsedMs": 12.61
+      "elapsedMs": 19.2
     },
     {
       "name": "replace-brs",
@@ -1954,7 +1927,7 @@
       "siteMatch": true,
       "oracleLen": 896,
       "gotLen": 896,
-      "elapsedMs": 12
+      "elapsedMs": 23.37
     },
     {
       "name": "replace-font-tags",
@@ -1973,7 +1946,7 @@
       "siteMatch": true,
       "oracleLen": 921,
       "gotLen": 921,
-      "elapsedMs": 20.59
+      "elapsedMs": 20.23
     },
     {
       "name": "royal-road",
@@ -1990,9 +1963,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 72030,
-      "gotLen": 72030,
-      "elapsedMs": 26.16
+      "oracleLen": 26522,
+      "gotLen": 26522,
+      "elapsedMs": 38.65
     },
     {
       "name": "rtl-1",
@@ -2011,7 +1984,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 12.33
+      "elapsedMs": 18.69
     },
     {
       "name": "rtl-2",
@@ -2030,7 +2003,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 12.58
+      "elapsedMs": 19.11
     },
     {
       "name": "rtl-3",
@@ -2049,7 +2022,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 13.87
+      "elapsedMs": 24.76
     },
     {
       "name": "rtl-4",
@@ -2068,7 +2041,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 12.44
+      "elapsedMs": 25.42
     },
     {
       "name": "salon-1",
@@ -2085,9 +2058,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 18428,
-      "gotLen": 18428,
-      "elapsedMs": 34.91
+      "oracleLen": 17562,
+      "gotLen": 17562,
+      "elapsedMs": 29.69
     },
     {
       "name": "schema-org-context-object",
@@ -2104,9 +2077,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 14191,
-      "gotLen": 14191,
-      "elapsedMs": 17.56
+      "oracleLen": 11610,
+      "gotLen": 11610,
+      "elapsedMs": 27.79
     },
     {
       "name": "seattletimes-1",
@@ -2123,9 +2096,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 18553,
-      "gotLen": 18553,
-      "elapsedMs": 17.58
+      "oracleLen": 16276,
+      "gotLen": 16276,
+      "elapsedMs": 24.11
     },
     {
       "name": "simplyfound-1",
@@ -2142,9 +2115,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 2353,
-      "gotLen": 2353,
-      "elapsedMs": 12.46
+      "oracleLen": 1864,
+      "gotLen": 1864,
+      "elapsedMs": 18.49
     },
     {
       "name": "social-buttons",
@@ -2163,7 +2136,7 @@
       "siteMatch": true,
       "oracleLen": 2435,
       "gotLen": 2435,
-      "elapsedMs": 11.98
+      "elapsedMs": 18.18
     },
     {
       "name": "spiceworks",
@@ -2180,9 +2153,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 7146,
-      "gotLen": 7146,
-      "elapsedMs": 24.58
+      "oracleLen": 6408,
+      "gotLen": 6408,
+      "elapsedMs": 24.21
     },
     {
       "name": "style-tags-removal",
@@ -2201,7 +2174,7 @@
       "siteMatch": true,
       "oracleLen": 938,
       "gotLen": 938,
-      "elapsedMs": 10.63
+      "elapsedMs": 17.07
     },
     {
       "name": "svg-parsing",
@@ -2220,7 +2193,7 @@
       "siteMatch": true,
       "oracleLen": 2256,
       "gotLen": 2256,
-      "elapsedMs": 13.6
+      "elapsedMs": 18.31
     },
     {
       "name": "table-style-attributes",
@@ -2237,9 +2210,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 10788,
-      "gotLen": 10788,
-      "elapsedMs": 17.93
+      "oracleLen": 10774,
+      "gotLen": 10774,
+      "elapsedMs": 35.29
     },
     {
       "name": "telegraph",
@@ -2256,9 +2229,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 3699,
-      "gotLen": 3699,
-      "elapsedMs": 16.74
+      "oracleLen": 2968,
+      "gotLen": 2968,
+      "elapsedMs": 26.92
     },
     {
       "name": "theverge",
@@ -2275,9 +2248,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 9018,
-      "gotLen": 9018,
-      "elapsedMs": 15.63
+      "oracleLen": 6778,
+      "gotLen": 6778,
+      "elapsedMs": 28
     },
     {
       "name": "title-and-h1-discrepancy",
@@ -2296,7 +2269,7 @@
       "siteMatch": true,
       "oracleLen": 1089,
       "gotLen": 1089,
-      "elapsedMs": 11.65
+      "elapsedMs": 31.16
     },
     {
       "name": "title-en-dash",
@@ -2315,7 +2288,7 @@
       "siteMatch": true,
       "oracleLen": 997,
       "gotLen": 997,
-      "elapsedMs": 10.36
+      "elapsedMs": 18.41
     },
     {
       "name": "tmz-1",
@@ -2332,9 +2305,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 1707,
-      "gotLen": 1707,
-      "elapsedMs": 12.86
+      "oracleLen": 1239,
+      "gotLen": 1239,
+      "elapsedMs": 19.4
     },
     {
       "name": "toc-missing",
@@ -2351,9 +2324,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 50750,
-      "gotLen": 50750,
-      "elapsedMs": 22.18
+      "oracleLen": 49429,
+      "gotLen": 49429,
+      "elapsedMs": 45.73
     },
     {
       "name": "topicseed-1",
@@ -2370,9 +2343,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 12393,
-      "gotLen": 12393,
-      "elapsedMs": 14
+      "oracleLen": 11290,
+      "gotLen": 11290,
+      "elapsedMs": 25.53
     },
     {
       "name": "tumblr",
@@ -2389,9 +2362,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 2932,
-      "gotLen": 2932,
-      "elapsedMs": 14.25
+      "oracleLen": 2837,
+      "gotLen": 2837,
+      "elapsedMs": 25.61
     },
     {
       "name": "v8-blog",
@@ -2408,9 +2381,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 18092,
-      "gotLen": 18092,
-      "elapsedMs": 17.01
+      "oracleLen": 16878,
+      "gotLen": 16878,
+      "elapsedMs": 49.11
     },
     {
       "name": "videos-1",
@@ -2427,9 +2400,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 30760,
-      "gotLen": 30760,
-      "elapsedMs": 32.25
+      "oracleLen": 24686,
+      "gotLen": 24686,
+      "elapsedMs": 31.55
     },
     {
       "name": "videos-2",
@@ -2446,9 +2419,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 12729,
-      "gotLen": 12729,
-      "elapsedMs": 20.68
+      "oracleLen": 11545,
+      "gotLen": 11545,
+      "elapsedMs": 41.01
     },
     {
       "name": "visibility-hidden",
@@ -2465,9 +2438,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 415,
-      "gotLen": 415,
-      "elapsedMs": 13.66
+      "oracleLen": 396,
+      "gotLen": 396,
+      "elapsedMs": 18.67
     },
     {
       "name": "wapo-1",
@@ -2484,9 +2457,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 11972,
-      "gotLen": 11972,
-      "elapsedMs": 20.52
+      "oracleLen": 11733,
+      "gotLen": 11733,
+      "elapsedMs": 32.35
     },
     {
       "name": "wapo-2",
@@ -2503,9 +2476,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 9421,
-      "gotLen": 9421,
-      "elapsedMs": 16.43
+      "oracleLen": 9220,
+      "gotLen": 9220,
+      "elapsedMs": 31.97
     },
     {
       "name": "webmd-1",
@@ -2522,9 +2495,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 4301,
-      "gotLen": 4301,
-      "elapsedMs": 12.88
+      "oracleLen": 3444,
+      "gotLen": 3444,
+      "elapsedMs": 22.4
     },
     {
       "name": "webmd-2",
@@ -2541,9 +2514,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 3541,
-      "gotLen": 3541,
-      "elapsedMs": 14.35
+      "oracleLen": 2418,
+      "gotLen": 2418,
+      "elapsedMs": 33.31
     },
     {
       "name": "wikia",
@@ -2560,9 +2533,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 4309,
-      "gotLen": 4309,
-      "elapsedMs": 16.93
+      "oracleLen": 3937,
+      "gotLen": 3937,
+      "elapsedMs": 25.09
     },
     {
       "name": "wikipedia",
@@ -2579,9 +2552,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 41787,
-      "gotLen": 41787,
-      "elapsedMs": 28.54
+      "oracleLen": 38903,
+      "gotLen": 38903,
+      "elapsedMs": 36.54
     },
     {
       "name": "wikipedia-2",
@@ -2598,9 +2571,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 229754,
-      "gotLen": 229754,
-      "elapsedMs": 74.37
+      "oracleLen": 219209,
+      "gotLen": 219209,
+      "elapsedMs": 93.26
     },
     {
       "name": "wikipedia-3",
@@ -2617,9 +2590,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 18922,
-      "gotLen": 18922,
-      "elapsedMs": 18.83
+      "oracleLen": 16674,
+      "gotLen": 16674,
+      "elapsedMs": 28.52
     },
     {
       "name": "wikipedia-4",
@@ -2636,9 +2609,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 50975,
-      "gotLen": 50975,
-      "elapsedMs": 22.75
+      "oracleLen": 50569,
+      "gotLen": 50569,
+      "elapsedMs": 42.33
     },
     {
       "name": "wordpress",
@@ -2655,9 +2628,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 4751,
-      "gotLen": 4751,
-      "elapsedMs": 15.07
+      "oracleLen": 4157,
+      "gotLen": 4157,
+      "elapsedMs": 21.35
     },
     {
       "name": "yahoo-1",
@@ -2674,9 +2647,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 7919,
-      "gotLen": 7919,
-      "elapsedMs": 17.79
+      "oracleLen": 5782,
+      "gotLen": 5782,
+      "elapsedMs": 30.78
     },
     {
       "name": "yahoo-2",
@@ -2693,9 +2666,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 4903,
-      "gotLen": 4903,
-      "elapsedMs": 33.33
+      "oracleLen": 3490,
+      "gotLen": 3490,
+      "elapsedMs": 35.09
     },
     {
       "name": "yahoo-3",
@@ -2712,9 +2685,9 @@
       "bylineMatch": true,
       "siteRef": true,
       "siteMatch": true,
-      "oracleLen": 3786,
-      "gotLen": 3786,
-      "elapsedMs": 17.6
+      "oracleLen": 2930,
+      "gotLen": 2930,
+      "elapsedMs": 47.63
     },
     {
       "name": "yahoo-4",
@@ -2733,7 +2706,7 @@
       "siteMatch": true,
       "oracleLen": 2019,
       "gotLen": 2019,
-      "elapsedMs": 14.13
+      "elapsedMs": 21.12
     },
     {
       "name": "youth",
@@ -2750,9 +2723,9 @@
       "bylineMatch": true,
       "siteRef": false,
       "siteMatch": true,
-      "oracleLen": 3353,
-      "gotLen": 3353,
-      "elapsedMs": 14.34
+      "oracleLen": 2516,
+      "gotLen": 2516,
+      "elapsedMs": 22.18
     }
   ]
 }

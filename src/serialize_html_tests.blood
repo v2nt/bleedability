@@ -1,7 +1,7 @@
 namespace bleedability.serialize_html
 
 priv fn roundtrip(src: str) -> str {
-    let d = bleedability.dom.parse("<div id=r>${src}</div>")
+    let d = bleedability.dom.parse_limited("<div id=r>${src}</div>", 0)
     render(d, bleedability.arena.parent(d, bleedability.arena.by_tag(d, 0, "div")[0]))
 }
 

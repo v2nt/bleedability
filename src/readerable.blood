@@ -3,19 +3,16 @@ namespace bleedability.readerable
 /// Exact port of `isProbablyReaderable` from Readability-readerable.js, for the parsed, unprepared document.
 pub fn is_probably_readerable(d: bleedability.types.Doc, min_content_length: u64, min_score: f64) -> bool {
     let score: f64 = 0.0
-    // Text bytes and nodes read, so deeply nested candidates cannot take quadratic time.
-    let budget: u64 = d.nodes.len() * 32
+    // Measured once per node, so deeply nested candidates cannot take quadratic time.
+    let lengths = trimmed_lengths(d)
     let n = bleedability.arena.next_in(d, 0, 0)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) == "template" {
             n = bleedability.arena.next_skip(d, 0, n)
             continue
         }
-        if bleedability.arena.is_element(d, n) && is_candidate(d, n) && counts(d, n) && budget > 0 {
-            let text = bleedability.score.js_trim(bleedability.arena.text_content(d, n))
-            let cost = text.len() / 16 + 1
-            budget = if cost < budget { budget - cost } else { 0 }
-            let len = bleedability.arena.js_len(text)
+        if bleedability.arena.is_element(d, n) && is_candidate(d, n) && counts(d, n) {
+            let len = lengths[n.to_u64()]
             if len >= min_content_length {
                 score += (len - min_content_length).to_f64().sqrt()
                 if score > min_score { return true }
@@ -24,6 +21,47 @@ pub fn is_probably_readerable(d: bleedability.types.Doc, min_content_length: u64
         n = bleedability.arena.next_in(d, 0, n)
     }
     false
+}
+
+/// `textContent.trim().length` of every node, from one bottom-up pass.
+priv fn trimmed_lengths(d: bleedability.types.Doc) -> Vec<u64> {
+    let order: Vec<u32> = []
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        order.push(n)
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    // UTF-16 units in all, before the first non-space and after the last; a blank node has `lead == len`.
+    let len: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let lead: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let trail: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let out: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    for k in 0..order.len() {
+        let c = order[order.len() - 1 - k]
+        let at = c.to_u64()
+        if bleedability.arena.is_text(d, c) {
+            for ch in d.nodes[at].text.chars() {
+                len[at] = len[at] + (if ch >= 0x10000 { 2 } else { 1 })
+                if bleedability.arena.is_space(ch) {
+                    trail[at] = trail[at] + 1
+                    if lead[at] + 1 == len[at] { lead[at] = len[at] }
+                } else {
+                    trail[at] = 0
+                }
+            }
+        }
+        out[at] = if lead[at] == len[at] { 0 } else { len[at] - lead[at] - trail[at] }
+        if c == 0 { continue }
+        let p = bleedability.arena.parent(d, c).to_u64()
+        // Siblings arrive last to first, so this node goes before what the parent already holds.
+        let rest_blank = lead[p] == len[p]
+        let blank = lead[at] == len[at]
+        let new_lead = if blank { len[at] + lead[p] } else { lead[at] }
+        trail[p] = if rest_blank { len[p] + trail[at] } else { trail[p] }
+        lead[p] = new_lead
+        len[p] = len[at] + len[p]
+    }
+    out
 }
 
 /// `p, pre, article`, or the parent of a `div > br`.
@@ -55,12 +93,42 @@ priv fn counts(d: bleedability.types.Doc, n: u32) -> bool {
     true
 }
 
+/// CSS with each comment outside a string turned into a space; an unclosed one drops the rest.
+priv fn uncomment(style: str) -> str {
+    if !style.contains("/*") { return "${style}" }
+    let out = std.bytes.Bytes.new()
+    let quote: u8 = 0
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < style.len() {
+        let b = style.byte(i)
+        if quote != 0 {
+            if b == 92 { i += 1 } else if b == quote { quote = 0 }
+        } else if b == 34 || b == 39 {
+            quote = b
+        } else if b == 47 && i + 1 < style.len() && style.byte(i + 1) == 42 {
+            out.push_str(style[from..i])
+            out.push_str(" ")
+            let end = i + 2
+            while end + 1 < style.len() && !(style.byte(end) == 42 && style.byte(end + 1) == 47) {
+                end += 1
+            }
+            i = if end + 1 < style.len() { end + 2 } else { style.len() }
+            from = i
+            continue
+        }
+        i += 1
+    }
+    if from < style.len() { out.push_str(style[from..style.len()]) }
+    out.to_str() ?? ""
+}
+
 /// `style.display == "none"`: the last `display` declaration wins unless an earlier one is `!important`.
 priv fn displays_none(style: str) -> bool {
     if style == "" { return false }
     let none = false
     let important = false
-    for declaration in bleedability.heuristics.lower(style).split(";") {
+    for declaration in bleedability.heuristics.lower(uncomment(style)).split(";") {
         let at = declaration.find(":") ?? declaration.len()
         if at == declaration.len() { continue }
         if bleedability.score.js_trim(declaration[0..at]) != "display" { continue }

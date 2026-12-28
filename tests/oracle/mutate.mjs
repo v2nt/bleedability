@@ -132,7 +132,7 @@ for (const [index, name] of names.entries()) {
     }
     stats.compared += 1;
     if (!ref) stats.referenceNull += 1;
-    const p = spawnSync(bin, [file, "--format", "json", "--url", "https://example.com/"], { encoding: "utf8", maxBuffer: 1 << 27, timeout, killSignal: "SIGKILL" });
+    const p = spawnSync(bin, [file, "--compat", "--format", "json", "--url", "https://example.com/"], { encoding: "utf8", maxBuffer: 1 << 27, timeout, killSignal: "SIGKILL" });
     let got;
     try {
       if (!p.error && p.status === 0) got = JSON.parse(p.stdout);
@@ -191,7 +191,7 @@ const report = {
   rounds,
   shard: `${shard}/${shards}`,
   corpus: { pages: names.length, sha256: corpus.digest("hex") },
-  versions: { bin: binVersion, node: process.version, readability: dependency("@mozilla/readability"), jsdom: dependency("jsdom") },
+  versions: { bin: binVersion, node: process.version, readability: dependency("@mozilla/readability"), readabilitySource: JSON.parse(fs.readFileSync(new URL("package.json", import.meta.url), "utf8")).dependencies["@mozilla/readability"], jsdom: dependency("jsdom") },
   normalized: NORMALIZED,
   baseline,
   mutation,

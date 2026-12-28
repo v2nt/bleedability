@@ -85,15 +85,15 @@ test "dir mode reports a bad file and continues" {
 }
 
 test "decode handles BOMs, UTF-16, windows-1252 and junk" {
-    assert decode([0xEF, 0xBB, 0xBF, 0x61]) == "a"
-    assert decode([0xFF, 0xFE, 0x61, 0x00, 0x3D, 0xD8, 0x00, 0xDE]) == "a😀"
-    assert decode([0xFE, 0xFF, 0x00, 0x61, 0xD8, 0x00]) == "a�"
+    assert decode_with_warning([0xEF, 0xBB, 0xBF, 0x61]).text == "a"
+    assert decode_with_warning([0xFF, 0xFE, 0x61, 0x00, 0x3D, 0xD8, 0x00, 0xDE]).text == "a😀"
+    assert decode_with_warning([0xFE, 0xFF, 0x00, 0x61, 0xD8, 0x00]).text == "a�"
     let latin = std.bytes.of_str("<meta charset='windows-1252'>")
     latin.push(0x93)
     latin.push(0xE9)
-    assert decode(latin.view_of()) == "<meta charset='windows-1252'>“é"
-    assert decode([0x61, 0xFF]) == "a�"
-    assert decode([]) == ""
+    assert decode_with_warning(latin.view_of()).text == "<meta charset='windows-1252'>“é"
+    assert decode_with_warning([0x61, 0xFF]).text == "a�"
+    assert decode_with_warning([]).text == ""
 }
 
 test "dir mode refuses page output into its own tree and case-only collisions" {

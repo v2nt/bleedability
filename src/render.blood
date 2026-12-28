@@ -41,6 +41,7 @@ pub fn json(a: bleedability.types.Article, metadata_only: bool) -> str {
     field(mut out, "title", a.title)
     field(mut out, "byline", a.byline)
     field(mut out, "siteName", a.site_name)
+    field(mut out, "image", a.image)
     field(mut out, "publishedTime", a.published_time)
     field(mut out, "excerpt", a.excerpt)
     field(mut out, "lang", a.lang)

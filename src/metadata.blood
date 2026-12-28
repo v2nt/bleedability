@@ -29,13 +29,28 @@ priv fn web_address(raw: str) -> bool {
     !raw.is_empty()
 }
 
+/// Collects the distinct values of `<meta name="author">`, up to a small cap.
+priv fn author_meta(mut signed: Vec<str>, d: bleedability.types.Doc, n: u32) {
+    if bleedability.arena.attr(d, n, "name") != "author" || signed.len() >= 8 { return }
+    let name: str = bleedability.arena.attr(d, n, "content").to_owned()
+    if name.is_empty() || bleedability.url.is_absolute(name) { return }
+    for i in 0..signed.len() {
+        if (signed.get_cloned(i) ?? "") == name { return }
+    }
+    signed.push(name)
+}
+
 /// Readability _getJSONLD + _getArticleMetadata + _getArticleTitle, plus html lang. Runs before scripts are removed.
 pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
-    let ld = json_ld(d)
+    // `up` is what Readability finds; `ld` adds what only the wider search reaches, which may
+    // fill a value upstream leaves empty but never replaces one it has.
+    let up = json_ld(d, true)
+    let ld = json_ld(d, d.tune.compat)
     let values: Map<str, str> = Map.new()
     let extra: Map<str, str> = Map.new()
     let cited: Vec<str> = []
     let lang: str = ""
+    let signed: Vec<str> = []
     let seen_html = false
     let n: u32 = 0
     while n != bleedability.types.NONE {
@@ -49,6 +64,7 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
         }
         if bleedability.arena.is_tag(d, n, "meta") {
             meta(mut values, d, n)
+            author_meta(mut signed, d, n)
             extra_meta(mut extra, mut cited, d, n)
         }
         if bleedability.arena.is_tag(d, n, "link") && bleedability.arena.attr(d, n, "rel") == "image_src" {
@@ -61,17 +77,21 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
     let more: Map<str, str> = Map.new()
     if !d.tune.compat { more = extra.clone() }
 
-    let title = first_of([ld.title, value(values, "dc:title"), value(values, "dcterm:title"), value(values, "og:title"), value(values, "weibo:article:title"), value(values, "weibo:webpage:title"), value(values, "title"), value(values, "twitter:title"), value(values, "parsely-title"), value(more, "citation_title")])
+    let title = first_of([up.title, value(values, "dc:title"), value(values, "dcterm:title"), value(values, "og:title"), value(values, "weibo:article:title"), value(values, "weibo:webpage:title"), value(values, "title"), value(values, "twitter:title"), value(values, "parsely-title"), ld.title, value(more, "citation_title")])
     let from_document = title.is_empty()
     if from_document { title = article_title(d) }
     let author = value(values, "article:author")
     if bleedability.url.is_absolute(author) { author = "" }
     let authors: str = ""
     if !d.tune.compat && !cited.is_empty() { authors = joined(cited) }
-    let byline = first_of([ld.byline, value(values, "dc:creator"), value(values, "dcterm:creator"), value(values, "author"), value(values, "parsely-author"), author, authors])
-    let excerpt = first_of([ld.excerpt, value(values, "dc:description"), value(values, "dcterm:description"), value(values, "og:description"), value(values, "weibo:article:description"), value(values, "weibo:webpage:description"), value(values, "description"), value(values, "twitter:description")])
-    let site_name = first_of([ld.site_name, value(values, "og:site_name"), ld.linked_site, value(more, "citation_journal_title"), value(more, "prism.publicationname")])
-    let published = first_of([ld.date, value(values, "article:published_time"), value(values, "parsely-pub-date"), value(more, "citation_publication_date"), value(more, "citation_date"), value(more, "citation_online_date"), value(more, "prism.publicationdate"), value(more, "dc.date")])
+    // Read before the fields of `up` move into the chains below.
+    let single = first_of([up.byline.clone(), value(values, "dc:creator"), value(values, "dcterm:creator")]).is_empty()
+    let byline: str = first_of([up.byline, value(values, "dc:creator"), value(values, "dcterm:creator"), value(values, "author"), value(values, "parsely-author"), author, ld.byline, authors])
+    // Several distinct `author` metas are co-authors, of whom Readability keeps only the last.
+    if !d.tune.compat && single && signed.len() > 1 { byline = joined(signed) }
+    let excerpt = first_of([up.excerpt, value(values, "dc:description"), value(values, "dcterm:description"), value(values, "og:description"), value(values, "weibo:article:description"), value(values, "weibo:webpage:description"), value(values, "description"), value(values, "twitter:description"), ld.excerpt])
+    let site_name = first_of([up.site_name, value(values, "og:site_name"), ld.site_name, ld.linked_site, value(more, "citation_journal_title"), value(more, "prism.publicationname")])
+    let published = first_of([up.date, value(values, "article:published_time"), value(values, "parsely-pub-date"), ld.date, value(more, "citation_publication_date"), value(more, "citation_date"), value(more, "citation_online_date"), value(more, "prism.publicationdate"), value(more, "dc.date")])
     let image = first_of([value(extra, "og:image:secure_url"), value(extra, "og:image"), value(extra, "og:image:url"), value(extra, "twitter:image"), value(extra, "twitter:image:src"), ld.image, value(extra, "image_src")])
 
     bleedability.types.Metadata {
@@ -860,8 +880,8 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
     let both = name.is_some() && headline.is_some() && (name ?? "") != (headline ?? "")
     if both {
         let page = article_title(d)
-        let by_name = bleedability.heuristics.text_similarity(name ?? "", page) > 0.75
-        let by_headline = bleedability.heuristics.text_similarity(headline ?? "", page) > 0.75
+        let by_name = bleedability.heuristics.title_similarity(d, bleedability.heuristics.title_tokens(d, name ?? ""), page) > 0.75
+        let by_headline = bleedability.heuristics.title_similarity(d, bleedability.heuristics.title_tokens(d, headline ?? ""), page) > 0.75
         title = if by_headline && !by_name { headline ?? "" } else { name ?? "" }
     } else if name.is_some() {
         title = js_trim(name ?? "")
@@ -892,10 +912,13 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
         date: trimmed(field(article, "datePublished")),
     }
 }
+/// A one-word headline naming the subject of a longer "Subject : ..." document title.
+priv fn names_subject_only(d: bleedability.types.Doc, title: str) -> bool {
+    let short = title.clone()
+    !short.is_empty() && !short.contains(" ") && document_title(d).starts_with("$short : ")
+}
 
-/// Readability _getJSONLD: the first `application/ld+json` script describing an article. Outside
-/// compat mode `@type` lists, `@id` references and, lacking any article, recipes count too.
-priv fn json_ld(d: bleedability.types.Doc) -> Ld {
+priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
     if !d.tune.json_ld { return Ld {} }
     let n: u32 = 0
     let limits: u32 = 0
@@ -905,13 +928,14 @@ priv fn json_ld(d: bleedability.types.Doc) -> Ld {
         if bleedability.arena.is_tag(d, n, "script") && bleedability.arena.attr(d, n, "type") == "application/ld+json" {
             let (text, cut) = prune(strip_cdata(bleedability.arena.text_content(d, n)))
             if cut { limits |= bleedability.types.LIMIT_JSON }
-            if d.tune.compat {
+            if strict {
                 let found = article_of(text)
                 if found.is_some() {
                     let article = found ?? std.json.Value.Null
                     let ld = fields_of(d, article.clone(), authors_of(field(article, "author")), field(article, "publisher"))
                     ld.image = image_of(field(article, "image"), std.json.Value.Null)
                     ld.limits = limits
+                    if !d.tune.compat && names_subject_only(d, ld.title) { ld.title = "" }
                     return ld
                 }
             } else {
@@ -940,9 +964,7 @@ priv fn json_ld(d: bleedability.types.Doc) -> Ld {
                 ld.linked_site = ld.site_name.clone()
                 ld.site_name = ""
             }
-            // A one-word headline naming the subject of a longer "Subject : ..." title.
-            let short = ld.title.clone()
-            if !short.is_empty() && !short.contains(" ") && document_title(d).starts_with("$short : ") { ld.title = "" }
+            if names_subject_only(d, ld.title) { ld.title = "" }
             ld.limits = limits
             ld
         }

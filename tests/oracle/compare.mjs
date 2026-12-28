@@ -8,13 +8,13 @@ import { sanitized } from "./sanitize.mjs";
 // Differential comparator: bleedability CLI vs saved @mozilla/readability oracle JSON.
 // The fixture directories and the snapshots must match one to one.
 // A crash, a timeout or an article-presence mismatch always fails; every other gate is a flag.
-const USAGE = `Usage: node compare.mjs --bin <exe> --fixtures <dir> --oracle <dir> [--out report.json] [--timeout ms]
+const USAGE = `Usage: node compare.mjs --bin <exe> --fixtures <dir> --oracle <dir> [--out report.json] [--timeout ms] [--mode compat|default]
   [--min-f1 mean] [--min-median f1] [--min-title pct] [--min-dom pct] [--exact-text]`;
 const die = (m) => {
   console.error(`${m}\n${USAGE}`);
   process.exit(2);
 };
-const VALUE_FLAGS = ["--bin", "--fixtures", "--oracle", "--out", "--timeout", "--min-f1", "--min-median", "--min-title", "--min-dom"];
+const VALUE_FLAGS = ["--bin", "--fixtures", "--oracle", "--out", "--timeout", "--min-f1", "--min-median", "--min-title", "--min-dom", "--mode"];
 const opt = {};
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i += 1) {
@@ -32,6 +32,8 @@ const fixturesDir = opt["--fixtures"];
 const oracleDir = opt["--oracle"];
 if (!opt["--bin"] || !fixturesDir || !oracleDir) die("--bin, --fixtures and --oracle are required");
 const bin = path.resolve(opt["--bin"]);
+// The snapshots are what Readability returns, which only --compat reproduces.
+const mode = opt["--mode"] === "default" ? [] : ["--compat"];
 const timeout = num("--timeout", 20000);
 const minF1 = num("--min-f1", 0);
 const minMedian = num("--min-median", 0);
@@ -138,7 +140,7 @@ for (const name of fixtureNames) {
   if (disagreement) fixtureDisagreements.push(disagreement);
 
   const t0 = performance.now();
-  const proc = spawnSync(bin, [srcPath, "--format", "json", "--url", url], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout, killSignal: "SIGKILL" });
+  const proc = spawnSync(bin, [srcPath, ...mode, "--format", "json", "--url", url], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout, killSignal: "SIGKILL" });
   const elapsedMs = Number((performance.now() - t0).toFixed(2));
 
   let got;
@@ -235,7 +237,7 @@ const summary = {
   textExact: { matched: textExact, total: n },
   domStructure: { matched: count((c) => c.domMatch), total: n, attributes: DOM_ATTRS, referenceSanitized: true },
   manifest,
-  versions: { bin: binVersion, node: process.version, readability: dependency("@mozilla/readability"), jsdom: dependency("jsdom") },
+  versions: { bin: binVersion, node: process.version, readability: dependency("@mozilla/readability"), readabilitySource: JSON.parse(fs.readFileSync(new URL("package.json", import.meta.url), "utf8")).dependencies["@mozilla/readability"], jsdom: dependency("jsdom") },
   failures,
   fixtureDisagreements,
   worst10: [...cases].sort((a, b) => a.f1 - b.f1).slice(0, 10),

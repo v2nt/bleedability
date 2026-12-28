@@ -60,13 +60,49 @@ pub fn is_video(s: str) -> bool {
     false
 }
 
-/// `is_video` plus the caller's `Tune.video_hosts`.
+/// `is_video` plus the caller's `Tune.video_hosts`, matched against the host name of each URL in `s`.
 pub fn is_video_for(d: bleedability.types.Doc, s: str) -> bool {
     if is_video(s) { return true }
+    if d.tune.video_hosts.len() == 0 || !s.contains("//") { return false }
     let l = lower(s)
+    let from: u64 = 0
+    for i in 0..l.len() + 1 {
+        let b: u8 = if i < l.len() { l.byte(i) } else { 32 }
+        // Attribute values hold one URL or a list; inner markup delimits them with quotes and brackets.
+        if b <= 32 || b == 34 || b == 39 || b == 60 || b == 62 {
+            if i > from && allowed_url(d, l[from..i]) { return true }
+            from = i + 1
+        }
+    }
+    false
+}
+
+/// Whether the URL (or `name=URL`) token names a configured host. A URL nested in another's query does not count.
+priv fn allowed_url(d: bleedability.types.Doc, token: str) -> bool {
+    let at = token.find("//") ?? token.len()
+    if at == token.len() { return false }
+    let before = token[0..at]
+    if !(before == "" || before == "http:" || before == "https:" || (!before.contains("?") && (before.ends_with("=") || before.ends_with("=http:") || before.ends_with("=https:")))) { return false }
+    let from = at + 2
+    let end = from
+    while end < token.len() {
+        let b = token.byte(end)
+        // `/`, `?`, `#` and `\` end the authority.
+        if b == 47 || b == 63 || b == 35 || b == 92 { break }
+        end += 1
+    }
+    let start = from
+    for i in from..end {
+        if token.byte(i) == 64 { start = i + 1 }
+    }
+    let stop = start
+    while stop < end && token.byte(stop) != 58 {
+        stop += 1
+    }
+    let name = token[start..stop]
     for host in d.tune.video_hosts {
         let h = lower(host)
-        if h.len() > 0 && (l.contains("//${h}") || l.contains("//www.${h}")) { return true }
+        if h.len() > 0 && (name == h || name == "www.${h}") { return true }
     }
     false
 }
@@ -462,20 +498,7 @@ priv fn in_sorted(v: Vec<str>, t: str) -> bool {
     false
 }
 
-/// Readability _textSimilarity.
-pub fn text_similarity(a: str, b: str) -> f64 { similarity_to(sorted_tokens(a), b) }
-
-/// The words of `s`, sorted for `similarity_to`.
-pub fn sorted_tokens(s: str) -> Vec<str> {
-    let out = tokens(s)
-    out.sort()
-    out
-}
-
-/// `text_similarity` with the first text prepared once by `sorted_tokens`.
-pub fn similarity_to(ta: Vec<str>, b: str) -> f64 { compare_tokens(ta, tokens(b)) }
-
-/// `sorted_tokens` that keeps non-Latin words unless `Tune.compat`.
+/// The words of `s`, sorted for `title_similarity`; non-Latin words count unless `Tune.compat`.
 pub fn title_tokens(d: bleedability.types.Doc, s: str) -> Vec<str> {
     let out = if d.tune.compat { tokens(s) } else { unicode_tokens(s) }
     out.sort()

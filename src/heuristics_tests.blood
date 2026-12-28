@@ -64,10 +64,10 @@ test "structure predicates" {
 }
 
 test "similarity and table size" {
-    assert text_similarity("Hello World", "hello, world") == 1.0
-    assert text_similarity("abc", "xyz") == 0.0
-    assert text_similarity("", "x") == 0.0
     let d = bleedability.arena.new_doc()
+    assert title_similarity(d, title_tokens(d, "Hello World"), "hello, world") == 1.0
+    assert title_similarity(d, title_tokens(d, "abc"), "xyz") == 0.0
+    assert title_similarity(d, title_tokens(d, ""), "x") == 0.0
     let t = el(mut d, 0, "table")
     let tr = el(mut d, t, "tr")
     bleedability.arena.set_attr(mut d, tr, "rowspan", "99999999999999999999")
@@ -108,7 +108,7 @@ test "titles in other scripts are compared by their words" {
 }
 
 test "overflow-hidden and Office classes carry no negative weight" {
-    let d = bleedability.dom.parse("<p class=\"MsoFooter overflow-hidden\">x</p>")
+    let d = bleedability.dom.parse_limited("<p class=\"MsoFooter overflow-hidden\">x</p>", 0)
     let p = bleedability.arena.next_in(d, 0, 0)
     while !bleedability.arena.is_tag(d, p, "p") {
         p = bleedability.arena.next_in(d, 0, p)
@@ -116,4 +116,17 @@ test "overflow-hidden and Office classes carry no negative weight" {
     assert bleedability.heuristics.class_weight(d, p, bleedability.types.Flags {}) == 0.0
     d.tune = bleedability.types.Tune { compat: true }
     assert bleedability.heuristics.class_weight(d, p, bleedability.types.Flags {}) < 0.0
+}
+
+test "caller video hosts match the URL's host name only" {
+    let d = bleedability.arena.new_doc()
+    d.tune = bleedability.types.Tune { video_hosts: ["media.example"] }
+    assert bleedability.heuristics.is_video_for(d, "//media.example/v")
+    assert bleedability.heuristics.is_video_for(d, "HTTPS://u@WWW.Media.Example:8080?x")
+    assert bleedability.heuristics.is_video_for(d, "<param name=\"m\" value=\"http://media.example/v\">")
+    assert bleedability.heuristics.is_video_for(d, "<embed src=https://media.example>")
+    assert !bleedability.heuristics.is_video_for(d, "https://media.example.evil.test/v")
+    assert !bleedability.heuristics.is_video_for(d, "https://media.example@evil.test/v")
+    assert !bleedability.heuristics.is_video_for(d, "https://evil.test/?u=https://media.example/v")
+    assert !bleedability.heuristics.is_video_for(d, "https://evil.test//media.example/v")
 }

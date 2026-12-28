@@ -43,6 +43,15 @@ priv fn is_single_image(d: bleedability.types.Doc, root: u32) -> bool {
 
 priv fn has_image_extension(v: str) -> bool { bleedability.heuristics.has_any(bleedability.heuristics.lower(v), ".jpg|.jpeg|.png|.webp") }
 
+/// A source-only `picture` that `unwrap_noscript_images` labelled (never in compat mode).
+priv fn has_labeled_picture(d: bleedability.types.Doc, root: u32) -> bool {
+    if d.tune.compat { return false }
+    for picture in elements(d, root, "|picture|") {
+        if bleedability.arena.has_attr(d, picture, "alt") && has_any_descendant(d, picture, "|source|") { return true }
+    }
+    false
+}
+
 /// Readability _unwrapNoscriptImages.
 priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
     for img in elements(d, 0, "|img|") {
@@ -58,7 +67,7 @@ priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
             // Readability drops this image; its `picture` may still have sources, so keep the label.
             let up = bleedability.arena.parent(d, img)
             let alt = own(bleedability.arena.attr(d, img, "alt"))
-            if !alt.is_empty() && bleedability.arena.is_tag(d, up, "picture") && !bleedability.arena.has_attr(d, up, "alt") {
+            if !d.tune.compat && !alt.is_empty() && bleedability.arena.is_tag(d, up, "picture") && !bleedability.arena.has_attr(d, up, "alt") {
                 bleedability.arena.set_attr(mut d, up, "alt", alt)
             }
             bleedability.arena.detach(mut d, img)
@@ -403,7 +412,7 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
         if img == lis { return false }
     }
     if remove && !d.tune.compat {
-        if img >= 2 && is_figure_only(d, node, 0) { return false }
+        if img >= 2 && is_figure_only(d, node, 0) && !in_modal(d, node) { return false }
         if tag == "div" && !is_list && img == 0 && input == 0 && embeds == 0 && is_prose_link(d, node) { return false }
     }
     remove
@@ -505,6 +514,18 @@ priv const SMALL: u64 = 64
 
 priv fn is_heading(d: bleedability.types.Doc, n: u32) -> bool {
     bleedability.arena.is_element(d, n) && HEADINGS.contains("|${bleedability.arena.tag_of(d, n)}|")
+}
+
+/// Inside a modal dialog, which repeats pictures for an overlay the reader never opens.
+priv fn in_modal(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = n
+    let depth: u64 = 0
+    while c != bleedability.types.NONE && depth < 4 {
+        if label_of(d, c).contains("modal") { return true }
+        c = bleedability.arena.parent(d, c)
+        depth += 1
+    }
+    false
 }
 
 priv fn label_of(d: bleedability.types.Doc, n: u32) -> str {
@@ -826,7 +847,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
     }
     for p in elements(d, article, "|p|") {
         let media = if d.tune.compat { "|img|embed|object|iframe|" } else { "|img|embed|object|iframe|video|audio|" }
-        if !has_any_descendant(d, p, media) && bleedability.heuristics.is_blank_tree(d, p) { bleedability.arena.detach(mut d, p) }
+        if !has_any_descendant(d, p, media) && !has_labeled_picture(d, p) && bleedability.heuristics.is_blank_tree(d, p) { bleedability.arena.detach(mut d, p) }
     }
     for br in elements(d, article, "|br|") {
         let next = skip_blank(d, bleedability.arena.next_sibling(d, br))
