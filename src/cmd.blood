@@ -48,7 +48,7 @@ priv struct Config {
 }
 
 /// Runs the tool on `args` (without the program name) and returns the exit status.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn run(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {
     let c = Config {}
     let problem = parse(args, mut c)
     if !problem.is_empty() {
@@ -367,9 +367,16 @@ priv struct Converted {
     failure: str = ""
     /// `--check` said no.
     negative: bool = false
+    /// For the caller to print, before the failure. Pages converted side by side must not print for themselves.
+    warnings: Vec<str> = []
 }
 
-/// Converts `path` (stdin when empty), printing warnings but not the failure.
+/// Prints the warnings of `done`.
+priv fn warn(done: Converted) needs { std.sys.Stdio } {
+    for said in done.warnings { complain("warning: $said") }
+}
+
+/// Converts `path` (stdin when empty).
 priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.Stdio } {
     let shown = if path.is_empty() { "stdin" } else { path.clone() }
     let loaded = try read_input(path, c.max_bytes)
@@ -382,19 +389,19 @@ priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.S
     }
     // Most pages are UTF-8 already: the bytes read become the text, without a second copy.
     if reads_as_utf8(raw.view_of(), c.charset) && (try std.bytes.validate_utf8(raw.view_of())) is .Ok(_) {
-        return convert_text(c, std.bytes.Bytes.into_str_lossy(raw), shown)
+        return convert_text(c, std.bytes.Bytes.into_str_lossy(raw), shown, [])
     }
     convert_decoded(c, raw.view_of(), shown)
 }
 
 /// Converts one page already in memory; `shown` names it in messages.
-priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted needs { std.sys.Stdio } {
+priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted {
     let refused = refuse_bytes(c, raw, shown)
     if !refused.is_empty() {
         return Converted { failure: refused }
     }
     if reads_as_utf8(raw, c.charset) && (try std.text.from_utf8_slice(raw)) is .Ok(text) {
-        return convert_text(c, text, shown)
+        return convert_text(c, text, shown, [])
     }
     convert_decoded(c, raw, shown)
 }
@@ -409,49 +416,46 @@ priv fn refuse_bytes(c: Config, raw: [u8], shown: str) -> str {
 }
 
 /// Converts a page in any encoding.
-priv fn convert_decoded(c: Config, raw: [u8], shown: str) -> Converted needs { std.sys.Stdio } {
+priv fn convert_decoded(c: Config, raw: [u8], shown: str) -> Converted {
     let input = decode_as(raw, c.charset)
-    if !input.warning.is_empty() {
-        complain("warning: $shown: ${input.warning}")
-    }
-    convert_text(c, input.text, shown)
+    convert_text(c, input.text, shown, if input.warning.is_empty() { [] } else { ["$shown: ${input.warning}"] })
 }
 
-/// Converts one decoded page.
-priv fn convert_text(c: Config, page: str, shown: str) -> Converted needs { std.sys.Stdio } {
+/// Converts one decoded page; `warnings` are those so far.
+priv fn convert_text(c: Config, page: str, shown: str, move warnings: Vec<str>) -> Converted {
     // Readability takes any text for HTML, and so does --compat.
     let plain = if c.tune.compat { "" } else { bleedability.sniff.plain_format(page) }
     if !plain.is_empty() {
         if c.strict {
             return Converted { failure: "$shown looks like $plain, not HTML" }
         }
-        complain("warning: $shown looks like $plain, not HTML; line breaks and markup may be lost")
+        warnings.push("$shown looks like $plain, not HTML; line breaks and markup may be lost")
     }
     if c.check {
         let found = bleedability.extract.readerable(page, options(c), c.check_length, c.check_score)
-        let refused = judge_limits(c, shown, found.limits)
+        let refused = judge_limits(c, shown, found.limits, mut warnings)
         if !refused.is_empty() {
-            return Converted { failure: refused }
+            return Converted { failure: refused, warnings: warnings }
         }
-        return Converted { text: if found.yes { "true\n" } else { "false\n" }, negative: !found.yes }
+        return Converted { text: if found.yes { "true\n" } else { "false\n" }, negative: !found.yes, warnings: warnings }
     }
     let article = bleedability.extract.extract(page, options(c))
-    let refused = judge_limits(c, shown, article.limits)
+    let refused = judge_limits(c, shown, article.limits, mut warnings)
     if !refused.is_empty() {
-        return Converted { failure: refused }
+        return Converted { failure: refused, warnings: warnings }
     }
     let text = bleedability.render.render(article, c.format, c.metadata_only, c.shape)
     if c.strict && !article.ok {
-        return Converted { failure: "no readable article in $shown" }
+        return Converted { failure: "no readable article in $shown", warnings: warnings }
     }
     if c.strict && bleedability.score.js_trim(text).is_empty() {
-        return Converted { failure: "no readable article in $shown for this format (empty output)" }
+        return Converted { failure: "no readable article in $shown for this format (empty output)", warnings: warnings }
     }
-    Converted { text: text }
+    Converted { text: text, warnings: warnings }
 }
 
-/// Why the input is refused under `limits`, or "" after warning about any other limit that fired.
-priv fn judge_limits(c: Config, shown: str, limits: u32) -> str needs { std.sys.Stdio } {
+/// Why the input is refused under `limits`, or "" after adding a warning about any other limit that fired.
+priv fn judge_limits(c: Config, shown: str, limits: u32, mut warnings: Vec<str>) -> str {
     if (limits & bleedability.types.LIMIT_ELEMENTS) != 0 {
         return "$shown exceeds --max-elements ${c.max_elements}"
     }
@@ -459,7 +463,7 @@ priv fn judge_limits(c: Config, shown: str, limits: u32) -> str needs { std.sys.
         return "$shown exceeds --max-nodes ${c.max_nodes}"
     }
     if limits != 0 {
-        complain("warning: $shown: safety limits fired (${limit_names(limits)}); the result may be incomplete")
+        warnings.push("$shown: safety limits fired (${limit_names(limits)}); the result may be incomplete")
     }
     ""
 }
@@ -613,6 +617,7 @@ priv fn stream(mut c: Config) -> u8 needs { std.sys.Stdio } {
                     }
                 }
                 done = convert_bytes(c, f.buf.view_of()[f.at..f.at + size], shown)
+                warn(done)
                 f.at += size
             }
             let word = if done.failure.is_empty() { "ok" } else { "error" }
@@ -636,6 +641,7 @@ priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2
     }
     let done = convert(c, path)
+    warn(done)
     if !done.failure.is_empty() {
         complain(done.failure)
         return 1
@@ -1571,7 +1577,37 @@ priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<St
     id
 }
 
-priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+/// Most pages, and about the most bytes, that `batch` holds at a time: a group ends
+/// with the page that reaches the limit, so large pages are converted one or two at a time.
+priv const GROUP_PAGES: u64 = 64
+priv const GROUP_BYTES: u64 = 8388608
+/// Smaller groups are not worth starting threads for.
+priv const GROUP_LEAST: u64 = 262144
+
+/// A page read by `batch`, or `failure` saying why it was not.
+priv struct Loaded {
+    source: str
+    raw: std.bytes.Bytes
+    failure: str = ""
+}
+
+priv fn convert_loaded(c: Config, page: Loaded) -> Converted {
+    if !page.failure.is_empty() { return Converted { failure: page.failure.clone() } }
+    convert_bytes(c, page.raw.view_of(), page.source)
+}
+
+/// The results for `pages`, in their order. Converting reaches no file and prints nothing, so pages can
+/// be converted side by side.
+priv fn convert_group(c: Config, pages: Vec<Loaded>, bytes: u64) -> Vec<Converted> needs { std.tasks.Tasks } {
+    if pages.len() < 2 || bytes < GROUP_LEAST {
+        let out: Vec<Converted> = []
+        for i in 0..pages.len() { out.push(convert_loaded(c, pages[i])) }
+        return out
+    }
+    std.tasks.par_map_dynamic(pages, 1, { page => convert_loaded(c, page) })
+}
+
+priv fn batch(c: Config) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {
     let root = try std.sys.Fs.stat(real(c.dir))
     let is_dir = match root {
         .Ok(st) => st.kind is .Dir,
@@ -1662,25 +1698,45 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     // Outputs of this run by file identity: a file system may merge names that `lower` keeps apart.
     let outputs: Set<str> = Set.new()
     let held: Vec<Step> = []
-    for rel in files {
-        let source = under(c.dir, rel)
-        let target_rel = retarget(rel, ext)
-        let target = under(c.out, target_rel)
-        let problem = ""
-        if shared.contains(if folds { std.text.lower(target_rel) } else { target_rel.clone() }) {
-            problem = "several inputs would produce $target as a file or a folder; none written"
-        } else {
-            let done = convert(c, source)
-            problem = done.failure
-            if problem.is_empty() {
-                problem = put(c, mut held, target_rel, done.text, sources, mut outputs)
+    let next: u64 = 0
+    while next < files.len() {
+        // Read a group of pages, convert them side by side, then write them one by one in order.
+        let from = next
+        let pages: Vec<Loaded> = []
+        let bytes: u64 = 0
+        while next < files.len() && next - from < GROUP_PAGES && bytes < GROUP_BYTES {
+            let source = under(c.dir, files[next])
+            let target_rel = retarget(files[next], ext)
+            next += 1
+            if shared.contains(if folds { std.text.lower(target_rel) } else { target_rel.clone() }) {
+                let target = under(c.out, target_rel)
+                pages.push(Loaded { source: source, raw: std.bytes.Bytes.new(), failure: "several inputs would produce $target as a file or a folder; none written" })
+                continue
+            }
+            let loaded = try read_input(source, c.max_bytes)
+            match move loaded {
+                .Ok(raw) => {
+                    bytes += raw.len()
+                    pages.push(Loaded { source: source, raw: raw })
+                },
+                .Err(_) => pages.push(Loaded { source: source, raw: std.bytes.Bytes.new(), failure: "cannot read $source" }),
             }
         }
-        if problem.is_empty() {
-            report.written.push(target)
-        } else {
-            complain("$source: $problem")
-            report.failed.push(Problem { path: source, reason: problem })
+        let results = convert_group(c, pages, bytes)
+        for i in 0..results.len() {
+            let source = pages[i].source.clone()
+            let target_rel = retarget(files[from + i], ext)
+            warn(results[i])
+            let problem = results[i].failure.clone()
+            if problem.is_empty() {
+                problem = put(c, mut held, target_rel, results[i].text, sources, mut outputs)
+            }
+            if problem.is_empty() {
+                report.written.push(under(c.out, target_rel))
+            } else {
+                complain("$source: $problem")
+                report.failed.push(Problem { path: source, reason: problem })
+            }
         }
     }
     let status: u8 = if report.failed.is_empty() && report.skipped.is_empty() { 0 } else { 1 }

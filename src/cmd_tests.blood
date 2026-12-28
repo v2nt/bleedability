@@ -5,7 +5,7 @@ priv fn seed(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError 
 }
 
 test "usage errors exit 2 with a prefixed message" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         let cases: Vec<Vec<str>> = [["--nope"], ["--format"], ["--format", "pdf"], ["--url", "--strict"], ["--out="], ["--strict=1"], ["a", "b"], ["--dir", "d"], ["--dir", "d", "--out", "o", "f"], ["--dir", "d", "--out", "o", "-"], ["--char-threshold", "-1"], ["--char-threshold", "99999999999999999999999"]]
         for c in cases {
             assert run(c.clone()) == 2
@@ -16,7 +16,7 @@ test "usage errors exit 2 with a prefixed message" {
 }
 
 test "version, help, and flags after double dash" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         assert run(["--version"]) == 0
         assert std.sys.Stdio.Capture.stdout_text()? == "bleedability 0.1.0\n"
         std.sys.Stdio.Capture.clear_stdout()
@@ -30,7 +30,7 @@ test "version, help, and flags after double dash" {
 }
 
 test "stdin without an article: empty body, ok false json, strict fails" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         assert run([]) == 0
         assert std.sys.Stdio.Capture.stdout_bytes().is_empty()
         assert run(["--format=json", "-"]) == 0
@@ -42,7 +42,7 @@ test "stdin without an article: empty body, ok false json, strict fails" {
 }
 
 test "out file is written, and left alone when input is missing" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         seed("in.html", "")?
         seed("out.json", "old")?
         assert run(["missing.html", "--out", "out.json"]) == 1
@@ -54,7 +54,7 @@ test "out file is written, and left alone when input is missing" {
 }
 
 test "dir mode mirrors paths, skips other files and the nested out" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in/sub")?
         std.sys.Fs.make_dir_all("in/out")?
         seed("in/a.HTML", "")?
@@ -71,7 +71,7 @@ test "dir mode mirrors paths, skips other files and the nested out" {
 }
 
 test "dir mode reports a bad file and continues" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in")?
         seed("in/a.htm", "")?
         seed("in/a.html", "")?
@@ -97,7 +97,7 @@ test "decode handles BOMs, UTF-16, windows-1252 and junk" {
 }
 
 test "dir mode refuses page output into its own tree and case-only collisions" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in/sub")?
         seed("in/A.html", "")?
         seed("in/a.htm", "")?
@@ -107,7 +107,7 @@ test "dir mode refuses page output into its own tree and case-only collisions" {
         assert run(["--dir", "in", "--out", "out"]) == 0
         assert std.sys.Fs.exists("out/A.md")? && std.sys.Fs.exists("out/a.md")?
     }
-    provide { std.sys.MemFs, std.sys.Fs.Folding, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Fs.Folding, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in")?
         seed("in/A.html", "")?
         seed("in/a.htm", "")?
@@ -139,7 +139,7 @@ priv layer std.sys.Fs.Swapped: std.sys.Fs needs { std.sys.Fs } {
 
 test "dir mode refuses links below --out, also ones put there during the run" {
     for extra in ["--strict", "--no-clobber"] {
-        provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
             for d in ["in/sub", "ext", "o"] { std.sys.Fs.make_dir_all(d)? }
             seed("in/sub/a.html", "<p>text</p>")?
             seed("ext/a.md", "theirs")?
@@ -147,7 +147,7 @@ test "dir mode refuses links below --out, also ones put there during the run" {
             assert run(["--dir", "in", "--out", "o", extra.clone()]) == 1
             assert std.sys.Fs.read_text("ext/a.md")? == "theirs" && std.sys.Fs.list("ext")?.len() == 1
         }
-        provide { std.sys.MemFs, std.sys.Fs.Swapped, std.sys.Stdio.Capture } {
+        provide { std.sys.MemFs, std.sys.Fs.Swapped, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
             for d in ["in/sub", "ext", "o"] { std.sys.Fs.make_dir_all(d)? }
             seed("in/sub/a.html", "<p>text</p>")?
             seed("ext/kept.md", "theirs")?
@@ -159,7 +159,7 @@ test "dir mode refuses links below --out, also ones put there during the run" {
 }
 
 test "an existing manifest stops --no-clobber before any page is written" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in")?
         seed("in/a.html", "<p>text</p>")?
         seed("m.json", "old")?
@@ -170,7 +170,7 @@ test "an existing manifest stops --no-clobber before any page is written" {
 }
 
 test "out refuses to replace its own input" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("d")?
         seed("d/a.html", "<p>text</p>")?
         assert run(["d/a.html", "--out", "d/a.html"]) == 2
@@ -180,7 +180,7 @@ test "out refuses to replace its own input" {
 }
 
 test "no-clobber keeps an existing file" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         seed("a.html", "<p>text</p>")?
         seed("o.md", "old")?
         assert run(["a.html", "--out", "o.md", "--no-clobber"]) == 1
@@ -191,7 +191,7 @@ test "no-clobber keeps an existing file" {
 }
 
 test "colliding inputs write nothing and the manifest lists them" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in")?
         seed("in/s.htm", "")?
         seed("in/s.html", "<p>text</p>")?
@@ -207,7 +207,7 @@ test "colliding inputs write nothing and the manifest lists them" {
 }
 
 test "directories below the depth limit are reported" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         let at = "in"
         for _ in 0..64 {
             at.push("/d")
@@ -223,7 +223,7 @@ test "directories below the depth limit are reported" {
 }
 
 test "byte and node budgets fail with their own message" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         seed("a.html", "<p>one</p><p>two</p>")?
         assert run(["a.html", "--max-bytes", "5"]) == 1
         assert run(["a.html", "--max-nodes", "2"]) == 1
@@ -284,7 +284,7 @@ test "a cut iso-2022-jp label is found although the page looks like UTF-8" {
     for before in [5u64, 10] {
         let page = cut_page("iso-2022-jp", before, [0x1B, 0x24, 0x42, 0x46, 0x7C, 0x4B, 0x5C, 0x1B, 0x28, 0x42])
         let text = std.text.from_utf8_lossy(page.view_of())
-        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
             std.sys.Fs.write("a.html", std.bytes.of_str(text))?
             assert run(["a.html", "--format", "text", "--out", "o.txt"]) == 0
             assert std.sys.Fs.read_text("o.txt")?.contains("日本")
@@ -301,7 +301,7 @@ test "text that names no charset is read as windows-1252 unless it is damaged UT
     assert damaged.text == "éé\u{FFFD}" && !damaged.warning.is_empty()
 }
 
-priv fn streamed(args: Vec<str>, input: str) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
+priv fn streamed(args: Vec<str>, input: str) -> (u8, str) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
     std.sys.Stdio.Capture.clear_stdout()
     std.sys.Stdio.Capture.feed(std.bytes.of_str(input))
     let status = run(args)
@@ -309,7 +309,7 @@ priv fn streamed(args: Vec<str>, input: str) -> (u8, str) needs { std.sys.Fs, st
 }
 
 test "stream answers each request in order and keeps going after a bad page" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         let link = "<p><a href=\"b\">Harbour</a> news</p>"
         let one = "${link.len()} https://example.com/a/\n$link"
         let (status, out) = streamed(["--stream", "--max-bytes", "40"], "${one}41\n${"x".repeat(41)}0\n${link.len()}\r\n$link")?
@@ -323,7 +323,7 @@ test "stream answers each request in order and keeps going after a bad page" {
 }
 
 test "stream falls back to --url and answers --check" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         let link = "<p><a href=\"b\">Harbour</a> news</p>"
         let (_, out) = streamed(["--stream", "--url", "https://example.org/"], "${link.len()}\n$link")?
         assert out.contains("(https://example.org/b)")
@@ -333,7 +333,7 @@ test "stream falls back to --url and answers --check" {
 }
 
 test "stream ends with 1 when it loses its place" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         let inputs: Vec<str> = ["x\n", "\n", "-1\n", "5", "5\nabc", "99999999999999999999999\nabc", "18446744073709551615\nabc", "1".repeat(70000)]
         for input in inputs {
             let (status, out) = streamed(["--stream"], input)?
@@ -374,7 +374,7 @@ test "a charset declared after the first 1024 bytes counts" {
 }
 
 test "charset names the encoding like an HTTP header" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         let page = bytes_of(["<meta charset=iso-8859-1><p>"], [0xCF, 0xF0, 0xE8])
         std.sys.Fs.write("a.html", page.clone())?
         assert run(["--charset", " Windows-1251 ", "a.html"]) == 0
@@ -448,7 +448,7 @@ priv layer std.sys.Fs.Redirected: std.sys.Fs needs { std.sys.Fs } {
 }
 
 /// Runs --no-clobber on a new and on an existing file, and returns what the folder then holds.
-priv fn guarded() -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+priv fn guarded() -> str needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.make_dir_all("d")?
     seed("a.html", "<p>text</p>")?
     seed("d/old.md", "old")?
@@ -467,15 +467,15 @@ priv fn guarded() -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoE
 
 test "no-clobber writes whole files and leaves no temporary ones, with or without hard links" {
     let want = "01 new.md=text old.md=old"
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } { assert guarded()? == want }
-    provide { std.sys.MemFs, std.sys.Fs.NoLinks, std.sys.Stdio.Capture } { assert guarded()? == want }
-    provide { std.sys.MemFs, std.sys.Fs.NoLinks, std.sys.Fs.NoCopies, std.sys.Stdio.Capture } { assert guarded()? == want }
-    provide { std.sys.MemFs, std.sys.Fs.Full, std.sys.Stdio.Capture } { assert guarded()? == "11 old.md=old" }
-    provide { std.sys.MemFs, std.sys.Fs.Raced, std.sys.Stdio.Capture } { assert guarded()? == "11 new.md=theirs old.md=old" }
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } { assert guarded()? == want }
+    provide { std.sys.MemFs, std.sys.Fs.NoLinks, std.sys.Stdio.Capture, std.tasks.PoolTasks } { assert guarded()? == want }
+    provide { std.sys.MemFs, std.sys.Fs.NoLinks, std.sys.Fs.NoCopies, std.sys.Stdio.Capture, std.tasks.PoolTasks } { assert guarded()? == want }
+    provide { std.sys.MemFs, std.sys.Fs.Full, std.sys.Stdio.Capture, std.tasks.PoolTasks } { assert guarded()? == "11 old.md=old" }
+    provide { std.sys.MemFs, std.sys.Fs.Raced, std.sys.Stdio.Capture, std.tasks.PoolTasks } { assert guarded()? == "11 new.md=theirs old.md=old" }
 }
 
 test "no-clobber passes over a temporary file that a crash left" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         seed("a.html", "<p>text</p>")?
         seed(".bleedability-0-0-0.tmp", "left")?
         assert run(["a.html", "--out", "o.md", "--no-clobber"]) == 0
@@ -486,7 +486,7 @@ test "no-clobber passes over a temporary file that a crash left" {
 }
 
 test "out writes through links and refuses redirected input and read-only files" {
-    provide { std.sys.MemFs, std.sys.Fs.Redirected, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Fs.Redirected, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("d")?
         seed("d/a.html", "<p>text</p>")?
         seed("d/kept.md", "old")?
@@ -513,7 +513,7 @@ test "out writes through links and refuses redirected input and read-only files"
 }
 
 test "dir mode does not write two pages through links to one file" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("in")?
         std.sys.Fs.make_dir_all("o")?
         seed("in/a.html", "<p>first</p>")?
@@ -521,5 +521,21 @@ test "dir mode does not write two pages through links to one file" {
         std.sys.Fs.symlink("a.md", "o/b.md")?
         let _ = run(["--dir", "in", "--out", "o"])
         assert std.sys.Fs.read_text("o/a.md")?.trim() == "first"
+    }
+}
+
+test "large pages of a folder are converted together and written one by one" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("d")?
+        for i in 0..6 {
+            let body = "<p>Page ${i} tells of the harbour, the boats, the nets and the long way home, in calm weather.</p>".repeat(800)
+            std.sys.Fs.write("d/p${i}.html", std.bytes.of_str("<html><head><title>Page ${i}</title></head><body><article>${body}</article></body></html>"))?
+        }
+        assert run(["--dir", "d", "--out", "o", "--format", "text"]) == 0
+        for i in 0..6 {
+            let got = std.text.from_utf8_lossy(std.sys.Fs.read("o/p${i}.txt")?.view_of())
+            assert got.contains("Page ${i} tells")
+            assert !got.contains("Page ${(i + 1) % 6} tells")
+        }
     }
 }
