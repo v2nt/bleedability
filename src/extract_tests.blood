@@ -621,6 +621,20 @@ test "a caption cut short beside its full text is dropped" {
     assert a.content.contains("watched by a crowd.") && !a.content.contains("more") && !a.content.contains("less")
 }
 
+test "a gallery panel that repeats a caption is dropped" {
+    let words = "The mayor opens the rebuilt harbour wall on Tuesday morning"
+    let pair = "<div class=\"caption-full\">${words}, watched by a crowd.<a> less</a></div><div class=\"caption-truncated\">${words}<a> ... more</a></div>"
+    let a = run(page("<div id=\"content\">${filler("first", 5)}<ul><li><img src=\"a.jpg\"><div>${pair}</div></li></ul><div>${pair}</div>${filler("second", 5)}</div>"))
+    assert [1u64 for _ in a.content.split("watched by a crowd.")].len() == 2
+}
+
+test "a truncated caption equal to its full text is dropped" {
+    let words = "The mayor opens the rebuilt harbour wall on Tuesday morning."
+    let pair = "<div class=\"caption-full\">${words}</div><div class=\"caption-truncated\">${words}</div>"
+    let a = run(page("<div id=\"content\">${filler("first", 5)}<ul><li><img src=\"a.jpg\"><div class=\"caption\">${pair}</div></li></ul><div class=\"caption-remote\">${pair}</div>${filler("second", 5)}</div>"))
+    assert [1u64 for _ in a.content.split("rebuilt harbour wall")].len() == 2
+}
+
 /// A page without an `article`, so that the scoring alone has to find the text.
 priv fn loose(body: str) -> str { "<html><head><title>Harbour news of the week</title></head><body><div class=\"outer\">${body}</div></body></html>" }
 

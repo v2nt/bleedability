@@ -790,30 +790,60 @@ priv fn toggle_word(d: bleedability.types.Doc, a: u32) -> str {
     ""
 }
 
-/// A caption given twice, cut short with a "... more" link and in full with a "less" link: a page shows
-/// one at a time, so the full one stays, without its link.
+/// A caption given twice, cut short and in full: a page shows one at a time, so the full one stays,
+/// without its "less" link. A gallery often repeats the pair in a second panel, where neither is kept.
 priv fn drop_cut_twins(mut d: bleedability.types.Doc, article: u32) {
-    for a in elements(d, article, "|a|button|") {
-        let block = bleedability.arena.parent(d, a)
-        // Only the last element of its parent, so each block is read once.
-        if block == bleedability.types.NONE || block == article || bleedability.arena.next_element(d, a) != bleedability.types.NONE { continue }
-        if toggle_word(d, a) != "more" || !text_shorter_than(d, block, 2000) { continue }
-        let cut = bleedability.score.js_trim(bleedability.arena.inner_text(d, block))
-        let link = bleedability.score.js_trim(bleedability.arena.inner_text(d, a))
-        if !cut.ends_with(link) { continue }
-        let stem = bleedability.score.js_trim(cut[0..cut.len() - link.len()])
+    let kept: Vec<str> = []
+    for (block, stem) in cut_blocks(d, article) {
         if stem.len() < 20 { continue }
         for twin in [bleedability.arena.prev_element(d, block), bleedability.arena.next_element(d, block)] {
             if twin == bleedability.types.NONE || !text_shorter_than(d, twin, 8000) { continue }
-            let whole = bleedability.score.js_trim(bleedability.arena.inner_text(d, twin))
-            if whole.len() <= stem.len() || !whole.starts_with(stem) { continue }
+            if !bleedability.score.js_trim(bleedability.arena.inner_text(d, twin)).starts_with(stem) { continue }
             for b in elements(d, twin, "|a|button|") {
                 if toggle_word(d, b) == "less" { bleedability.arena.detach(mut d, b) }
             }
             bleedability.arena.detach(mut d, block)
+            let caption = bleedability.score.js_trim(bleedability.arena.inner_text(d, twin))
+            let repeated = false
+            for k in kept {
+                if k == caption { repeated = true }
+            }
+            if repeated {
+                bleedability.arena.detach(mut d, twin)
+            } else if kept.len() < 64 {
+                kept.push(caption)
+            }
             break
         }
     }
+}
+
+priv fn in_caption(d: bleedability.types.Doc, n: u32) -> bool {
+    let up = bleedability.arena.parent(d, n)
+    up != bleedability.types.NONE && bleedability.arena.is_element(d, up) && bleedability.arena.attr(d, up, "class").contains("caption")
+}
+
+/// Blocks that may be a caption cut short, with their text up to the cut: those that end in a "more"
+/// link and those that repeat the block before them inside a caption.
+priv fn cut_blocks(d: bleedability.types.Doc, article: u32) -> Vec<(u32, str)> {
+    let out: Vec<(u32, str)> = []
+    for n in elements(d, article, "|a|button|div|p|") {
+        if bleedability.arena.is_tag(d, n, "a") || bleedability.arena.is_tag(d, n, "button") {
+            let block = bleedability.arena.parent(d, n)
+            // Only the last element of its parent, so each block is read once.
+            if block == bleedability.types.NONE || block == article || bleedability.arena.next_element(d, n) != bleedability.types.NONE { continue }
+            if toggle_word(d, n) != "more" || !text_shorter_than(d, block, 2000) { continue }
+            let cut = bleedability.score.js_trim(bleedability.arena.inner_text(d, block))
+            let link = bleedability.score.js_trim(bleedability.arena.inner_text(d, n))
+            if cut.ends_with(link) { out.push((block, bleedability.score.js_trim(cut[0..cut.len() - link.len()]))) }
+        } else if in_caption(d, n) && bleedability.arena.prev_element(d, n) != bleedability.types.NONE && text_shorter_than(d, n, 2000) {
+            let text = bleedability.score.js_trim(bleedability.arena.inner_text(d, n))
+            // A short caption is not cut, so both copies are the same.
+            let before = bleedability.arena.prev_element(d, n)
+            if text_shorter_than(d, before, 2000) && bleedability.score.js_trim(bleedability.arena.inner_text(d, before)) == text { out.push((n, text)) }
+        }
+    }
+    out
 }
 
 /// Cards that only advertise another page: a small linked picture, then a headline and a "read more"
