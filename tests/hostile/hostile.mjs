@@ -81,6 +81,12 @@ const alone = { name: "deep-table-cost", fn: async () => {
   check(nested < flat * 3, `nested ${nested}ms, side by side ${flat}ms`);
   return nested;
 } };
+// Names are never cut, so nothing may copy or compare one per token: 5 MB name x 300,000 tokens would time out.
+const long = (n) => "x-" + "a".repeat(n);
+stress("long-name-around-many", () => doc(`<${long(5e6)}>` + "a<br>".repeat(300000) + `</${long(5e6)}>`));
+stress("long-names-nested", () => doc(Array.from({ length: 5000 }, (_, i) => `<${long(1000)}${i}>`).join("") + "text"));
+stress("long-name-ends-that-miss", () => doc(`<${long(1000)}b>`.repeat(600) + "text" + `</${long(1000)}c>`.repeat(10000)));
+stress("long-svg-name-ends-that-miss", () => doc("<svg>" + `<${long(1000)}b>`.repeat(500) + "text" + `</${long(1000)}c>`.repeat(10000)));
 stress("unknown-100k", () => doc("<zz>".repeat(100000) + "text"));
 for (const f of ["md", "html", "text"]) stress(`deep-div-${f}`, () => deep("<div>", "</div>"), f);
 stress("attrs-100k", () => doc(`<div ${Array.from({ length: 1e5 }, (_, i) => `a${i}=1`).join(" ")}>x</div>`));

@@ -847,3 +847,13 @@ test "html kept as a formula's annotation stays in its paragraph" {
     assert a.content.contains("<annotation-xml encoding=\"text/html\"><p>Fallback math.</p></annotation-xml></math> ends here.</p>")
     assert run(html).content.contains("ends here.</p>")
 }
+
+test "long element names stay whole and apart" {
+    let stem = "x-"
+    for _ in 0..300 { stem.push("a") }
+    for html in [page_with("", "<${stem}one><p>${words()}</p><${stem}two>inner words</${stem}two> tail</${stem}one>")] {
+        let a = run_compat(html)
+        assert a.content.contains("<${stem}two>inner words</${stem}two> tail</${stem}one>")
+        assert run(html).content.contains("<${stem}one>")
+    }
+}
