@@ -386,6 +386,16 @@ try {
   check("a folder swapped for a link never redirects a write", hit.length === 0, `${hit.length}: ${hit.slice(0, 5)}`);
   check("every page of a swapped folder is reported", unreported === 0, unreported);
 
+  put("case/in/Daily.html", page("<p>first</p>"));
+  put("case/in/daily.htm", page("<p>second</p>"));
+  r = run("--dir", "case/in", "--out", "case/out", "--manifest", "case/run.json");
+  {
+    const files = fs.readdirSync(at_tmp("case/out")).sort().join();
+    const report = JSON.parse(read("case/run.json"));
+    if (exists("case/IN")) check("names merged by case are refused", r.status === 1 && files === "" && report.failed.length === 2, r.status + files);
+    else check("names that differ by case are two files", r.status === 0 && files === "Daily.md,daily.md" && read("case/out/Daily.md").includes("first") && read("case/out/daily.md").includes("second"), r.status + files + r.stderr);
+  }
+
   // Whether two spellings are one file is up to the file system, so ask it.
   for (const [label, first, second] of [["sharp s", "stra\u00dfe", "STRASSE"], ["normalisation", "caf\u00e9", "cafe\u0301"], ["final sigma", "\u03c3", "\u03c2"]]) {
     const base = `merge/${label.replace(" ", "-")}`;

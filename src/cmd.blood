@@ -1157,7 +1157,7 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
 
 /// A name for `path` that every spelling of it shares: the identity of its nearest existing
 /// ancestor and the rest of the path.
-priv fn place(path: str) -> str needs { std.sys.Fs } {
+priv fn place(path: str, folds: bool) -> str needs { std.sys.Fs } {
     let whole = std.path.normalize(real(path))
     let at = whole.clone()
     loop {
@@ -1166,17 +1166,68 @@ priv fn place(path: str) -> str needs { std.sys.Fs } {
             let from: u64 = if at == "." && !whole.starts_with(".") { 0 } else { at.len() }
             while from < whole.len() && (whole.byte(from) == 47 || whole.byte(from) == 92) { from += 1 }
             let rest: view str = whole[from..whole.len()]
-            return "$id|${folded(rest.to_owned())}"
+            return "$id|${if folds { folded(rest.to_owned()) } else { rest.to_owned() }}"
         }
         let up = try std.path.parent(at)
         let next = match up {
             .Ok(p) => if p.is_empty() { "." } else { p.clone() },
             .Err(_) => ".",
         }
-        if next == at { return folded(whole) }
+        if next == at { return if folds { folded(whole) } else { whole } }
         at = next
     }
     ""
+}
+
+/// The outputs that more than one input would produce, as a file or as a folder, in lower case
+/// when `folds`.
+priv fn collisions(files: Vec<str>, ext: str, folds: bool) -> Set<str> {
+    let targets: Set<str> = Set.new()
+    let shared: Set<str> = Set.new()
+    let keys: Vec<str> = []
+    for rel in files {
+        let target = retarget(rel, ext)
+        let key = if folds { std.text.lower(target) } else { target }
+        if !targets.insert(key.clone()) {
+            shared.insert(key.clone())
+        }
+        keys.push(key)
+    }
+    // A file and a folder of the same name cannot both be written.
+    for key in keys {
+        for i in 0..key.len() {
+            if key.byte(i) == 47 {
+                let above: view str = key[0..i]
+                if targets.contains(above.to_owned()) {
+                    shared.insert(above.to_owned())
+                    shared.insert(key.clone())
+                }
+            }
+        }
+    }
+    shared
+}
+
+/// Whether the file system at `folder` finds a file under a name in the other case. When it cannot
+/// be asked, the answer is yes, which refuses pages instead of replacing one.
+/// A folder below may differ; `put` never replaces an output of the same run there either.
+priv fn folds_case(folder: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let made = try stage(folder, "", false)
+    let .Ok((temp, _)) = made else {
+        return true
+    }
+    let at = temp.len()
+    while at > 0 && temp.byte(at - 1) != 47 && temp.byte(at - 1) != 92 { at -= 1 }
+    let other = temp[0..at].clone()
+    other.push(std.text.upper(temp[at..temp.len()].clone()))
+    let found = try std.sys.Fs.exists(other)
+    std.sys.Fs.remove(temp) catch {
+        std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
+    }
+    match found {
+        .Ok(yes) => yes,
+        .Err(_) => true,
+    }
 }
 
 /// A folder from `--out` down to the one being written to, held open so that a link put in its
@@ -1421,40 +1472,28 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let files = collect(c, mut report)
 
     // Find colliding targets and protected files before writing anything.
-    let targets: Set<str> = Set.new()
-    let shared: Set<str> = Set.new()
     let sources: Set<str> = Set.new()
     for rel in files {
-        let key = std.text.lower(retarget(rel, ext))
-        if !targets.insert(key.clone()) {
-            shared.insert(key)
-        }
         let id = identity(under(c.dir, rel))
         if !id.is_empty() {
             sources.insert(id)
         }
     }
-    // A file and a folder of the same name cannot both be written.
-    for rel in files {
-        let key = std.text.lower(retarget(rel, ext))
-        for i in 0..key.len() {
-            if key.byte(i) == 47 {
-                let above: view str = key[0..i]
-                if targets.contains(above.to_owned()) {
-                    shared.insert(above.to_owned())
-                    shared.insert(key.clone())
-                }
-            }
-        }
+    let shared = collisions(files, ext, true)
+    // Names that differ only by case are one file on some file systems, so ask this one.
+    let folds = true
+    if !shared.is_empty() && collisions(files, ext, false).len() != shared.len() {
+        folds = folds_case(c.out)
+        if !folds { shared = collisions(files, ext, false) }
     }
     if !c.manifest.is_empty() {
         let id = identity(c.manifest)
-        let at = place(c.manifest)
-        // Also protects pages that `collect` skipped.
         let clash = !id.is_empty() && (sources.contains(id) || is_page(c.manifest))
+        let loose = place(c.manifest, true)
         for rel in files {
-            if at == place(under(c.out, retarget(rel, ext))) {
-                clash = true
+            let target = under(c.out, retarget(rel, ext))
+            if !clash && loose == place(target, true) {
+                clash = place(c.manifest, false) == place(target, false) || folds_case(c.out)
             }
         }
         if clash {
@@ -1471,7 +1510,7 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         let target_rel = retarget(rel, ext)
         let target = under(c.out, target_rel)
         let problem = ""
-        if shared.contains(std.text.lower(target_rel)) {
+        if shared.contains(if folds { std.text.lower(target_rel) } else { target_rel.clone() }) {
             problem = "several inputs would produce $target as a file or a folder; none written"
         } else {
             let done = convert(c, source)

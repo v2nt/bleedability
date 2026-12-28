@@ -103,8 +103,25 @@ test "dir mode refuses page output into its own tree and case-only collisions" {
         seed("in/a.htm", "")?
         assert run(["--dir", "in", "--out", "in/sub", "--format", "html"]) == 2
         assert run(["--dir", "in/sub", "--out", "in", "--format", "html"]) == 2
-        assert run(["--dir", "in", "--out", "out"]) == 1
+        // This file system keeps the two names apart.
+        assert run(["--dir", "in", "--out", "out"]) == 0
+        assert std.sys.Fs.exists("out/A.md")? && std.sys.Fs.exists("out/a.md")?
     }
+    provide { std.sys.MemFs, std.sys.Fs.Folding, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        std.sys.Fs.make_dir_all("in")?
+        seed("in/A.html", "")?
+        seed("in/a.htm", "")?
+        assert run(["--dir", "in", "--out", "out"]) == 1
+        assert std.sys.Fs.list("out")?.is_empty()
+    }
+}
+
+/// A file system that finds the case probe under its upper-case name.
+priv layer std.sys.Fs.Folding: std.sys.Fs needs { std.sys.Fs } {
+    fn exists(path: str) -> bool fails { std.sys.IoError } {
+        path.contains(".BLEEDABILITY") || std.sys.Fs.exists(path)?
+    }
+    ..
 }
 
 /// Another process swaps `o/sub` for a link to `ext` once the temporary file in it is finished.
