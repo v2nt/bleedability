@@ -94,16 +94,16 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 20.4 ms | 982 ms | 48x |
-| 15 KB article, new process | 9.0 ms | 677 ms | 75x |
-| 756 B article, new process | 8.3 ms | 663 ms | 80x |
-| 130 pages, one process | 0.96 s | 12.4 s | 13x |
-| Peak memory, 244 KB page | 7.1 MiB | 161 MiB | 23x |
-| Peak memory, 130 pages | 16 MiB | 1,312 MiB | 82x |
+| 244 KB page, new process | 20.5 ms | 874 ms | 43x |
+| 15 KB article, new process | 7.7 ms | 616 ms | 80x |
+| 756 B article, new process | 7.0 ms | 624 ms | 90x |
+| 130 pages, one process | 1.00 s | 11.0 s | 11x |
+| Peak memory, 244 KB page | 7.1 MiB | 153 MiB | 22x |
+| Peak memory, 130 pages | 16 MiB | 1,311 MiB | 80x |
 
-Most of the single-page gap is Node starting up. In a Node process that is already warm, Readability takes 3.4 ms for the 756 B article and 8.4 ms for the 15 KB one, so starting this binary for each small article is slower or no faster.
+Most of the single-page gap is Node starting up. In a Node process that is already warm, Readability takes 3.0 ms for the 756 B article and 7.1 ms for the 15 KB one, so starting this binary for each small article is slower or no faster.
 
-The first batch run took 14.1 s against 12.6 s for Node, far slower than later runs; the cause was not investigated. The binary is 1.09 MiB. The runs use default mode, shortly before the last extraction changes. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (Linux, macOS; not yet run there).
+The first batch run took 11.4 s against 11.1 s for Node, far slower than later runs; the cause was not investigated. The binary is 1.16 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (Linux, macOS; not yet run there).
 
 ## Untrusted input
 
@@ -116,7 +116,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. Two upstream issues are listed as not fixed in [docs/upstream-status.md](docs/upstream-status.md). For another 74, the reported page is gone or was never named, so they could not be checked.
 - **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
-- **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 6 to 11 seconds.
+- **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
 - **Character sets:** UTF-8, UTF-16, Windows-1252, ISO-8859-15 and Windows-1251 are decoded; others give a warning. Input that is valid UTF-8 is read as UTF-8 whatever the page declares.
 - **URLs:** non-ASCII host names are not converted to punycode, and IP addresses are not normalised. A page `<base>` over 2,048 bytes is ignored.
