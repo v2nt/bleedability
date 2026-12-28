@@ -1216,7 +1216,8 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                 let _ = head_tag(mut p, mut t)
                 return false
             }
-            if k == 0 { return false }
+            // The HTML standard ignores the end tag of a `col`.
+            if k == 0 || (k == 3 && n == "col") { return false }
             if tag(p) != "colgroup" { return false }
             pop(mut p)
             p.mode = .InTable

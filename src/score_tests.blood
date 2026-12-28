@@ -409,3 +409,11 @@ test "runs of white space count once wherever they fall in a block" {
     }
     assert bleedability.score.words_len("") == 0
 }
+
+test "the end tag of a column does not end its group" {
+    let body = "<article><p>${sentence(40)}</p><table><colgroup><col span=\"2\"></col><col span=\"3\"></col></colgroup><tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>${sentence(40)}</p></article>"
+    for compat in [true, false] {
+        let got = full(body, compat)
+        assert got.contains("<colgroup><col span=\"2\"><col span=\"3\"></colgroup>")
+    }
+}
