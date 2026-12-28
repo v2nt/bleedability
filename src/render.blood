@@ -148,19 +148,19 @@ priv fn chars(s: str, a: u64, b: u64) -> u64 {
 }
 
 /// Where the content of a Markdown line starts: after indents, quote marks and, unless inside a
-/// listing, list markers.
+/// listing, list markers: `- ` and `1. `, or `* ` and `1) ` where a list follows another.
 priv fn content_at(s: str, from: u64, end: u64, listing: bool) -> u64 {
     let i = from
     while i < end {
         let c = s.byte(i)
         if c == 32 || c == 62 {
             i += 1
-        } else if !listing && c == 45 && i + 1 < end && s.byte(i + 1) == 32 {
+        } else if !listing && (c == 45 || c == 42) && i + 1 < end && s.byte(i + 1) == 32 {
             i += 2
         } else {
             let k = i
             while !listing && k < end && s.byte(k) >= 48 && s.byte(k) <= 57 { k += 1 }
-            if k == i || k + 1 >= end || s.byte(k) != 46 || s.byte(k + 1) != 32 { return i }
+            if k == i || k + 1 >= end || (s.byte(k) != 46 && s.byte(k) != 41) || s.byte(k + 1) != 32 { return i }
             i = k + 2
         }
     }

@@ -495,6 +495,23 @@ async function limits(names) {
   return failed;
 }
 
+// The outline must list exactly the headings a Markdown parser finds, each at its place.
+async function outlines() {
+  const failed = [], repro = join(here, '..', 'scale', 'repro');
+  const files = [...readdirSync(pages).map((n) => join(pages, n, 'source.html')), ...readdirSync(repro).filter((n) => n.endsWith('.html')).map((n) => join(repro, n))];
+  await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, async () => {
+    for (let file; (file = files.pop());) {
+      const full = await output([file]), lines = full.split('\n'), chars = [...full];
+      const want = EXTENDED.any.parse(full, {}).filter((t) => t.type === 'heading_open').map((t) => lines[t.map[0]]);
+      const list = await output([file, '--outline']);
+      const got = list.slice(list.indexOf('\n\n') + 2).split('\n').filter(Boolean).map((l) => /^(\d+): (.*)$/.exec(l) ?? [l, 0, l]);
+      const bad = got.length !== want.length || got.some(([, at, text], i) => !want[i].endsWith(text) || !chars.slice(+at, +at + text.length + 1).join('').startsWith(text));
+      if (bad) failed.push(`outline ${file.slice(-60)}: ${got.length} headings, not ${want.length}`);
+    }
+  }));
+  return failed;
+}
+
 if (arg('--only') === 'generated') {
   const failed = await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1));
   for (const f of failed.slice(0, 12)) console.log(f);
@@ -513,7 +530,7 @@ await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, as
 }));
 const minText = +(arg('--min-text-f1') ?? 0);
 const picked = readdirSync(pages).filter((_, i) => i % 3 === 0);
-const failures = [...await structure(), ...await titles(), ...await limits(picked), ...await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1))];
+const failures = [...await structure(), ...await titles(), ...await limits(picked), ...await outlines(), ...await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1))];
 for (const r of results.sort((a, b) => a.name.localeCompare(b.name))) {
   for (const e of r.errors) failures.push(`${r.name}: ${e}`);
   for (const [k, floor] of Object.entries(FLOORS)) {
