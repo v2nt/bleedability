@@ -179,7 +179,7 @@ priv fn formula(d: bleedability.types.Doc, n: u32, mut work: u64) -> Option<Foun
         if tex.is_empty() { tex = from_mathml(d, n, mut work) }
         return .Some(Found { node: n, math: n, tex, display: shown })
     }
-    let katex = has_word(class, "katex") || has_word(class, "katex-display")
+    let katex = class.contains("katex") && (has_word(class, "katex") || has_word(class, "katex-display"))
     let jax = tag == "mjx-container" || (is_mathjax(class) && !class.contains("Preview"))
     if katex || jax || has_word(class, "mwe-math-element") {
         let shown = class.contains("isplay") || bleedability.arena.attr(d, n, "display") == "true"
@@ -193,6 +193,7 @@ priv fn formula(d: bleedability.types.Doc, n: u32, mut work: u64) -> Option<Foun
         }
         if !katex { return .None }
     }
+    if !bleedability.notes.has_prefix(d, n, "data-") { return .None }
     for name in ["data-latex", "data-math", "data-tex"] {
         if !bleedability.arena.has_attr(d, n, name) { continue }
         let value = bleedability.arena.attr(d, n, name).to_owned()

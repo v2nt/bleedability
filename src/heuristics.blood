@@ -27,21 +27,37 @@ pub fn has_any(s: str, alts: str) -> bool {
     let a: [u8] = alts
     // A node without class and id, and a list without a space.
     if t.len() == 1 && t[0] == ' ' && !a.is_empty() && !alts.contains(" ") { return false }
-    // Which bytes occur in `s`, folded to six bits: most literals cannot start anywhere in it.
-    let seen: u64 = 0
-    for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
-    let from: u64 = 0
-    while from <= a.len() {
-        let to = from
-        while to < a.len() && a[to] != '|' { to += 1 }
-        if to == from { return true }
-        if (seen >> (a[from] & 63).to_u32()) & 1 == 1 && holds(t, a[from..to]) { return true }
-        from = to + 1
+    // Which bytes and which pairs of bytes occur in `s`, folded to six bits: most literals cannot start
+    // anywhere in it. Only those that can leave the straight path of the loop below.
+    let single: u64 = 0
+    let pair: u64 = 0
+    let last: u8 = 0
+    for i in 0..t.len() {
+        single |= 1u64 << (t[i] & 63).to_u32()
+        pair |= 1u64 << pair_bit(last, t[i])
+        last = t[i]
     }
-    false
+    let start: u64 = 1
+    for i in 0..a.len() {
+        let b = a[i]
+        let next: u8 = if i + 1 < a.len() { a[i + 1] } else { '|' }
+        let bar: u64 = if b == '|' { 1 } else { 0 }
+        let ends: u64 = if next == '|' { 1 } else { 0 }
+        let whole = (single >> (b & 63).to_u32()) & (pair >> pair_bit(b, next))
+        if (start & (whole | bar | ends)) != 0 {
+            let to = i
+            while to < a.len() && a[to] != '|' { to += 1 }
+            if to == i || holds(t, a[i..to]) { return true }
+        }
+        start = bar
+    }
+    // An empty list, or an empty literal at its end.
+    start == 1
 }
 
 /// Whether the non-empty `word` occurs in `t`.
+priv fn pair_bit(a: u8, b: u8) -> u32 { ((a.to_u32() * 7) ^ b.to_u32()) & 63 }
+
 priv fn holds(t: [u8], word: [u8]) -> bool {
     let i: u64 = 0
     while i + word.len() <= t.len() {
@@ -73,6 +89,19 @@ pub fn contains_any_case(s: str, word: str) -> bool {
     if s.contains(word) { return true }
     let t: [u8] = s
     let w: [u8] = word
+    // Lowercase up to its first capital, a match would start with one of these.
+    let capital = false
+    for i in 0..w.len() {
+        if w[i] < 97 || w[i] > 122 { continue }
+        let begin = std.bytes.Bytes.new()
+        begin.push_bytes(w[0..i])
+        begin.push_byte(w[i] - 32)
+        if s.contains(std.text.from_utf8_lossy(begin.view_of())) {
+            capital = true
+            break
+        }
+    }
+    if !capital { return false }
     let i: u64 = 0
     while i + w.len() <= t.len() {
         if fold(t[i]) == w[0] {
@@ -228,6 +257,16 @@ priv fn count_text(mut at: Count, s: str) {
     let gap = at.gap
     let i: u64 = 0
     while i < t.len() {
+        // Past the first character most text is ASCII, which needs no branch.
+        if total > 0 && at.first != 0 {
+            while i < t.len() && t[i] < 0x80 {
+                let space = t[i] == 32 || (t[i] >= 9 && t[i] <= 13)
+                total += if space { 0 } else if gap { 2 } else { 1 }
+                gap = space
+                i += 1
+            }
+            if i == t.len() { break }
+        }
         let b = t[i]
         let c = b.to_u32()
         let wide: u64 = 1

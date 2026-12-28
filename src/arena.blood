@@ -54,9 +54,11 @@ pub fn listed(tags: str, word: view str) -> bool {
     let t: [u8] = tags
     let w: [u8] = word
     let n = w.len()
+    let first: u8 = if n == 0 { '|' } else { w[0] }
     let i: u64 = 0
     while i + n + 1 < t.len() {
-        if t[i] == '|' && t[i + n + 1] == '|' && (n == 0 || t[i + 1] == w[0]) {
+        // One test for all three, as the bars alone are too frequent to predict.
+        if ((t[i] ^ 124) | (t[i + n + 1] ^ 124) | (t[i + 1] ^ first)) == 0 {
             let k: u64 = 1
             while k < n && t[i + 1 + k] == w[k] { k += 1 }
             if k >= n { return true }

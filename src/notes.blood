@@ -128,14 +128,25 @@ priv fn is_caption(d: bleedability.types.Doc, n: u32) -> bool {
     }
 }
 
+/// Whether the name of any attribute of `n` starts with `start`.
+pub fn has_prefix(d: bleedability.types.Doc, n: u32, start: str) -> bool {
+    let node: view bleedability.types.Node = d.nodes[n.to_u64()]
+    for i in 0..node.attrs.len() {
+        if node.attrs[i].name.starts_with(start) { return true }
+    }
+    false
+}
+
 pub fn mark(mut d: bleedability.types.Doc) {
     let links: Vec<u32> = []
     let page = ""
     for i in 0..d.nodes.len() {
         let n = i.to_u32()
         if !bleedability.arena.is_element(d, n) || d.nodes[i].attrs.is_empty() { continue }
-        for name in [REF, DEF, BACK] {
-            if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
+        if has_prefix(d, n, "data-note-") {
+            for name in [REF, DEF, BACK] {
+                if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
+            }
         }
         if bleedability.arena.is_tag(d, n, "a") {
             if page.is_empty() { page = own_address(d, n) }
