@@ -335,9 +335,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
                         raw(mut w, "\t")
                     }
                 } else {
-                    w.space = true
-                    raw(mut w, "|")
-                    w.space = true
+                    border(mut w)
                 }
                 w.cell += 1
                 w.oneline += 1
@@ -461,9 +459,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
                     for k in 0..across {
                         if k > 0 {
                             if w.cell >= w.cols { break }
-                            w.space = true
-                            raw(mut w, "|")
-                            w.space = true
+                            border(mut w)
                             w.cell += 1
                         }
                         if w.cell <= w.cols { cover(mut w.spans, w.cell - 1, down) }
@@ -475,11 +471,18 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     }
 }
 
+/// A cell border. Markers open around the table start inside its cells.
+priv fn border(mut w: Writer) {
+    w.space = true
+    w.hold = true
+    raw(mut w, "|")
+    w.hold = false
+    w.space = true
+}
+
 /// An empty cell standing in for one covered by a `rowspan`.
 priv fn covered_cell(mut w: Writer) {
-    w.space = true
-    raw(mut w, "|")
-    w.space = true
+    border(mut w)
     w.spans[w.cell] -= 1
     w.cell += 1
 }
@@ -490,12 +493,10 @@ priv fn end_row(mut w: Writer) {
             covered_cell(mut w)
             continue
         }
-        w.space = true
-        raw(mut w, "|")
+        border(mut w)
         w.cell += 1
     }
-    w.space = true
-    raw(mut w, "|")
+    border(mut w)
     if w.rows == 0 { delimiter(mut w) }
     w.rows += 1
 }
@@ -503,12 +504,11 @@ priv fn end_row(mut w: Writer) {
 /// The `| --- |` row under the header.
 priv fn delimiter(mut w: Writer) {
     brk(mut w, 1)
-    raw(mut w, "|")
+    border(mut w)
     for _ in 0..w.cols {
-        w.space = true
+        w.hold = true
         raw(mut w, "---")
-        w.space = true
-        raw(mut w, "|")
+        border(mut w)
     }
 }
 
@@ -607,20 +607,15 @@ priv fn column_names(mut w: Writer, d: bleedability.types.Doc, table: u32, tr: u
 /// The header of a pipe table, which has room for one row: all header rows, column by column.
 priv fn head_line(mut w: Writer, d: bleedability.types.Doc, tr: u32) {
     let names = column_names(mut w, d, w.table, tr)
-    // The names carry their own markers.
-    w.hold = true
     for name in names {
-        w.space = true
-        raw(mut w, "|")
-        w.space = true
-        if !name.is_empty() {
-            raw(mut w, name)
-            w.space = true
-        }
+        border(mut w)
+        if name.is_empty() { continue }
+        // The name carries its own markers.
+        w.hold = true
+        raw(mut w, name)
     }
-    raw(mut w, "|")
+    border(mut w)
     delimiter(mut w)
-    w.hold = false
     w.rows = w.head
     w.skip = w.head - 1
 }
