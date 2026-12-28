@@ -542,12 +542,20 @@ priv struct Feed {
     at: u64 = 0
 }
 
+priv const KEEP_BYTES: u64 = 4194304
+
 /// Reads up to `most` more bytes; false at the end of input.
 priv fn more(mut f: Feed, most: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
     if f.at > 0 {
         let rest = std.bytes.Bytes.new()
         rest.push_bytes(f.buf.view_of()[f.at..f.buf.len()])
-        f.buf = rest
+        // The buffer serves every page; only one grown by a huge page is given back.
+        if f.buf.len() > KEEP_BYTES {
+            f.buf = rest
+        } else {
+            f.buf.clear()
+            f.buf.push_bytes(rest.view_of())
+        }
         f.at = 0
     }
     std.sys.Stdio.read_in_max(mut f.buf, most)? > 0
@@ -1580,7 +1588,9 @@ priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<St
 /// Most pages, and about the most bytes, that `batch` holds at a time: a group ends
 /// with the page that reaches the limit, so large pages are converted one or two at a time.
 priv const GROUP_PAGES: u64 = 64
-priv const GROUP_BYTES: u64 = 8388608
+priv const GROUP_BYTES: u64 = 4194304
+/// Most pages converted at once. Each needs working memory of many times its size, and more lanes gain little time.
+priv const GROUP_LANES: u64 = 4
 /// Smaller groups are not worth starting threads for.
 priv const GROUP_LEAST: u64 = 262144
 
@@ -1604,7 +1614,35 @@ priv fn convert_group(c: Config, pages: Vec<Loaded>, bytes: u64) -> Vec<Converte
         for i in 0..pages.len() { out.push(convert_loaded(c, pages[i])) }
         return out
     }
-    std.tasks.par_map_dynamic(pages, 1, { page => convert_loaded(c, page) })
+    // Deals the pages out, the largest first, each to the lane with the fewest bytes so far.
+    let keys: Vec<u64> = []
+    for i in 0..pages.len() { keys.push((pages[i].raw.len() << 8) | i) }
+    keys.sort()
+    let lanes: Vec<Vec<u64>> = []
+    let loads: Vec<u64> = []
+    for k in 0..keys.len() {
+        let i = keys[keys.len() - 1 - k] & 255
+        let lane: u64 = 0
+        if lanes.len() < GROUP_LANES {
+            lane = lanes.len()
+            lanes.push([])
+            loads.push(0)
+        } else {
+            for l in 1..lanes.len() { if loads[l] < loads[lane] { lane = l } }
+        }
+        lanes[lane].push(i)
+        loads[lane] += pages[i].raw.len()
+    }
+    let done = std.tasks.par_map_dynamic(lanes, 1, { lane =>
+        let some: Vec<Converted> = []
+        for i in lane { some.push(convert_loaded(c, pages[i])) }
+        some
+    })
+    let out: Vec<Converted> = Vec.filled(pages.len(), Converted {})
+    for l in 0..lanes.len() {
+        for k in 0..lanes[l].len() { out[lanes[l][k]] = std.mem.replace(mut done[l][k], Converted {}) }
+    }
+    out
 }
 
 priv fn batch(c: Config) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {

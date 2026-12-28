@@ -539,3 +539,20 @@ test "large pages of a folder are converted together and written one by one" {
         }
     }
 }
+
+test "pages converted together each reach their own file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("d")?
+        // Sizes rise and fall, so the lanes finish in another order than the files are listed.
+        for i in 0..13 {
+            let body = "<p>Page number$i has a sentence, with commas, that is long enough to keep.</p>\n".repeat(50 + (i * 7 % 13) * 60)
+            seed("d/p$i.html", "<html><head><title>Title of page$i</title></head><body><article>$body</article></body></html>")?
+        }
+        assert run(["--dir", "d", "--out", "o", "--format", "html"]) == 0
+        for i in 0..13 {
+            let out = std.sys.Fs.read_text("o/p$i.html")?
+            assert out.contains("Page number$i has")
+            for j in 0..13 { assert j == i || !out.contains("Page number$j has") }
+        }
+    }
+}

@@ -387,3 +387,40 @@ test "scraps around an emptied main text do not end the search" {
     let got = full("<div class=\"canvas\"><div class=\"layout\">$lead<main role=\"main\"><div class=\"content\">$cards</div></main></div></div>", false)
     assert got.contains("Cardmarker0 ") && got.contains("Cardmarker11 ")
 }
+
+priv fn slow_words_len(s: str) -> u64 {
+    let len: u64 = 0
+    let blank = true
+    for ch in s.chars() {
+        let space = bleedability.arena.is_space(ch)
+        if !space || !blank { len += 1 }
+        blank = space
+    }
+    len
+}
+
+test "runs of white space count once wherever they fall in a block" {
+    for gap in [" ", "  ", "\t\n ", "\u{A0}", " \u{3000} ", "\u{2009}\u{2028}", "\u{E9}", "\u{1F600} ", "\u{2019}"] {
+        for at in 0..70 {
+            let s = "${"x".repeat(at)}${gap}${"y z".repeat(15)}${gap}"
+            assert bleedability.score.words_len(s) == slow_words_len(s)
+            assert bleedability.score.words_len("${gap}${s}") == slow_words_len("${gap}${s}")
+        }
+    }
+    assert bleedability.score.words_len("") == 0
+}
+
+test "the end tag of a column does not end its group" {
+    let body = "<article><p>${sentence(40)}</p><table><colgroup><col span=\"2\"></col><col span=\"3\"></col></colgroup><tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>${sentence(40)}</p></article>"
+    for compat in [true, false] {
+        let got = full(body, compat)
+        assert got.contains("<colgroup><col span=\"2\"><col span=\"3\"></colgroup>")
+    }
+}
+
+test "a drawing named like page furniture stays in compat mode" {
+    let body = "<article><p>${sentence(40)}</p><div><p>${sentence(20)} <svg class=\"sidebar-promo\" width=\"9\"><g class=\"footer\"><path d=\"M0 0\"></path></g></svg> ${sentence(20)}</p></div><p>${sentence(40)}</p></article>"
+    let got = full(body, true)
+    assert got.contains("<svg ")
+    assert got.contains("<path d=\"M0 0\">")
+}

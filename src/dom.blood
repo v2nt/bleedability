@@ -165,7 +165,7 @@ priv fn place(p: P, target: u32) -> (u32, u32) {
 
 priv fn element(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>) -> u32 {
     let n = bleedability.arena.new_element(mut p.d, name)
-    p.d.nodes[n.to_u64()].attrs = attrs
+    p.d.nodes[n.to_u64()].attrs = move attrs
     p.elements += 1
     n
 }
@@ -189,14 +189,14 @@ priv fn push(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>, ns: 
     n
 }
 
-priv fn insert(mut p: P, t: bleedability.tokenizer.Token) -> u32 { push(mut p, t.name, t.attrs.clone(), 0) }
+priv fn insert(mut p: P, mut t: bleedability.tokenizer.Token) -> u32 { push(mut p, t.name, std.mem.take(mut t.attrs), 0) }
 
 priv fn implicit(mut p: P, name: str) -> u32 {
     let none: Vec<bleedability.types.Attr> = []
     push(mut p, name, none, 0)
 }
 
-priv fn text(mut p: P, s: str) {
+priv fn text(mut p: P, move s: str) {
     if s.is_empty() || p.open.is_empty() { return }
     let (parent, before) = place(p, cur(p))
     let prev = if before == NONE { p.d.nodes[parent.to_u64()].last } else { p.d.nodes[before.to_u64()].prev }
@@ -204,7 +204,7 @@ priv fn text(mut p: P, s: str) {
         p.d.nodes[prev.to_u64()].text.push(s)
         return
     }
-    let n = bleedability.arena.new_text(mut p.d, s)
+    let n = bleedability.arena.new_text_of(mut p.d, move s)
     bleedability.arena.insert_before(mut p.d, parent, n, before)
 }
 
@@ -466,10 +466,10 @@ priv fn skip_template(mut p: P) {
 }
 
 /// Inserts an element whose content is raw text or RCDATA.
-priv fn raw(mut p: P, t: bleedability.tokenizer.Token) {
-    let _ = insert(mut p, t)
+priv fn raw(mut p: P, mut t: bleedability.tokenizer.Token) {
+    let _ = insert(mut p, mut t)
     let s = bleedability.tokenizer.raw_text(mut p.x, t.name, t.name == "title" || t.name == "textarea")
-    if t.name == "textarea" && s.starts_with("\n") { text(mut p, s[1..s.len()].clone()) } else { text(mut p, s) }
+    if t.name == "textarea" && s.starts_with("\n") { text(mut p, s[1..s.len()].clone()) } else { text(mut p, move s) }
     pop(mut p)
     // The end tag, which would otherwise close an SVG `title` around this one.
     let _ = bleedability.tokenizer.next(mut p.x, false)
@@ -485,15 +485,15 @@ priv fn shadow_template(t: bleedability.tokenizer.Token) -> bool {
     false
 }
 
-priv fn head_tag(mut p: P, t: bleedability.tokenizer.Token) -> bool {
+priv fn head_tag(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
     match t.name {
-        "base" | "basefont" | "bgsound" | "link" | "meta" => { let _ = leaf(mut p, t.name, t.attrs.clone()) },
-        "title" | "style" | "script" | "noframes" => raw(mut p, t),
+        "base" | "basefont" | "bgsound" | "link" | "meta" => { let _ = leaf(mut p, t.name, std.mem.take(mut t.attrs)) },
+        "title" | "style" | "script" | "noframes" => raw(mut p, mut t),
         "template" => {
             if p.shadow && p.body != NONE && shadow_template(t) {
                 let _ = push(mut p, SHADOW, t.attrs.clone(), 0)
             } else {
-                let _ = leaf(mut p, t.name, t.attrs.clone())
+                let _ = leaf(mut p, t.name, std.mem.take(mut t.attrs))
                 skip_template(mut p)
             }
         },
@@ -536,7 +536,7 @@ priv fn reset_mode(mut p: P) {
 }
 
 /// Opens a `frameset` instead of the body, which leaves the tree with everything in it.
-priv fn start_frameset(mut p: P, t: bleedability.tokenizer.Token) {
+priv fn start_frameset(mut p: P, mut t: bleedability.tokenizer.Token) {
     if p.body != NONE {
         let n = p.body
         while n != NONE {
@@ -546,7 +546,7 @@ priv fn start_frameset(mut p: P, t: bleedability.tokenizer.Token) {
         bleedability.arena.detach(mut p.d, p.body)
         pop_to(mut p, 1)
     }
-    p.body = insert(mut p, t)
+    p.body = insert(mut p, mut t)
     p.mode = .InFrameset
 }
 
@@ -566,19 +566,19 @@ priv fn is_hidden_input(t: bleedability.tokenizer.Token) -> bool {
     false
 }
 
-priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
-    if head_tag(mut p, t) { return }
+priv fn start_body(mut p: P, mut t: bleedability.tokenizer.Token) {
+    if head_tag(mut p, mut t) { return }
     let n = t.name
     if p.frames_ok && ends_frames(t) { p.frames_ok = false }
     if closes_p(n) {
         close_p(mut p)
-        let _ = insert(mut p, t)
+        let _ = insert(mut p, mut t)
         return
     }
     if heading(n) {
         close_p(mut p)
         if heading(tag(p)) { pop(mut p) }
-        let _ = insert(mut p, t)
+        let _ = insert(mut p, mut t)
         return
     }
     if formatting(n) {
@@ -600,7 +600,7 @@ priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
             adopt(mut p, "nobr")
             reconstruct(mut p)
         }
-        let e = insert(mut p, t)
+        let e = insert(mut p, mut t)
         remember(mut p, e)
         return
     }
@@ -608,16 +608,16 @@ priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
         "html" => merge_attrs(mut p, p.open[0], t.attrs),
         "body" => { if p.body != NONE { merge_attrs(mut p, p.body, t.attrs) } },
         "caption" | "col" | "colgroup" | "frame" | "head" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => {},
-        "frameset" => { if p.frames_ok && p.body != NONE && p.open.len() > 1 { start_frameset(mut p, t) } },
+        "frameset" => { if p.frames_ok && p.body != NONE && p.open.len() > 1 { start_frameset(mut p, mut t) } },
         "pre" | "listing" => {
             close_p(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
             p.skip_nl = true
         },
         "form" => {
             if p.form == NONE {
                 close_p(mut p)
-                p.form = insert(mut p, t)
+                p.form = insert(mut p, mut t)
             }
         },
         "li" | "dd" | "dt" => {
@@ -632,69 +632,69 @@ priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
                 if special_at(p, i) && e != "address" && e != "div" && e != "p" { break }
             }
             close_p(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
         },
         "plaintext" => {
             close_p(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
             text(mut p, bleedability.tokenizer.raw_text(mut p.x, n, false))
         },
         "button" => {
             let _ = close_scoped(mut p, "button", 0)
             reconstruct(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
         },
         "applet" | "marquee" | "object" => {
             reconstruct(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
             p.fmt.push(NONE)
         },
         "table" => {
             if !p.quirks { close_p(mut p) }
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
             p.mode = .InTable
         },
         "area" | "br" | "embed" | "img" | "keygen" | "wbr" | "input" => {
             reconstruct(mut p)
-            let _ = leaf(mut p, n, t.attrs.clone())
+            let _ = leaf(mut p, n, std.mem.take(mut t.attrs))
         },
         "image" => {
             reconstruct(mut p)
-            let _ = leaf(mut p, "img", t.attrs.clone())
+            let _ = leaf(mut p, "img", std.mem.take(mut t.attrs))
         },
-        "param" | "source" | "track" => { let _ = leaf(mut p, n, t.attrs.clone()) },
+        "param" | "source" | "track" => { let _ = leaf(mut p, n, std.mem.take(mut t.attrs)) },
         "hr" => {
             close_p(mut p)
-            let _ = leaf(mut p, n, t.attrs.clone())
+            let _ = leaf(mut p, n, std.mem.take(mut t.attrs))
         },
-        "textarea" => raw(mut p, t),
+        "textarea" => raw(mut p, mut t),
         "xmp" => {
             close_p(mut p)
             reconstruct(mut p)
-            raw(mut p, t)
+            raw(mut p, mut t)
         },
-        "iframe" | "noembed" => raw(mut p, t),
+        "iframe" | "noembed" => raw(mut p, mut t),
         "select" => {
             reconstruct(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
             p.mode = .InSelect
         },
         "option" | "optgroup" => {
             if tag(p) == "option" { pop(mut p) }
             reconstruct(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
         },
         "rb" | "rtc" | "rp" | "rt" => {
             if in_scope(p, "ruby", 0).is_some() { implied(mut p, if n == "rp" || n == "rt" { "rtc" } else { "" }) }
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
         },
         "math" | "svg" => {
             reconstruct(mut p)
-            foreign_start(mut p, t, if n == "svg" { 1 } else { 2 })
+            foreign_start(mut p, mut t, if n == "svg" { 1 } else { 2 })
         },
         _ => {
             reconstruct(mut p)
-            let _ = insert(mut p, t)
+            let _ = insert(mut p, mut t)
         },
     }
 }
@@ -853,9 +853,9 @@ priv fn svg_attr(name: str) -> str {
     }
 }
 
-priv fn foreign_start(mut p: P, t: bleedability.tokenizer.Token, ns: u32) {
+priv fn foreign_start(mut p: P, mut t: bleedability.tokenizer.Token, ns: u32) {
     let name = if ns == 1 { svg_tag(t.name) } else { t.name.clone() }
-    let attrs = t.attrs.clone()
+    let attrs = std.mem.take(mut t.attrs)
     if ns == 1 {
         for i in 0..attrs.len() { attrs[i].name = svg_attr(attrs[i].name) }
     } else {
@@ -1061,10 +1061,10 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             if k == 4 { return false }
             if k == 3 && n != "head" && n != "body" && n != "html" && n != "br" { return false }
             if k == 2 && n == "html" {
-                start_body(mut p, t)
+                start_body(mut p, mut t)
                 return false
             }
-            p.head = if k == 2 && n == "head" { insert(mut p, t) } else { implicit(mut p, "head") }
+            p.head = if k == 2 && n == "head" { insert(mut p, mut t) } else { implicit(mut p, "head") }
             p.mode = .InHead
             !(k == 2 && n == "head")
         },
@@ -1074,7 +1074,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             if k == 1 {
                 let w = space_prefix(t.data)
                 if w == t.data.len() {
-                    text(mut p, t.data)
+                    text(mut p, t.data.clone())
                     return false
                 }
                 text(mut p, t.data[0..w].clone())
@@ -1082,15 +1082,15 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             }
             if k == 2 {
                 if n == "html" {
-                    start_body(mut p, t)
+                    start_body(mut p, mut t)
                     return false
                 }
                 if noscript && (n == "head" || n == "noscript") { return false }
                 if !(noscript && (n == "title" || n == "base" || n == "script" || n == "template")) {
-                    if head_tag(mut p, t) { return false }
+                    if head_tag(mut p, mut t) { return false }
                 }
                 if n == "noscript" {
-                    let _ = insert(mut p, t)
+                    let _ = insert(mut p, mut t)
                     return false
                 }
                 if n == "head" { return false }
@@ -1116,7 +1116,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             if k == 1 {
                 let w = space_prefix(t.data)
                 if w == t.data.len() {
-                    text(mut p, t.data)
+                    text(mut p, t.data.clone())
                     return false
                 }
                 text(mut p, t.data[0..w].clone())
@@ -1124,39 +1124,39 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             }
             if k == 2 {
                 if n == "html" {
-                    start_body(mut p, t)
+                    start_body(mut p, mut t)
                     return false
                 }
                 if n == "head" { return false }
                 if p.head != NONE && (n == "base" || n == "link" || n == "meta" || n == "script" || n == "style" || n == "template" || n == "title" || n == "noframes") {
                     p.open.push(p.head)
                     p.ns.push(0)
-                    let _ = head_tag(mut p, t)
+                    let _ = head_tag(mut p, mut t)
                     restack(mut p, p.head, NONE, NONE)
                     return false
                 }
             }
             if k == 3 && n != "body" && n != "html" && n != "br" { return false }
             if k == 2 && n == "frameset" {
-                start_frameset(mut p, t)
+                start_frameset(mut p, mut t)
                 return false
             }
             let explicit = k == 2 && n == "body"
             if explicit { p.frames_ok = false }
-            p.body = if explicit { insert(mut p, t) } else { implicit(mut p, "body") }
+            p.body = if explicit { insert(mut p, mut t) } else { implicit(mut p, "body") }
             p.mode = .InBody
             !explicit
         },
         .InBody => {
             if k == 1 {
-                let s = if t.data.contains("\0") { t.data.replace("\0", "") } else { t.data.clone() }
+                let s = if t.data.contains("\0") { t.data.replace("\0", "") } else { std.mem.take(mut t.data) }
                 if !s.is_empty() {
                     if p.frames_ok && space_prefix(s) < s.len() { p.frames_ok = false }
                     reconstruct(mut p)
-                    text(mut p, s)
+                    text(mut p, move s)
                 }
             } else if k == 2 {
-                start_body(mut p, t)
+                start_body(mut p, mut t)
             } else if k == 3 {
                 end_body(mut p, n)
             }
@@ -1165,7 +1165,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         .AfterBody => {
             if k == 0 || k == 4 || (k == 3 && n == "html") { return false }
             if k == 1 && space_prefix(t.data) == t.data.len() {
-                text(mut p, t.data)
+                text(mut p, t.data.clone())
                 return false
             }
             p.mode = .InBody
@@ -1174,10 +1174,10 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         .InFrameset | .AfterFrameset => {
             if k == 1 { text(mut p, spaces_of(t.data)) }
             if k == 2 {
-                if n == "html" || n == "noframes" { start_body(mut p, t) }
+                if n == "html" || n == "noframes" { start_body(mut p, mut t) }
                 if p.mode == .InFrameset {
-                    if n == "frameset" { let _ = insert(mut p, t) }
-                    if n == "frame" { let _ = leaf(mut p, n, t.attrs.clone()) }
+                    if n == "frameset" { let _ = insert(mut p, mut t) }
+                    if n == "frame" { let _ = leaf(mut p, n, std.mem.take(mut t.attrs)) }
                 }
             }
             if k == 3 && n == "frameset" && p.mode == .InFrameset {
@@ -1205,18 +1205,19 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                 t.data = t.data[w..t.data.len()].clone()
             }
             if k == 2 && n == "html" {
-                start_body(mut p, t)
+                start_body(mut p, mut t)
                 return false
             }
             if k == 2 && n == "col" {
-                let _ = leaf(mut p, n, t.attrs.clone())
+                let _ = leaf(mut p, n, std.mem.take(mut t.attrs))
                 return false
             }
             if k == 2 && n == "template" {
-                let _ = head_tag(mut p, t)
+                let _ = head_tag(mut p, mut t)
                 return false
             }
-            if k == 0 { return false }
+            // The HTML standard ignores the end tag of a `col`.
+            if k == 0 || (k == 3 && n == "col") { return false }
             if tag(p) != "colgroup" { return false }
             pop(mut p)
             p.mode = .InTable
@@ -1225,7 +1226,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         .InTableBody => {
             if k == 2 && (n == "tr" || n == "td" || n == "th") {
                 to_context(mut p, "tbody", "thead", "tfoot")
-                if n == "tr" { let _ = insert(mut p, t) } else { let _ = implicit(mut p, "tr") }
+                if n == "tr" { let _ = insert(mut p, mut t) } else { let _ = implicit(mut p, "tr") }
                 p.mode = .InRow
                 return n != "tr"
             }
@@ -1243,7 +1244,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         .InRow => {
             if k == 2 && (n == "td" || n == "th") {
                 to_context(mut p, "tr", "tr", "tr")
-                let _ = insert(mut p, t)
+                let _ = insert(mut p, mut t)
                 p.fmt.push(NONE)
                 p.mode = .InCell
                 return false
@@ -1279,12 +1280,12 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                 if n == "option" || n == "optgroup" || n == "hr" {
                     if tag(p) == "option" { pop(mut p) }
                     if n != "option" && tag(p) == "optgroup" { pop(mut p) }
-                    let _ = insert(mut p, t)
+                    let _ = insert(mut p, mut t)
                     if n == "hr" { pop(mut p) }
                 } else if n == "html" {
-                    start_body(mut p, t)
+                    start_body(mut p, mut t)
                 } else if n == "script" || n == "template" {
-                    let _ = head_tag(mut p, t)
+                    let _ = head_tag(mut p, mut t)
                 } else if n == "select" || n == "input" || n == "keygen" || n == "textarea" || ends_select(n) && in_open_table(p) {
                     if !close_scoped(mut p, "select", 0) { return false }
                     reset_mode(mut p)
@@ -1340,7 +1341,7 @@ priv fn in_table(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
     if k == 1 && structural {
         let s = t.data.replace("\0", "")
         if space_prefix(s) == s.len() {
-            text(mut p, s)
+            text(mut p, move s)
             return false
         }
     }
@@ -1349,17 +1350,17 @@ priv fn in_table(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             to_context(mut p, "table", "table", "table")
             if n == "caption" {
                 p.fmt.push(NONE)
-                let _ = insert(mut p, t)
+                let _ = insert(mut p, mut t)
                 p.mode = .InCaption
                 return false
             }
             if n == "colgroup" || n == "col" {
-                if n == "col" { let _ = implicit(mut p, "colgroup") } else { let _ = insert(mut p, t) }
+                if n == "col" { let _ = implicit(mut p, "colgroup") } else { let _ = insert(mut p, mut t) }
                 p.mode = .InColumns
                 return n == "col"
             }
             let direct = n == "tbody" || n == "thead" || n == "tfoot"
-            if direct { let _ = insert(mut p, t) } else { let _ = implicit(mut p, "tbody") }
+            if direct { let _ = insert(mut p, mut t) } else { let _ = implicit(mut p, "tbody") }
             p.mode = .InTableBody
             return !direct
         }
@@ -1369,19 +1370,19 @@ priv fn in_table(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             return true
         }
         if n == "style" || n == "script" || n == "template" {
-            let _ = head_tag(mut p, t)
+            let _ = head_tag(mut p, mut t)
             return false
         }
         if n == "input" && t.attrs.len() > 0 {
             for i in 0..t.attrs.len() {
                 if t.attrs[i].name == "type" && t.attrs[i].value == "hidden" {
-                    let _ = leaf(mut p, n, t.attrs.clone())
+                    let _ = leaf(mut p, n, std.mem.take(mut t.attrs))
                     return false
                 }
             }
         }
         if n == "form" {
-            if p.form == NONE { p.form = leaf(mut p, n, t.attrs.clone()) }
+            if p.form == NONE { p.form = leaf(mut p, n, std.mem.take(mut t.attrs)) }
             return false
         }
     }
@@ -1399,7 +1400,7 @@ priv fn in_table(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
 }
 
 /// Handles a token inside svg/math content; false means use the HTML rules.
-priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
+priv fn foreign(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
     let ns = cur_ns(p)
     if ns == 0 { return false }
     if t.kind == 1 {
@@ -1415,7 +1416,7 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
             while cur_ns(p) != 0 && !integration(p) { pop(mut p) }
             return false
         }
-        foreign_start(mut p, t, ns)
+        foreign_start(mut p, mut t, ns)
         return true
     }
     // `</p>` and `</br>` break out of foreign content and are then handled as HTML.
@@ -1480,7 +1481,7 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
             if t.kind == 1 && t.data.starts_with("\n") { t.data = t.data[1..t.data.len()].clone() }
         }
         if p.shadow && t.kind == 3 && t.name == "template" && end_shadow(mut p) { continue }
-        if !foreign(mut p, t) {
+        if !foreign(mut p, mut t) {
             let rounds: u32 = 0
             while step(mut p, mut t) && rounds < 16 { rounds += 1 }
         }
