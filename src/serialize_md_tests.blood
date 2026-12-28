@@ -171,3 +171,66 @@ test "inline code keeps its spaces" {
 test "punctuation-only emphasis leaves no asterisks" {
     assert md("<p>A<em>.</em>B</p>").contains("A.B")
 }
+
+test "md rowspans end with their row group" {
+    let head = "<table><thead><tr><th>s</th><th>m</th></tr></thead>"
+    assert md("${head}<tbody><tr><td rowspan=0>a</td><td>1</td></tr><tr><td>2</td></tr></tbody><tfoot><tr><td>b</td><td>3</td></tr></tfoot></table>") == "| s | m |\n| --- | --- |\n| a | 1 |\n| | 2 |\n| b | 3 |\n"
+    assert md("${head}<tbody><tr><td rowspan=9>a</td><td>1</td></tr></tbody><tbody><tr><td>b</td><td>2</td></tr></tbody></table>") == "| s | m |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n"
+    // Longer than a pipe table is wide, and over a row with no cells of its own.
+    let long = md("${head}<tr><td rowspan=80>a</td><td>0</td></tr>${"<tr><td>1</td></tr>".repeat(78)}<tr><td>9</td></tr></table>")
+    assert long.ends_with("| | 9 |\n")
+    assert md("${head}<tr><td rowspan=2>a</td><td>1</td></tr><tr></tr><tr><td>b</td><td>2</td></tr></table>").ends_with("| b | 2 |\n")
+}
+
+test "md header rows become one" {
+    assert md("<table><thead><tr><th rowspan=2 colspan=2>Site</th><th>Depth</th></tr><tr><th>m</th></tr></thead><tbody><tr><td>A</td><td>B</td><td>2</td></tr></tbody></table>") == "| Site | Site | Depth m |\n| --- | --- | --- |\n| A | B | 2 |\n"
+    assert md("<table><tr><th rowspan=2>S</th><th colspan=2>2020</th></tr><tr><th><a href=/m>May</a></th><th><b>June</b></th></tr><tr><td>A</td><td>1</td><td>2</td></tr></table>") == "| S | 2020 [May](/m) | 2020 **June** |\n| --- | --- | --- |\n| A | 1 | 2 |\n"
+    // A lone label at the left of the body is no header.
+    assert md("<table><tr><th>a</th><th>b</th></tr><tr><th colspan=2>Part</th></tr><tr><td>1</td><td>2</td></tr></table>") == "| a | b |\n| --- | --- |\n| Part | |\n| 1 | 2 |\n"
+    let list = md("<table><thead><tr><th rowspan=2>S</th><th colspan=2>Y</th></tr><tr><th>M</th><th>J</th></tr></thead><tr><td>A</td><td>1</td><td><ul><li>x</li><li>y</li></ul></td></tr></table>")
+    assert list.contains("- - S: A\n  - Y M: 1\n  - Y J: ")
+}
+
+test "md header rows on hostile tables" {
+    let text = "word ".repeat(200)
+    let one = "<table><thead><tr><th colspan=63>${text}</th><th>z</th></tr></thead><tr><td>1</td><td colspan=63>2</td></tr></table>"
+    let src = one.repeat(2000)
+    assert md(src).len() < src.len() * 2 + 300000
+    assert md("<table><tr><th>a</th><th>b</th></tr>${"<tr><td rowspan=65534 colspan=1000>x</td></tr>".repeat(5000)}</table>").len() < 200000
+}
+
+test "md titles keep entities as text" {
+    assert md("<p><a href=/u title=\"A &amp;copy; B & C;\">x</a></p>") == "[x](/u \"A \\&copy; B & C;\")\n"
+    assert md("<p><img src=/i alt=\"&amp;#65;\" title=\"&amp;#65;\"></p>") == "![\\&#65;](/i \"\\&#65;\")\n"
+    assert md("<p><code><a href=/u title=\"&amp;lt;\">x</a></code></p>") == "[`x`](/u \"\\&lt;\")\n"
+}
+
+test "md listings keep blank last lines" {
+    assert md("<pre><code>a\n\nb\n\n</code></pre>") == "```\na\n\nb\n\n```\n"
+    assert md("<pre>a\n\n\n</pre>") == "```\na\n\n\n```\n"
+    assert md("<pre>a</pre>") == "```\na\n```\n"
+    assert md("<pre>a&#13;&#10;&#13;&#10;</pre>") == "```\na\n\n```\n"
+    assert md("<pre>\n\n\n</pre>") == ""
+}
+
+test "md markers around a table start inside its cells" {
+    assert md("<b><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td></td></tr></table></b>") == "| **a** | **b** |\n| --- | --- |\n| **c** | |\n"
+}
+
+test "md dollar signs cannot pair with one in code, a title or an address" {
+    assert md("<p>$$5 and <code>$$HOME</code></p>") == "\\$$5 and `$$HOME`\n"
+    assert md("<p>$$5 <a href=\"/u?$$x\">b</a></p>") == "\\$$5 [b](/u?$$x)\n"
+    assert md("<p>$$5 <a href=/u title=\"$$x\">b</a></p>") == "\\$$5 [b](/u \"$$x\")\n"
+    assert md("<p>$$5 and $$10</p><pre>$$HOME</pre>").starts_with("$$5 and $$10\n")
+    assert md("<p>w<i>$$5w</i>w</p>") == "w\\$$*5w*w\n"
+}
+
+test "md column labels are not block syntax" {
+    let out = md("<table><tr><th>&gt; 5 m</th><th># h</th></tr><tr><td><ul><li>x</li><li>y</li></ul></td><td>b</td></tr></table>")
+    assert out.contains("- \\> 5 m: ")
+    assert out.contains("- \\# h: b")
+}
+
+test "md a star moved out of emphasis stays text" {
+    assert md("<p>w67<i>* |w68</i>w69</p>") == "w67\\* *|w68*w69\n"
+}

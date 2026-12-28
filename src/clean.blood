@@ -1427,6 +1427,18 @@ priv fn clean_classes(mut d: bleedability.types.Doc, article: u32) {
             let kept = std.bytes.Bytes.new()
             let value = own(bleedability.arena.attr(d, n, "class"))
             for word in value.split_whitespace() {
+                // GitHub names the language on the box around the listing.
+                if !d.tune.compat && word.starts_with("highlight-source-") && word.len() > 17 {
+                    let name = "language-${word[17..word.len()]}"
+                    let pre = if code { n } else { bleedability.arena.first_element(d, n) }
+                    if code {
+                        if !kept.is_empty() { kept.push_byte(' ') }
+                        kept.push_str(name)
+                    } else if pre != bleedability.types.NONE && bleedability.arena.is_tag(d, pre, "pre") {
+                        let old = own(bleedability.arena.attr(d, pre, "class"))
+                        if !old.contains("lang") && !old.contains("highlight-source-") { bleedability.arena.set_attr(mut d, pre, "class", "$old $name") }
+                    }
+                }
                 let preserved = false
                 for i in 0..d.tune.preserve_classes.len() {
                     if (d.tune.preserve_classes.get_cloned(i) ?? "") == word { preserved = true }
