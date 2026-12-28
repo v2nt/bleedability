@@ -306,13 +306,24 @@ priv fn word_count(s: str) -> u64 {
     count
 }
 
-/// Byte width of the title separator character at `i` (`| - \ / > »`), or 0.
+/// Byte width of the title separator character at `i` (`| - – — \ / > »`), or 0.
 priv fn sep_at(s: str, i: u64) -> u64 {
     if i >= s.len() { return 0 }
     let c = s.byte(i)
     if c == '|' || c == '-' || c == '\\' || c == '/' || c == '>' { return 1 }
     if c == 0xc2 && i + 1 < s.len() && s.byte(i + 1) == 0xbb { return 2 }
+    if c == 0xe2 && i + 2 < s.len() && s.byte(i + 1) == 0x80 && (s.byte(i + 2) == 0x93 || s.byte(i + 2) == 0x94) { return 3 }
     0
+}
+
+/// Byte width of a separator with white space on both sides at `i`, or 0.
+priv fn spaced_sep_at(s: str, i: u64) -> u64 {
+    let before = space_at(s, i)
+    if before == 0 { return 0 }
+    let sep = sep_at(s, i + before)
+    if sep == 0 { return 0 }
+    let after = space_at(s, i + before + sep)
+    if after == 0 { 0 } else { before + sep + after }
 }
 
 /// `document.title`: the first non-SVG `title`, ASCII whitespace collapsed.
@@ -350,16 +361,17 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
     let hierarchical = false
 
     let last = orig.len()
+    let free: u64 = 0
     let i: u64 = 0
     while i < orig.len() {
-        if orig.byte(i) == ' ' {
-            let w = sep_at(orig, i + 1)
-            if w > 0 && i + 1 + w < orig.len() && orig.byte(i + 1 + w) == ' ' {
+        let w = spaced_sep_at(orig, i)
+        if w > 0 {
+            let c = orig.byte(i + space_at(orig, i))
+            if c != '|' && c != '-' && c != 0xe2 { hierarchical = true }
+            // Matches do not overlap, but the test for hierarchical separators sees every one.
+            if i >= free {
                 last = i
-                let c = orig.byte(i + 1)
-                if c != '|' && c != '-' { hierarchical = true }
-                i += w + 2
-                continue
+                free = i + w
             }
         }
         i += 1
@@ -410,7 +422,7 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
         let bare = std.bytes.Bytes.with_capacity(orig.len())
         let k: u64 = 0
         while k < orig.len() {
-            let w = sep_at(orig, k)
+            let w = spaced_sep_at(orig, k)
             if w > 0 {
                 k += w
                 continue

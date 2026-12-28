@@ -23,7 +23,7 @@ pub fn is_unlikely(s: str) -> bool {
     has_any(lower(s), "-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote")
 }
 /// REGEXPS.okMaybeItsACandidate.
-pub fn is_ok_maybe(s: str) -> bool { has_any(lower(s), "and|article|body|column|content|main|shadow") }
+pub fn is_ok_maybe(s: str) -> bool { has_any(lower(s), "and|article|body|column|content|main|mathjax|shadow") }
 /// REGEXPS.byline.
 pub fn is_byline(s: str) -> bool { has_any(lower(s), "byline|author|dateline|writtenby|p-author") }
 
@@ -54,7 +54,7 @@ priv fn word_at(s: str, at: u64, w: str) -> bool {
 pub fn is_video(s: str) -> bool {
     let l = lower(s)
     if !l.contains("//") { return false }
-    for host in "dailymotion.com|youtube.com|youtube-nocookie.com|player.vimeo.com|v.qq.com|archive.org|upload.wikimedia.org|player.twitch.tv".split("|") {
+    for host in "dailymotion.com|youtube.com|youtube-nocookie.com|player.vimeo.com|v.qq.com|bilibili.com|live.bilibili.com|archive.org|upload.wikimedia.org|player.twitch.tv".split("|") {
         if l.contains("//${host}") || l.contains("//www.${host}") { return true }
     }
     false

@@ -190,25 +190,29 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     out
 }
 
-/// Puts each run of phrasing content inside a DIV into its own paragraph.
+/// Puts each run of phrasing content inside a DIV into its own paragraph, without the white space around it.
 priv fn wrap_phrasing(mut d: bleedability.types.Doc, div: u32) {
-    let p = bleedability.types.NONE
     let child = bleedability.arena.first_child(d, div)
     while child != bleedability.types.NONE {
-        let next = bleedability.arena.next_sibling(d, child)
-        if bleedability.heuristics.is_phrasing(d, child) {
+        if !bleedability.heuristics.is_phrasing(d, child) {
+            child = bleedability.arena.next_sibling(d, child)
+            continue
+        }
+        let p = bleedability.types.NONE
+        while child != bleedability.types.NONE && bleedability.heuristics.is_phrasing(d, child) {
+            let next = bleedability.arena.next_sibling(d, child)
             if p != bleedability.types.NONE {
                 bleedability.arena.append(mut d, p, child)
-            } else if !bleedability.heuristics.is_whitespace(d, child) {
+            } else if bleedability.heuristics.is_whitespace(d, child) {
+                bleedability.arena.detach(mut d, child)
+            } else {
                 p = bleedability.arena.new_element(mut d, "p")
                 bleedability.arena.replace(mut d, child, p)
                 bleedability.arena.append(mut d, p, child)
             }
-        } else if p != bleedability.types.NONE {
-            trim_tail(mut d, p)
-            p = bleedability.types.NONE
+            child = next
         }
-        child = next
+        if p != bleedability.types.NONE { trim_tail(mut d, p) }
     }
 }
 

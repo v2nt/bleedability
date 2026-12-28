@@ -116,7 +116,8 @@ test "title separators" {
     assert title_of("One two three four five | Site", "", "h1") == "One two three four five"
     assert title_of("Site » A much longer article name here", "", "h1") == "A much longer article name here"
     assert title_of("  Short   one - Site ", "", "h1") == "Short one - Site"
-    assert title_of("Alpha beta gamma delta / Site", "", "h1") == "Alpha beta gamma delta"
+    assert title_of("Alpha beta gamma delta / Site", "", "h1") == "Alpha beta gamma delta / Site"
+    assert title_of("One two three four five – Site", "", "h1") == "One two three four five"
     assert title_of("Alpha beta gamma delta | Site", "", "h1") == "Alpha beta gamma delta | Site"
 }
 

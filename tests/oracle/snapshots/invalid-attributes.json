@@ -7,7 +7,7 @@
   "excerpt": "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
   "lang": null,
   "dir": null,
-  "length": 156,
-  "textContent": "\n                        \n                            Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n                        \n                    ",
-  "content": "<div id=\"readability-page-1\" class=\"page\"><div \"=\"\">\n                        <p>\n                            Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n                        </p>\n                    </div></div>"
+  "length": 110,
+  "textContent": "\n                            Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n                        ",
+  "content": "<div id=\"readability-page-1\" class=\"page\"><div \"=\"\"><p>\n                            Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n                        </p></div></div>"
 }
