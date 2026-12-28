@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a crash, CLI issue, incorrect exit code, or build problem
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version and OS
+      placeholder: v0.1.0, macOS arm64
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact command, flags, and minimal input.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error output or stderr
+      render: shell
