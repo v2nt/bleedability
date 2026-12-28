@@ -801,3 +801,12 @@ test "the headline of the next article is left out" {
     assert a.text.contains("real prose")
     assert !a.text.contains("Another headline")
 }
+
+test "the one article in main is kept whole when a section of it wins" {
+    let words = "Install the package, set the key, and call the client from your own code, as shown here. "
+    let step = "<div class=b><h2>Step</h2><ul>${"<li>$words</li>".repeat(3)}</ul></div>"
+    let html = "<body><main><article><div class=b><h2>First</h2><ul><li>Opening words, $words</li></ul></div>${step.repeat(8)}<div class=c><div class=d><div class=e><h2>Last</h2><p>Closing words, $words</p><p>$words</p></div></div></div></article><div class=more><a href=/x>Something else to read</a></div></main></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("Opening words")
+    assert a.text.contains("Closing words")
+}

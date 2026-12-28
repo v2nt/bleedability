@@ -829,6 +829,16 @@ priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: 
     a
 }
 
+/// Whether `wide` holds far more text than `top`, and `top` is not a short article among links and
+/// comments, which holds the prose already.
+priv fn outweighs(long: Vec<u64>, text: Vec<u64>, wide: u32, top: u32, inside: bool) -> bool {
+    let all = text[wide.to_u64()]
+    let mine = if inside { text[top.to_u64()] } else { 0 }
+    if all < 500 || mine * 4 >= all { return false }
+    let prose = long[top.to_u64()]
+    prose < 300 || prose * 3 < long[wide.to_u64()] * 2
+}
+
 /// Moves to the page's one `main`, or else to the parent of a row of like entries, when the winner holds
 /// only a small part of its text: one card of a list, one section of many or one post of a thread.
 priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, top: u32) -> u32 {
@@ -837,16 +847,20 @@ priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, p
     // A winner outside `main` is a notice or a panel, and what it lies in stays furniture.
     let inner = if main == bleedability.types.NONE || within(d, top, main) { top } else { bleedability.types.NONE }
     let Prose { long, text, .. } = measure_prose(d, f, page, inner)
-    let wide = if main != bleedability.types.NONE { main } else { entries(d, text, page, top) }
+    let wide = bleedability.types.NONE
+    if main != bleedability.types.NONE && outweighs(long, text, main, top, inner != bleedability.types.NONE) {
+        wide = main
+        if inner != bleedability.types.NONE {
+            let story = lone_story(d, text, main, top)
+            if story != bleedability.types.NONE { wide = if outweighs(long, text, story, top, true) { story } else { bleedability.types.NONE } }
+        }
+    }
+    if wide == bleedability.types.NONE && inner != bleedability.types.NONE {
+        wide = entries(d, text, page, top)
+        if wide != bleedability.types.NONE && !(text[wide.to_u64()] >= 500 && text[top.to_u64()] * 4 < text[wide.to_u64()]) { return top }
+    }
     if wide == bleedability.types.NONE { return top }
-    let inside = within(d, top, wide)
-    let all = text[wide.to_u64()]
-    let mine = if inside { text[top.to_u64()] } else { 0 }
-    if all < 500 || mine * 4 >= all { return top }
-    // A short article among links and comments holds the prose already.
-    let prose = long[top.to_u64()]
-    if prose >= 300 && prose * 3 >= long[wide.to_u64()] * 2 { return top }
-    if inside && main != bleedability.types.NONE && is_lone_story(d, text, main, top) { return top }
+    let inside = inner != bleedability.types.NONE
     drop_furniture(mut d, f, wide, if inside { top } else { wide })
     if !d.nodes[wide.to_u64()].scored { initialize(mut d, wide, f) }
     wide
@@ -876,22 +890,22 @@ priv fn entries(d: bleedability.types.Doc, text: Vec<u64>, page: u32, top: u32) 
     bleedability.types.NONE
 }
 
-/// Whether `top` is the text of the one post in `main`: what surrounds it is comments and links.
-priv fn is_lone_story(d: bleedability.types.Doc, text: Vec<u64>, main: u32, top: u32) -> bool {
+/// The one post in `main` that `top` belongs to, or NONE: what surrounds it is comments and links.
+priv fn lone_story(d: bleedability.types.Doc, text: Vec<u64>, main: u32, top: u32) -> u32 {
     let a = top
     while a != main {
         if is_story(d, a) || !body_name(d, a).is_empty() {
             let mine = first_class(d, a)
             let c = bleedability.arena.next_in(d, main, main)
             while c != bleedability.types.NONE {
-                if c != a && text[c.to_u64()] > 0 && bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == bleedability.arena.tag_of(d, a) && first_class(d, c) == mine { return false }
+                if c != a && text[c.to_u64()] > 0 && bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == bleedability.arena.tag_of(d, a) && first_class(d, c) == mine { return bleedability.types.NONE }
                 c = bleedability.arena.next_in(d, main, c)
             }
-            return true
+            return a
         }
         a = bleedability.arena.parent(d, a)
     }
-    false
+    bleedability.types.NONE
 }
 
 /// The page's `main` element or landmark, or NONE without one or with several.
