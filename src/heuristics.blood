@@ -310,11 +310,64 @@ pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 {
     if total == 0 { return 0.0 }
     let links = 0.0
     for i in 0..parts.len() {
-        let href: view str = bleedability.arena.attr(d, parts[i].node, "href")
-        let coefficient = if href.len() > 1 && href.byte(0) == '#' { 0.3 } else { 1.0 }
-        links += parts[i].len.to_f64() * coefficient
+        links += parts[i].len.to_f64() * link_weight(d, parts[i].node)
     }
     links / total.to_f64()
+}
+
+/// What the conditional cleaning rules measure below one element.
+pub struct Survey {
+    pub length: u64 = 0
+    /// Summed `inner_len` of all lists, headings and text-holding elements; nested ones count again.
+    pub lists: u64 = 0
+    pub headings: u64 = 0
+    pub texts: u64 = 0
+    pub p: u64 = 0
+    pub img: u64 = 0
+    pub li: u64 = 0
+    pub input: u64 = 0
+    pub embeds: Vec<u32> = []
+    pub link_density: f64 = 0.0
+}
+
+/// Everything in `Survey` from one walk, instead of one walk per number.
+pub fn survey(d: bleedability.types.Doc, root: u32) -> Survey {
+    let parts: Vec<Part> = []
+    let s = Survey {}
+    s.length = inner_parts(d, root, "|a|p|img|li|input|ul|ol|h1|h2|h3|h4|h5|h6|object|embed|iframe|span|td|blockquote|dl|div|pre|table|", mut parts)
+    let links = 0.0
+    for i in 0..parts.len() {
+        let n = parts[i].node
+        let len = parts[i].len
+        let tag: view str = d.nodes[n.to_u64()].tag
+        if tag == "a" {
+            links += len.to_f64() * link_weight(d, n)
+        } else if tag == "input" {
+            s.input += 1
+        } else if bleedability.arena.listed("|object|embed|iframe|", tag) {
+            s.embeds.push(n)
+        } else if bleedability.arena.listed("|h1|h2|h3|h4|h5|h6|", tag) {
+            s.headings += len
+        } else {
+            s.texts += len
+            if tag == "p" {
+                s.p += 1
+            } else if tag == "img" {
+                s.img += 1
+            } else if tag == "li" {
+                s.li += 1
+            } else if tag == "ul" || tag == "ol" {
+                s.lists += len
+            }
+        }
+    }
+    if s.length > 0 { s.link_density = links / s.length.to_f64() }
+    s
+}
+
+priv fn link_weight(d: bleedability.types.Doc, n: u32) -> f64 {
+    let href: view str = bleedability.arena.attr(d, n, "href")
+    if href.len() > 1 && href.byte(0) == '#' { 0.3 } else { 1.0 }
 }
 
 /// Readability _getTextDensity; `tags` is `|`-delimited on both ends, e.g. `|h1|h2|`.

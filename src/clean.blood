@@ -440,30 +440,23 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }
-    let length = bleedability.heuristics.inner_len(d, node)
-    let is_list = tag == "ul" || tag == "ol"
-    if !is_list && length > 0 {
-        let listed: u64 = 0
-        for list in elements(d, node, "|ul|ol|") {
-            listed += bleedability.heuristics.inner_len(d, list)
-        }
-        is_list = listed.to_f64() / length.to_f64() > 0.9
-    }
-    let p = count_tag(d, node, "p")
-    let img = count_tag(d, node, "img")
-    let lis = count_tag(d, node, "li")
+    let seen = bleedability.heuristics.survey(d, node)
+    let length = seen.length
+    let is_list = tag == "ul" || tag == "ol" || (length > 0 && seen.lists.to_f64() / length.to_f64() > 0.9)
+    let p = seen.p
+    let img = seen.img
+    let lis = seen.li
     let li = lis.to_i64() - 100
-    let input = count_tag(d, node, "input")
-    let heading_density = bleedability.heuristics.text_density(d, node, "|h1|h2|h3|h4|h5|h6|")
-    let embeds: u64 = 0
-    for e in elements(d, node, "|object|embed|iframe|") {
+    let input = seen.input
+    let heading_density = if length > 0 { seen.headings.to_f64() / length.to_f64() } else { 0.0 }
+    let embeds = seen.embeds.len()
+    for e in seen.embeds {
         if is_allowed_embed(d, e) { return false }
-        embeds += 1
     }
     // The longest ad or loading word is well under 40 UTF-16 units.
     if length > 0 && length < 40 && is_ad_or_loading(bleedability.arena.inner_text(d, node)) { return true }
-    let link_density = bleedability.heuristics.link_density(d, node)
-    let text_density = bleedability.heuristics.text_density(d, node, "|span|li|td|blockquote|dl|div|img|ol|p|pre|table|ul|")
+    let link_density = seen.link_density
+    let text_density = if length > 0 { seen.texts.to_f64() / length.to_f64() } else { 0.0 }
     let figure_child = bleedability.heuristics.has_ancestor(d, node, "figure", 3)
     let remove = (!figure_child && img > 1 && p.to_f64() / img.to_f64() < 0.5) || (!is_list && li > p.to_i64()) || input > p / 3 || (!is_list && !figure_child && heading_density < 0.9 && length < 25 && (img == 0 || img > 2) && link_density > 0.0) || (!is_list && weight < 25.0 && link_density > 0.2 + d.tune.link_density_modifier) || (weight >= 25.0 && link_density > 0.5 + d.tune.link_density_modifier) || (embeds == 1 && length < 75) || embeds > 1 || (img == 0 && text_density == 0.0)
     if is_list && remove {
