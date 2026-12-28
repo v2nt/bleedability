@@ -64,6 +64,8 @@ pub struct Tune {
     pub keep_classes: bool = false
     /// Class names kept besides `page` (Readability classesToPreserve).
     pub preserve_classes: Vec<str> = []
+    /// Keep the comments under an article (default mode only).
+    pub keep_comments: bool = false
     pub json_ld: bool = true
     /// More host names whose embeds are kept, besides the built-in list.
     pub video_hosts: Vec<str> = []

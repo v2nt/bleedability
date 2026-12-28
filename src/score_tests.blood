@@ -253,3 +253,81 @@ test "a story beside a short section stays alone" {
     let html = "<article><h2>Story</h2><p>${sentence(8)}</p><p>${sentence(8)}</p><p>${sentence(8)}</p></article><div class=\"row1\"><h2>Other</h2><p>Othermarker ${sentence(1)}</p></div>"
     assert !full(html, false).contains("Othermarker")
 }
+
+/// A thread in nested tables, as a link and discussion site writes it.
+priv fn table_thread(post: str, replies: u64) -> str {
+    let rows = ""
+    for i in 0..replies {
+        rows = "${rows}<tr class=\"athing comtr\" id=\"$i\"><td><table><tr><td class=\"votelinks\"><a href=\"/vote\">up</a></td><td class=\"default\"><span class=\"comhead\"><a href=\"/u\">user$i</a> 2 hours ago</span><div class=\"comment\"><div class=\"commtext c00\">Reply$i ${sentence(4)}</div></div></td></tr></table></td></tr>"
+    }
+    "<center><table id=\"main\"><tr><td><table class=\"fatitem\"><tr class=\"athing submission\"><td class=\"title\"><a href=\"/item\">Ask: what do you read?</a></td></tr><tr><td><div class=\"toptext\">Openingpost ${post}</div></td></tr></table><table class=\"comment-tree\">$rows</table></td></tr></table></center>"
+}
+
+test "the replies of a thread are kept with its opening post" {
+    let got = full(table_thread("<p>${sentence(10)}</p><p>${sentence(4)}</p>", 20), false)
+    assert got.contains("Openingpost") && got.contains("Reply0 ") && got.contains("Reply19 ")
+    assert !full(table_thread("<p>${sentence(10)}</p><p>${sentence(4)}</p>", 20), true).contains("Reply19 ")
+}
+
+test "nested replies in lists are kept with the opening post" {
+    let tree = ""
+    for i in 0..12 {
+        tree = "<li class=\"comments_subtree\"><div class=\"comment\"><div class=\"byline\"><a href=\"/u\">user$i</a></div><div class=\"comment_text\"><p>Reply$i ${sentence(4)}</p></div></div><ol class=\"comments\">$tree</ol></li>"
+    }
+    let got = full("<main><div class=\"story_content\"><h1><a href=\"/s\">A story</a></h1><div class=\"story_text\"><p>Openingpost ${sentence(9)}</p></div></div><ol class=\"comments\">$tree</ol></main>", false)
+    assert got.contains("Openingpost") && got.contains("Reply0 ") && got.contains("Reply11 ")
+}
+
+test "comments under an article still go" {
+    let notes = ""
+    for i in 0..20 {
+        notes = "${notes}<li class=\"comment\"><div class=\"comment-body\"><p>Reply$i ${sentence(4)}</p></div></li>"
+    }
+    let post = "<p>Openingpost ${sentence(8)}</p><p>${sentence(8)}</p>"
+    let list = "<h3>20 Comments</h3><ol class=\"commentlist\">$notes</ol>"
+    // Marked as an article, or long without a mark.
+    let marked = full("<div id=\"wrap\"><article>$post</article>$list</div>", false)
+    assert marked.contains("Openingpost") && !marked.contains("Reply1 ")
+    let named = full("<div id=\"wrap\"><div class=\"entry-content\">$post</div>$list</div>", false)
+    assert named.contains("Openingpost") && !named.contains("Reply1 ")
+    let long = full("<div id=\"wrap\"><div id=\"text\">$post$post$post$post</div>$list</div>", false)
+    assert long.contains("Openingpost") && !long.contains("Reply1 ")
+}
+
+test "tooltips, opened menus and speech-only labels are not text, not in compat" {
+    let bar = "<div class=\"bar\"><span role=\"tooltip\">Tipmarker</span><span class=\"sr-only\">Speechmarker</span><div class=\"dropdown-menu\"><span>Menumarker</span></div> commented</div>"
+    let body = "<div class=\"post\"><p>${sentence(6)}</p>$bar<p>${sentence(6)}</p><h2 class=\"sr-only\">Headmarker</h2><p>${sentence(6)}</p></div>"
+    let got = full(body, false)
+    assert !got.contains("Tipmarker") && !got.contains("Speechmarker") && !got.contains("Menumarker")
+    assert full(body, true).contains("Tipmarker") && full(body, true).contains("Speechmarker")
+}
+
+test "a front page does not open with skip links and menus, not in compat" {
+    let links = ""
+    for i in 0..12 {
+        links = "${links}<li><a href=\"/s$i\">Menumarker$i</a></li>"
+    }
+    let stories = ""
+    for i in 0..12 {
+        stories = "${stories}<section><div><a href=\"/n$i\"><h2>Story number $i</h2><p>Storymarker$i ${sentence(1)}</p></a></div></section>"
+    }
+    let html = "<div id=\"next\"><div><a href=\"#main\">Skip to content</a></div><nav><ul>$links</ul></nav><main id=\"main\">$stories</main></div>"
+    let got = full(html, false)
+    assert got.contains("Storymarker0") && got.contains("Storymarker11") && !got.contains("Menumarker") && !got.contains("Skip to")
+    assert full(html, true).contains("Skip to")
+}
+
+test "comments under an article stay when asked for" {
+    let notes = ""
+    for i in 0..3 {
+        notes = "${notes}<li class=\"comment\"><div class=\"comment-body\"><p>Reply$i ${sentence(4)}</p></div></li>"
+    }
+    let o = bleedability.types.Options { url: "https://site.test/post" }
+    let html = "<html><body><div id=\"wrap\"><article><p>Openingpost ${sentence(8)}</p><p>${sentence(8)}</p></article><h3>3 Comments</h3><ol class=\"commentlist\">$notes</ol></div></body></html>"
+    assert !bleedability.extract.extract(html, o).content.contains("Reply1 ")
+    o.tune.keep_comments = true
+    let got = bleedability.extract.extract(html, o).content
+    assert got.contains("Openingpost") && got.contains("Reply0 ") && got.contains("Reply2 ")
+    o.tune.compat = true
+    assert !bleedability.extract.extract(html, o).content.contains("Reply1 ")
+}

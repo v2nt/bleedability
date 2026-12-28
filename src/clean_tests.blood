@@ -671,3 +671,42 @@ test "a short block named after a page control goes, a long one stays, not in co
     assert !page_with(short, "", false).content.contains("Toolmarker") && page_with(short, "", true).content.contains("Toolmarker")
     assert page_with("<div class=\"signature\"><p>Longmarker ${PROSE} ${PROSE}${PROSE}${PROSE}${PROSE}</p>${PROSE}${PROSE}${PROSE}</div>", "", false).content.contains("Longmarker")
 }
+
+priv fn without_images(caption: str, compat: bool) -> str {
+    let o = bleedability.types.Options { url: "https://site.test/post", keep_images: false }
+    o.tune.compat = compat
+    let figure = "<figure><img src=\"/a.png\" alt=\"chart\"><figcaption>${caption}</figcaption></figure>"
+    bleedability.extract.extract("<html><head><title>A page about things</title></head><body><article>${PROSE}${PROSE}${PROSE}${figure}${PROSE}${PROSE}</article></body></html>", o).content
+}
+
+test "without images a caption that says something stays, not in compat" {
+    assert without_images("Revenue doubled in Q4.", false).contains("Revenue doubled in Q4.")
+    assert !without_images("Revenue doubled in Q4.", false).contains("<img")
+    assert !without_images("Revenue doubled in Q4.", true).contains("Revenue")
+    assert without_images("The harbour at dusk. Photo: Ann Example", false).contains("harbour")
+}
+
+test "without images a caption that is only a credit, or empty, goes with the figure" {
+    for credit in ["Photo: Ann Example", "Image credit: Example Agency", "Ann Example/Getty Images", "<span class=\"credit\">Ann Example</span>", " "] {
+        assert !without_images(credit, false).contains("<fig") && !without_images(credit, false).contains("Example")
+    }
+}
+
+priv fn with_classes(body: str, all: bool, compat: bool) -> str {
+    let o = bleedability.types.Options { url: "https://site.test/post" }
+    o.tune.compat = compat
+    o.tune.keep_classes = all
+    o.tune.preserve_classes = ["keepme"]
+    bleedability.extract.extract("<html><head><title>A page about things</title></head><body><article>${PROSE}${PROSE}${PROSE}${body}${PROSE}${PROSE}</article></body></html>", o).content
+}
+
+test "a wanted class moves to what replaces its wrapper, not in compat" {
+    let single = "<div class=\"keepme mydrop\"><p>Extra prose paragraph.</p></div>"
+    assert with_classes(single, false, false).contains("<p class=\"keepme\">Extra")
+    assert with_classes(single, true, false).contains("<p class=\"keepme mydrop\">Extra")
+    assert !with_classes(single, false, true).contains("keepme")
+    let nested = "<div class=\"outer\"><div class=\"keepme inner\"><p>Extra prose paragraph.</p><p>And another.</p></div></div>"
+    assert with_classes(nested, false, false).contains("<div class=\"keepme\">")
+    assert with_classes(nested, true, false).contains("class=\"outer keepme inner\"")
+    assert !with_classes(nested, false, true).contains("keepme")
+}

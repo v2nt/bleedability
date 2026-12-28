@@ -86,8 +86,14 @@ priv struct Replies {
     until: u64 = 0
 }
 
+/// Marked as a comment or an answer in schema.org terms.
+priv fn is_reply_item(d: bleedability.types.Doc, n: u32) -> bool {
+    let item = bleedability.arena.attr(d, n, "itemprop")
+    item == "comment" || item == "suggestedAnswer" || item == "acceptedAnswer"
+}
+
 priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") && bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")), REPLIES)
+    bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") && (is_reply_item(d, n) || bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")), REPLIES))
 }
 
 /// The block of a page that is a discussion: its replies hold most of the text and no part is marked as an
@@ -133,14 +139,15 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
         kinds[at].total += text[c.to_u64()]
     }
     let best = kinds.len()
+    let least: u64 = if d.tune.keep_comments { 1 } else { 4 }
     for i in 0..kinds.len() {
-        if kinds[i].count >= 4 && (best == kinds.len() || kinds[i].total > kinds[best].total) { best = i }
+        if kinds[i].count >= least && (best == kinds.len() || kinds[i].total > kinds[best].total) { best = i }
     }
     if best == kinds.len() { return bleedability.types.NONE }
     let total = kinds[best].total
     // A long text beside the replies is an article with comments unless they dwarf it.
     let rest = text[page.to_u64()] - total
-    if total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest { return bleedability.types.NONE }
+    if !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
     let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let until: u64 = 0
     let story: u64 = 0
@@ -155,7 +162,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
             if text[c.to_u64()] >= 200 { story = text[c.to_u64()] }
         }
     }
-    if story > 0 { return bleedability.types.NONE }
+    if story > 0 && !d.tune.keep_comments { return bleedability.types.NONE }
     k = order.len()
     while k > 1 {
         k -= 1
@@ -166,10 +173,12 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
         if held[order[i].to_u64()] == kinds[best].count { root = order[i] }
     }
     // The opening post stands beside the replies, a few wrappers up.
+    // Asked to keep comments, the article is most of what is beside them.
+    let beside: u64 = if d.tune.keep_comments && rest / 2 > 80 { rest / 2 } else { 80 }
     let a = root
     while a != page && bleedability.arena.parent(d, a) != page {
         a = bleedability.arena.parent(d, a)
-        if text[a.to_u64()] - text[root.to_u64()] >= 80 {
+        if text[a.to_u64()] - text[root.to_u64()] >= beside {
             root = a
             break
         }
@@ -730,6 +739,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             // A footnote block keeps its wrapper, whose class is what marks it as one.
             if !(modern && names_notes(d, node)) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
                 let only = bleedability.arena.first_element(d, node)
+                bleedability.clean.carry_classes(mut d, node, only)
                 bleedability.arena.replace(mut d, node, only)
                 if modern && bleedability.arena.has_attr(d, node, "id") && !bleedability.arena.has_attr(d, only, "id") {
                     let id = bleedability.arena.attr(d, node, "id").to_owned()

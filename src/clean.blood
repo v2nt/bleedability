@@ -1396,6 +1396,8 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) -> Vec<(str
             }
             if bleedability.heuristics.has_single_tag(d, node, "div") || bleedability.heuristics.has_single_tag(d, node, "section") {
                 let child = bleedability.arena.first_element(d, node)
+                carry_classes(mut d, node, child)
+                let carried = own(bleedability.arena.attr(d, child, CARRIED))
                 for i in 0..d.nodes[node.to_u64()].attrs.len() {
                     let name = d.nodes[node.to_u64()].attrs[i].name.clone()
                     let value = d.nodes[node.to_u64()].attrs[i].value.clone()
@@ -1406,6 +1408,7 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) -> Vec<(str
                         d.limits |= bleedability.types.LIMIT_ATTRS
                     }
                 }
+                if carried != "" { bleedability.arena.set_attr(mut d, child, CARRIED, carried) }
                 bleedability.arena.replace(mut d, node, child)
                 node = child
                 continue
@@ -1416,6 +1419,59 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) -> Vec<(str
         node = bleedability.arena.next_in(d, article, node)
     }
     lost
+}
+
+/// Holds the classes of replaced wrappers until `clean_classes`, out of sight of the rules that read classes.
+priv const CARRIED: str = "readability-classes"
+
+/// Whether the caller asked for class `word`.
+priv fn is_wanted(d: bleedability.types.Doc, word: str) -> bool {
+    if d.tune.keep_classes { return true }
+    for i in 0..d.tune.preserve_classes.len() {
+        if (d.tune.preserve_classes.get_cloned(i) ?? "") == word { return true }
+    }
+    false
+}
+
+/// Default mode: notes on `to` the classes the caller wants kept of `from`, which `to` is about to replace,
+/// and its own. At most 32 per element, so that a deep chain of wrappers stays cheap.
+pub fn carry_classes(mut d: bleedability.types.Doc, from: u32, to: u32) {
+    if d.tune.compat || (!d.tune.keep_classes && d.tune.preserve_classes.is_empty()) { return }
+    let kept = ""
+    let count: u64 = 0
+    for text in [own(bleedability.arena.attr(d, from, "class")), own(bleedability.arena.attr(d, from, CARRIED)), own(bleedability.arena.attr(d, to, "class")), own(bleedability.arena.attr(d, to, CARRIED))] {
+        for word in text.split_whitespace() {
+            if count < 32 && word.len() <= 200 && is_wanted(d, word) && !" ${kept} ".contains(" ${word} ") {
+                kept = if kept == "" { word.clone() } else { "${kept} ${word}" }
+                count += 1
+            }
+        }
+    }
+    if kept != "" { bleedability.arena.set_attr(mut d, to, CARRIED, kept) }
+}
+
+/// Gives the elements the classes `carry_classes` noted, and takes back the mark of a thread.
+priv fn settle_classes(mut d: bleedability.types.Doc, article: u32) {
+    let n = article
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) {
+            let value = own(bleedability.arena.attr(d, n, "class"))
+            let bare = if value.starts_with("readability-thread ") { "${value[19..value.len()]}" } else { value.clone() }
+            let carried = own(bleedability.arena.attr(d, n, CARRIED))
+            if carried != "" {
+                for word in carried.split_whitespace() {
+                    if !" ${bare} ".contains(" ${word} ") { bare = if bare == "" { word.clone() } else { "${bare} ${word}" } }
+                }
+                bleedability.arena.remove_attr(mut d, n, CARRIED)
+            }
+            if bare == "" && value != "" {
+                bleedability.arena.remove_attr(mut d, n, "class")
+            } else if bare != value {
+                bleedability.arena.set_attr(mut d, n, "class", bare)
+            }
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
 }
 
 /// Readability _cleanClasses, also keeping code-language classes on pre and code.
@@ -1502,7 +1558,39 @@ priv fn sanitize(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
-/// Removes images, then the figures (captions included) and paragraphs that held nothing else.
+/// A line that only names who made or owns a picture.
+priv fn is_credit(text: str) -> bool {
+    let t = bleedability.heuristics.lower(text.trim())
+    // A sentence before or after the credit makes it a caption.
+    if t.len() > 120 || t.contains(". ") { return false }
+    for start in "photo:|photo by|photos by|photos:|photo credit|photo courtesy|photograph by|photograph:|photography by|image:|images:|image by|image credit|image courtesy|image source|picture:|picture by|credit:|credits:|source:|courtesy of|copyright|©|(c) |illustration by|illustration:|via ".split("|") {
+        if t.starts_with(start) { return true }
+    }
+    let words: u64 = 0
+    for w in t.split(" ") {
+        if w != "" { words += 1 }
+    }
+    words <= 6 && bleedability.heuristics.has_any(t, "getty images|shutterstock|istock|unsplash|/reuters|/ reuters|/afp|/ afp|/ap|ap photo")
+}
+
+/// A `figcaption` with words of its own: more than a credit, or a block named as one.
+priv fn tells_something(d: bleedability.types.Doc, caption: u32) -> bool {
+    let said = ""
+    let n = bleedability.arena.next_in(d, caption, caption)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && bleedability.heuristics.has_any(label_of(d, n), "credit|copyright|photographer|byline|source") {
+            n = bleedability.arena.next_skip(d, caption, n)
+            continue
+        }
+        // More than a credit is told by the first 200 bytes.
+        if bleedability.arena.is_text(d, n) && said.len() < 200 { said = "${said}${d.nodes[n.to_u64()].text}" }
+        n = bleedability.arena.next_in(d, caption, n)
+    }
+    said.trim().len() >= 8 && !is_credit(said)
+}
+
+/// Removes images, then the figures and paragraphs that held nothing else. In compat mode the captions go
+/// with them; otherwise one that says something of its own stays.
 priv fn drop_images(mut d: bleedability.types.Doc, article: u32) {
     let holders: Vec<u32> = []
     for n in elements(d, article, "|figure|p|") {
@@ -1520,11 +1608,12 @@ priv fn drop_images(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
-/// No text outside `figcaption` and no other media.
+/// No text outside `figcaption`, no caption worth keeping and no other media.
 priv fn is_bare(d: bleedability.types.Doc, root: u32) -> bool {
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "figcaption") {
+            if !d.tune.compat && tells_something(d, n) { return false }
             n = bleedability.arena.next_skip(d, root, n)
             continue
         }
@@ -1876,9 +1965,14 @@ priv fn first_shown(d: bleedability.types.Doc, root: u32) -> u32 {
 pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedability.types.Options) {
     fix_relative_uris(mut d, article, opts.url)
     let lost = simplify_nested(mut d, article)
+    if !d.tune.compat {
+        // Before the classes go: they tell a credit from a caption.
+        if !opts.keep_images { drop_images(mut d, article) }
+        settle_classes(mut d, article)
+    }
     clean_classes(mut d, article)
     if !d.tune.compat { retag_orphan_parts(mut d, article) }
     sanitize(mut d, article)
-    if !opts.keep_images { drop_images(mut d, article) }
+    if !opts.keep_images && d.tune.compat { drop_images(mut d, article) }
     if !d.tune.compat { keep_targets(mut d, article, lost) }
 }
