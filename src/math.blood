@@ -1,0 +1,453 @@
+/// Formulas. `mark` runs on the parsed page, before cleaning, and leaves each formula once, as a
+/// `math` element whose `alttext` (the MathML attribute for this) holds its TeX.
+namespace bleedability.math
+
+/// More nodes than any formula on a page; larger MathML keeps its readable text.
+priv const MAX_FORMULA: u64 = 4000
+
+priv struct Found {
+    /// What the formula replaces.
+    node: u32
+    /// The page's own MathML, or `NONE`.
+    math: u32
+    tex: str
+    display: bool
+}
+
+/// Whether the space-separated list `classes` holds `word`.
+pub fn has_word(classes: str, word: str) -> bool {
+    if !classes.contains(word) { return false }
+    for w in classes.split_whitespace() {
+        if w == word { return true }
+    }
+    false
+}
+
+priv fn class_of(d: bleedability.types.Doc, n: u32) -> str { bleedability.arena.attr(d, n, "class").to_owned() }
+
+/// The first `tag` below `root`. `work` bounds all searches of one page together.
+priv fn find(d: bleedability.types.Doc, root: u32, tag: str, mut work: u64) -> u32 {
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE && work > 0 {
+        work -= 1
+        if bleedability.arena.is_tag(d, n, tag) { return n }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    bleedability.types.NONE
+}
+
+/// Whether `root` holds anything but one formula's own markup.
+priv fn holds_content(d: bleedability.types.Doc, root: u32, mut work: u64) -> bool {
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if work == 0 { return true }
+        work -= 1
+        match bleedability.arena.tag_of(d, n) {
+            "p" | "li" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "article" | "section" | "pre" | "a" | "input" | "button" => return true,
+            _ => {},
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    false
+}
+
+/// The TeX annotation of a `math` element.
+priv fn annotation(d: bleedability.types.Doc, math: u32, mut work: u64) -> str {
+    let n = bleedability.arena.next_in(d, math, math)
+    while n != bleedability.types.NONE && work > 0 {
+        work -= 1
+        if bleedability.arena.is_tag(d, n, "annotation") {
+            let kind = bleedability.arena.attr(d, n, "encoding").lower()
+            if kind == "application/x-tex" || kind == "application/x-latex" || kind == "tex" || kind == "latex" || kind == "text/x-tex" || kind == "text/x-latex" {
+                return tidy(bleedability.arena.text_content(d, n))
+            }
+        }
+        n = bleedability.arena.next_in(d, math, n)
+    }
+    ""
+}
+
+priv fn peel(s: str, head: str, tail: str) -> str {
+    if s.len() > head.len() + tail.len() && s.starts_with(head) && s.ends_with(tail) { s[head.len()..s.len() - tail.len()].trim() } else { s.clone() }
+}
+
+/// Whether the brace opening `s` closes at its last byte.
+priv fn is_group(s: str) -> bool {
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '\\' {
+            i += 2
+            continue
+        }
+        if c == '{' { depth += 1 }
+        if c == '}' {
+            if depth <= 1 { return i + 1 == s.len() }
+            depth -= 1
+        }
+        i += 1
+    }
+    false
+}
+
+/// TeX on one line without delimiters or comments; `""` when it cannot stand between dollar signs.
+priv fn tidy(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c == '%' {
+            // A comment runs to the end of its line.
+            while i < raw.len() && raw.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if c == '\\' && i + 1 < raw.len() && raw.byte(i + 1) > 32 {
+            out.push_byte(c)
+            out.push_byte(raw.byte(i + 1))
+            i += 2
+            continue
+        }
+        if c <= 32 {
+            if !out.is_empty() && out.view_of()[out.len() - 1] != 32 { out.push_byte(32) }
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    let s = (out.to_str() ?? "").trim()
+    s = peel(peel(peel(peel(s, "$$", "$$"), "\\[", "\\]"), "\\(", "\\)"), "$", "$")
+    for wrap in ["{\\displaystyle ", "{\\textstyle "] {
+        if s.starts_with(wrap) && is_group(s) { s = s[wrap.len()..s.len() - 1].trim() }
+    }
+    i = 0
+    while i < s.len() {
+        if s.byte(i) == '$' { return "" }
+        i += if s.byte(i) == '\\' { 2 } else { 1 }
+    }
+    // A closing backslash would escape the closing dollar sign.
+    if s.ends_with("\\") && !s.ends_with("\\\\") { return "" }
+    s
+}
+
+/// Whether a value looks like TeX and not like words, a flag or data.
+priv fn is_tex(s: str) -> bool {
+    if s.is_empty() || s == "true" || s == "false" || s == "inline" || s == "block" || s.starts_with("{\"") || s.starts_with("[{") { return false }
+    s.contains("\\") || s.contains("^") || s.contains("_") || s.contains("=") || !s.contains(" ")
+}
+
+/// The sibling script holding the TeX that MathJax 2 rendered into `n`.
+priv fn rendered_from(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_element(d, n)
+    for _ in 0..3 {
+        if c == bleedability.types.NONE { return false }
+        if bleedability.arena.is_tag(d, c, "script") { return bleedability.arena.attr(d, c, "type").starts_with("math/tex") }
+        if !is_mathjax(class_of(d, c)) { return false }
+        c = bleedability.arena.next_element(d, c)
+    }
+    false
+}
+
+priv fn is_mathjax(class: str) -> bool { class.starts_with("MathJax") || class.starts_with("mjx-chtml") }
+
+/// The formula starting at `n`, if one does.
+priv fn formula(d: bleedability.types.Doc, n: u32, mut work: u64) -> Option<Found> {
+    let none = bleedability.types.NONE
+    let tag = bleedability.arena.tag_of(d, n).to_owned()
+    let class = class_of(d, n)
+    if tag == "script" {
+        let kind = bleedability.arena.attr(d, n, "type").to_owned()
+        if !kind.starts_with("math/tex") { return .None }
+        let tex = tidy(bleedability.arena.text_content(d, n))
+        if tex.is_empty() { return .None }
+        return .Some(Found { node: n, math: none, tex, display: kind.replace(" ", "").contains("mode=display") })
+    }
+    if tag == "img" {
+        let wiki = class.contains("mwe-math-fallback-image")
+        if !wiki && !has_word(class, "latex") && !has_word(class, "tex") { return .None }
+        let tex = tidy(bleedability.arena.attr(d, n, "alt").to_owned())
+        if !is_tex(tex) { return .None }
+        return .Some(Found { node: n, math: none, tex, display: class.contains("image-display") })
+    }
+    if tag == "math" {
+        let shown = bleedability.arena.attr(d, n, "display") == "block" || bleedability.arena.attr(d, n, "mode") == "display"
+        let tex = annotation(d, n, mut work)
+        if tex.is_empty() {
+            let alt = tidy(bleedability.arena.attr(d, n, "alttext").to_owned())
+            if has_word(class, "ltx_Math") || alt.contains("\\") || (is_tex(alt) && !alt.contains(" ")) { tex = alt }
+        }
+        if tex.is_empty() { tex = from_mathml(d, n, mut work) }
+        return .Some(Found { node: n, math: n, tex, display: shown })
+    }
+    let katex = has_word(class, "katex") || has_word(class, "katex-display")
+    let jax = tag == "mjx-container" || (is_mathjax(class) && !class.contains("Preview"))
+    if katex || jax || has_word(class, "mwe-math-element") {
+        let shown = class.contains("isplay") || bleedability.arena.attr(d, n, "display") == "true"
+        let math = find(d, n, "math", mut work)
+        if math != none {
+            let tex = annotation(d, math, mut work)
+            if tex.is_empty() && has_word(class, "mwe-math-element") { tex = tidy(bleedability.arena.attr(d, math, "alttext").to_owned()) }
+            if tex.is_empty() && jax { tex = from_mathml(d, math, mut work) }
+            shown = shown || bleedability.arena.attr(d, math, "display") == "block"
+            if !tex.is_empty() || jax { return .Some(Found { node: n, math, tex, display: shown }) }
+        }
+        if !katex { return .None }
+    }
+    for name in ["data-latex", "data-math", "data-tex"] {
+        if !bleedability.arena.has_attr(d, n, name) { continue }
+        let value = bleedability.arena.attr(d, n, name).to_owned()
+        let tex = tidy(value)
+        // Only an element that is nothing but this formula may be replaced by it.
+        if !is_tex(tex) || holds_content(d, n, mut work) { continue }
+        let shown = tag == "div" || class.contains("display") || class.contains("block") || value.trim().starts_with("$$") || value.trim().starts_with("\\[")
+        return .Some(Found { node: n, math: find(d, n, "math", mut work), tex, display: shown })
+    }
+    .None
+}
+
+/// Replaces every formula of the page by one `math` element. Each node is visited once, plus the
+/// bounded searches `formula` makes.
+pub fn mark(mut d: bleedability.types.Doc) {
+    let work: u64 = d.nodes.len() * 4 + 1000
+    let found: Vec<Found> = []
+    let copies: Vec<u32> = []
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if !bleedability.arena.is_element(d, n) {
+            n = bleedability.arena.next_in(d, 0, n)
+            continue
+        }
+        let tag: view str = bleedability.arena.tag_of(d, n)
+        if tag == "pre" || tag == "code" || tag == "svg" || tag == "textarea" {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if is_mathjax(bleedability.arena.attr(d, n, "class").to_owned()) && rendered_from(d, n) {
+            copies.push(n)
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if formula(d, n, mut work) is .Some(f) {
+            found.push(f)
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    for c in copies { bleedability.arena.detach(mut d, c) }
+    for i in 0..found.len() {
+        let math = found[i].math
+        if math == bleedability.types.NONE {
+            math = bleedability.arena.new_element(mut d, "math")
+            let shown = bleedability.arena.new_element(mut d, "mtext")
+            let text = bleedability.arena.new_text(mut d, found[i].tex.clone())
+            bleedability.arena.append(mut d, shown, text)
+            bleedability.arena.append(mut d, math, shown)
+        } else {
+            drop_annotations(mut d, math)
+        }
+        // The page may have set either for its own purposes.
+        bleedability.arena.remove_attr(mut d, math, "alttext")
+        if !found[i].tex.is_empty() { bleedability.arena.set_attr(mut d, math, "alttext", found[i].tex.clone()) }
+        if found[i].display { bleedability.arena.set_attr(mut d, math, "display", "block") }
+        if math != found[i].node { bleedability.arena.replace(mut d, found[i].node, math) }
+    }
+}
+
+/// Annotations repeat the formula in other notations, which text would show twice.
+priv fn drop_annotations(mut d: bleedability.types.Doc, math: u32) {
+    let gone: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, math, math)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "annotation") || bleedability.arena.is_tag(d, n, "annotation-xml") {
+            gone.push(n)
+            n = bleedability.arena.next_skip(d, math, n)
+        } else {
+            n = bleedability.arena.next_in(d, math, n)
+        }
+    }
+    for g in gone { bleedability.arena.detach(mut d, g) }
+}
+
+/// The formula of a marked `math` element, or `""`.
+pub fn tex_of(d: bleedability.types.Doc, n: u32) -> str {
+    if d.tune.compat { "" } else { bleedability.arena.attr(d, n, "alttext").to_owned() }
+}
+
+// MathML without TeX.
+
+priv struct Open {
+    node: u32
+    parts: Vec<str>
+}
+
+/// TeX for MathML made of the common elements, or `""` for any other.
+priv fn from_mathml(d: bleedability.types.Doc, math: u32, mut work: u64) -> str {
+    let stack: Vec<Open> = []
+    stack.push(Open { node: math, parts: [] })
+    let n = bleedability.arena.first_child(d, math)
+    let seen: u64 = 0
+    loop {
+        // Close every element whose children are done.
+        while n == bleedability.types.NONE {
+            let top = stack.pop() ?? Open { node: math, parts: [] }
+            let made = combine(d, top.node, top.parts)
+            if made is .Some(tex) {
+                if stack.is_empty() { return tidy(tex) }
+                let last = stack.len() - 1
+                stack[last].parts.push(tex)
+                n = bleedability.arena.next_sibling(d, top.node)
+            } else {
+                return ""
+            }
+        }
+        seen += 1
+        if seen > MAX_FORMULA || work == 0 { return "" }
+        work -= 1
+        if bleedability.arena.is_text(d, n) {
+            // Text between elements is only layout; in a leaf it is read by `combine`.
+            n = bleedability.arena.next_sibling(d, n)
+            continue
+        }
+        let tag: view str = bleedability.arena.tag_of(d, n)
+        if tag == "annotation" || tag == "annotation-xml" {
+            n = bleedability.arena.next_sibling(d, n)
+            continue
+        }
+        stack.push(Open { node: n, parts: [] })
+        n = if is_leaf(tag) { bleedability.types.NONE } else { bleedability.arena.first_child(d, n) }
+    }
+}
+
+priv fn is_leaf(tag: str) -> bool { tag == "mi" || tag == "mn" || tag == "mo" || tag == "mtext" || tag == "ms" || tag == "mspace" || tag == "mphantom" }
+
+/// Parts side by side, with a space where a command would otherwise run into a letter.
+priv fn join(parts: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    for p in parts {
+        if p.is_empty() { continue }
+        if ends_in_command(out.view_of()) && is_letter(p.byte(0)) { out.push_byte(32) }
+        out.push_str(p)
+    }
+    out.to_str() ?? ""
+}
+
+priv fn is_letter(c: u8) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+
+priv fn ends_in_command(s: [u8]) -> bool {
+    let i = s.len()
+    while i > 0 && is_letter(s[i - 1]) { i -= 1 }
+    i > 0 && i < s.len() && s[i - 1] == '\\'
+}
+
+priv fn arg(s: str) -> str { if s.len() == 1 { s.clone() } else { "{${s}}" } }
+
+priv fn combine(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
+    let k = p.len()
+    match bleedability.arena.tag_of(d, n) {
+        "math" | "mrow" | "mstyle" | "mpadded" | "msqrt" | "mtd" => {
+            let all = join(p)
+            if bleedability.arena.is_tag(d, n, "msqrt") { return .Some("\\sqrt{${all}}") }
+            .Some(all)
+        },
+        "semantics" => .Some(if k > 0 { p[0].clone() } else { "" }),
+        "mspace" | "mphantom" => .Some(""),
+        "mi" | "mn" | "mo" | "mtext" | "ms" => leaf(d, n),
+        "msup" if k == 2 => .Some("${arg(p[0])}^${arg(p[1])}"),
+        "msub" if k == 2 => .Some("${arg(p[0])}_${arg(p[1])}"),
+        "msubsup" if k == 3 => .Some("${arg(p[0])}_${arg(p[1])}^${arg(p[2])}"),
+        "munderover" if k == 3 && takes_limits(p[0]) => .Some("${p[0]}_${arg(p[1])}^${arg(p[2])}"),
+        // Without its line it is a binomial or a stack.
+        "mfrac" if k == 2 && bleedability.arena.attr(d, n, "linethickness").starts_with("0") => .Some("{${p[0]} \\atop ${p[1]}}"),
+        "mfrac" if k == 2 => .Some("\\frac{${p[0]}}{${p[1]}}"),
+        "mroot" if k == 2 => .Some("\\sqrt[${p[1]}]{${p[0]}}"),
+        "munder" if k == 2 => .Some(if takes_limits(p[0]) { "${p[0]}_${arg(p[1])}" } else { "\\underset{${p[1]}}{${p[0]}}" }),
+        "mover" if k == 2 => .Some(match p[1] {
+            "\\hat{}" | "ˆ" => "\\hat{${p[0]}}",
+            "¯" | "‾" | "―" | "\\_" => "\\overline{${p[0]}}",
+            "\\sim " | "˜" | "\\~{}" => "\\tilde{${p[0]}}",
+            "\\to" | "⃗" => "\\vec{${p[0]}}",
+            "˙" | "." => "\\dot{${p[0]}}",
+            "¨" => "\\ddot{${p[0]}}",
+            _ => if takes_limits(p[0]) { "${p[0]}^${arg(p[1])}" } else { "\\overset{${p[1]}}{${p[0]}}" },
+        }),
+        "mtr" => .Some(std.text.join(p, " & ")),
+        "mtable" => .Some("\\begin{matrix} ${std.text.join(p, " \\\\ ")} \\end{matrix}"),
+        // An unknown element, or a known one with the wrong number of children.
+        _ => .None,
+    }
+}
+
+priv fn takes_limits(s: str) -> bool {
+    match s {
+        "\\sum" | "\\prod" | "\\int" | "\\bigcup" | "\\bigcap" | "\\lim" | "\\max" | "\\min" | "\\sup" | "\\inf" => true,
+        _ => false,
+    }
+}
+
+priv fn leaf(d: bleedability.types.Doc, n: u32) -> Option<str> {
+    let text = bleedability.arena.inner_text(d, n)
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    let words = tag == "mtext" || tag == "ms"
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let letters: u64 = 0
+    for c in text.chars() {
+        let w: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        let s: str = text[at..at + w].clone()
+        at += w
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { letters += 1 }
+        // Function application, invisible times, separator and plus.
+        if c >= 0x2061 && c <= 0x2064 { continue }
+        let made = symbol(s, words)
+        if ends_in_command(out.view_of()) && is_letter(made.byte(0)) { out.push_byte(32) }
+        out.push_str(made)
+    }
+    let made: str = out.to_str() ?? ""
+    if made.is_empty() { return .Some("") }
+    if words { return .Some("\\text{${made}}") }
+    if tag == "mn" { return .Some(made) }
+    if letters > 1 && letters == text.len() {
+        match text {
+            "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "log" | "ln" | "exp" | "lim" | "max" | "min" | "sup" | "inf" | "det" | "dim" | "ker" | "gcd" | "arg" | "deg" | "sinh" | "cosh" | "tanh" | "arcsin" | "arccos" | "arctan" => return .Some("\\${text}"),
+            _ => return .Some("\\mathrm{${text}}"),
+        }
+    }
+    let shape = bleedability.arena.attr(d, n, "mathvariant").to_owned()
+    .Some(match shape {
+        "bold" => "\\mathbf{${made}}",
+        "bold-italic" => "\\boldsymbol{${made}}",
+        "double-struck" => "\\mathbb{${made}}",
+        "script" => "\\mathcal{${made}}",
+        "fraktur" => "\\mathfrak{${made}}",
+        _ => made,
+    })
+}
+
+/// TeX for one character. Letters and signs without an entry stay as they are: KaTeX and MathJax read them.
+priv fn symbol(s: str, words: bool) -> str {
+    match s {
+        "{" => return "\\{",
+        "}" => return "\\}",
+        "#" => return "\\#",
+        "%" => return "\\%",
+        "&" => return "\\&",
+        "_" => return "\\_",
+        "$" => return "\\$",
+        "\\" => return if words { "\\textbackslash{}" } else { "\\backslash" },
+        "^" => return if words { "\\^{}" } else { "\\hat{}" },
+        "~" => return if words { "\\~{}" } else { "\\sim " },
+        _ => {},
+    }
+    if words || s.len() == 1 { return s.clone() }
+    let names: view str = " α alpha β beta γ gamma δ delta ε varepsilon ϵ epsilon ζ zeta η eta θ theta ι iota κ kappa λ lambda μ mu ν nu ξ xi π pi ρ rho σ sigma ς varsigma τ tau υ upsilon φ varphi ϕ phi χ chi ψ psi ω omega Γ Gamma Δ Delta Θ Theta Λ Lambda Ξ Xi Π Pi Σ Sigma Υ Upsilon Φ Phi Ψ Psi Ω Omega ∑ sum ∏ prod ∫ int ∮ oint ⋃ bigcup ⋂ bigcap ∞ infty ≤ le ≥ ge ≠ ne ≈ approx ≡ equiv ∼ sim ≅ cong ∝ propto × times ÷ div ± pm ∓ mp ⋅ cdot · cdot ∘ circ ∈ in ∉ notin ⊂ subset ⊆ subseteq ⊃ supset ⊇ supseteq ∪ cup ∩ cap ∅ emptyset ∀ forall ∃ exists ¬ neg ∧ wedge ∨ vee ⊕ oplus ⊗ otimes → to ← leftarrow ↔ leftrightarrow ⇒ Rightarrow ⇔ Leftrightarrow ↦ mapsto ∂ partial ∇ nabla … ldots ⋯ cdots ⋮ vdots ⋱ ddots ⟨ langle ⟩ rangle ⌊ lfloor ⌋ rfloor ⌈ lceil ⌉ rceil ‖ Vert ∣ mid ∥ parallel ⊥ perp ℓ ell ℏ hbar ℝ mathbb{R} ℤ mathbb{Z} ℕ mathbb{N} ℚ mathbb{Q} ℂ mathbb{C} "
+    let at = names.find(" ${s} ") ?? names.len()
+    if at < names.len() {
+        let from = at + s.len() + 2
+        let to = names.find_from(" ", from) ?? names.len()
+        return "\\${names[from..to]}"
+    }
+    if s == "−" || s == "‐" { return "-" }
+    if s == "′" { return "'" }
+    s.clone()
+}

@@ -1,0 +1,193 @@
+/// Code listings. `mark` runs on the parsed page, before cleaning: it takes out line-number
+/// gutters and records each listing's language on its `pre`, which cleaning keeps.
+namespace bleedability.codeblocks
+
+/// Class names of line-number gutters. The numbers must also count up by one.
+priv const GUTTERS: str = "|linenos|lineno|linenodiv|line-number|line-numbers|linenumber|linenumbers|line-numbers-rows|react-syntax-highlighter-line-number|ln|lnt|gutter|gl|rouge-gutter|blob-num|js-line-number|hljs-ln-n|hljs-ln-numbers|crayon-nums|"
+
+priv fn is_gutter(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_element(d, n) { return false }
+    for word in bleedability.arena.attr(d, n, "class").split_whitespace() {
+        if !word.contains("|") && GUTTERS.contains("|${word}|") { return true }
+    }
+    false
+}
+
+/// Whether `s` holds only numbers, each one more than the last. `last` carries over; 0 is none yet.
+priv fn counts_up(s: str, mut last: u64, mut count: u64) -> bool {
+    for word in s.split_whitespace() {
+        if word.len() > 7 { return false }
+        let v: u64 = 0
+        for i in 0..word.len() {
+            let c = word.byte(i)
+            if c < '0' || c > '9' { return false }
+            v = v * 10 + (c - '0').to_u64()
+        }
+        if count > 0 && v != last + 1 { return false }
+        last = v
+        count += 1
+    }
+    true
+}
+
+/// Text with a space at every element, so numbers in elements of their own stay apart.
+priv fn spaced(d: bleedability.types.Doc, root: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) { out.push_str(d.nodes[n.to_u64()].text) } else { out.push_byte(32) }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    out.to_str() ?? ""
+}
+
+/// A gutter cell's numbers, as text or in the attribute browsers show through CSS.
+priv fn cell_number(d: bleedability.types.Doc, cell: u32) -> str {
+    let own = spaced(d, cell)
+    if !own.trim().is_empty() { return own }
+    bleedability.arena.attr(d, cell, "data-line-number").to_owned()
+}
+
+/// The first few elements down from a cell name its role when the cell itself does not.
+priv fn is_gutter_cell(d: bleedability.types.Doc, cell: u32) -> bool {
+    let c = cell
+    for _ in 0..5 {
+        if c == bleedability.types.NONE { return false }
+        if is_gutter(d, c) { return true }
+        c = bleedability.arena.first_element(d, c)
+    }
+    false
+}
+
+/// The code cells of a table whose first column is a gutter; empty for any other table.
+priv fn code_cells(d: bleedability.types.Doc, table: u32) -> Vec<u32> {
+    let cells: Vec<u32> = []
+    let last: u64 = 0
+    let count: u64 = 0
+    let n = bleedability.arena.next_in(d, table, table)
+    while n != bleedability.types.NONE {
+        let tag: view str = bleedability.arena.tag_of(d, n)
+        if tag == "table" || tag == "caption" { return [] }
+        if tag != "tr" {
+            n = bleedability.arena.next_in(d, table, n)
+            continue
+        }
+        let a = bleedability.arena.first_element(d, n)
+        if a == bleedability.types.NONE { return [] }
+        let b = bleedability.arena.next_element(d, a)
+        if b == bleedability.types.NONE || bleedability.arena.next_element(d, b) != bleedability.types.NONE { return [] }
+        let before = count
+        if !is_gutter_cell(d, a) || !counts_up(cell_number(d, a), mut last, mut count) || count == before { return [] }
+        cells.push(b)
+        n = bleedability.arena.next_skip(d, table, n)
+    }
+    cells
+}
+
+priv fn inside(d: bleedability.types.Doc, n: u32, tag: str) -> u32 {
+    let c = bleedability.arena.parent(d, n)
+    for _ in 0..8 {
+        if c == bleedability.types.NONE { break }
+        if bleedability.arena.is_tag(d, c, tag) { return c }
+        c = bleedability.arena.parent(d, c)
+    }
+    bleedability.types.NONE
+}
+
+/// Puts the code cells where the table was, as one listing.
+priv fn unwrap_table(mut d: bleedability.types.Doc, table: u32, cells: Vec<u32>) {
+    let nested = inside(d, table, "pre") != bleedability.types.NONE
+    let box = bleedability.arena.new_element(mut d, if nested { "span" } else { "pre" })
+    for i in 0..cells.len() {
+        // A `pre` in the cell gives its content, and its language if it has one.
+        let inner: Vec<u32> = bleedability.arena.by_tag(d, cells[i], "pre")
+        for p in inner {
+            let code = bleedability.arena.first_element(d, p)
+            let class = bleedability.arena.attr(d, p, "class").to_owned()
+            if language(class).is_empty() && code != bleedability.types.NONE { class = bleedability.arena.attr(d, code, "class").to_owned() }
+            if !nested && !class.is_empty() { bleedability.arena.set_attr(mut d, box, "class", class) }
+            bleedability.arena.set_tag(mut d, p, "span")
+            bleedability.arena.remove_attr(mut d, p, "class")
+        }
+        bleedability.arena.move_children(mut d, cells[i], box)
+        if i + 1 < cells.len() {
+            let line = bleedability.arena.new_text(mut d, "\n")
+            bleedability.arena.append(mut d, box, line)
+        }
+    }
+    bleedability.arena.replace(mut d, table, box)
+}
+
+/// Takes gutter elements out of one listing when all their numbers together count up.
+priv fn strip_spans(mut d: bleedability.types.Doc, pre: u32) {
+    let found: Vec<u32> = []
+    let last: u64 = 0
+    let count: u64 = 0
+    let n = bleedability.arena.next_in(d, pre, pre)
+    while n != bleedability.types.NONE {
+        if !is_gutter(d, n) {
+            n = bleedability.arena.next_in(d, pre, n)
+            continue
+        }
+        // `<span class="line-numbers">` may also wrap the code itself: then it is no gutter.
+        if !counts_up(spaced(d, n), mut last, mut count) { return }
+        found.push(n)
+        n = bleedability.arena.next_skip(d, pre, n)
+    }
+    for f in found { bleedability.arena.detach(mut d, f) }
+}
+
+/// The language named by a class list, or `""`.
+priv fn language(classes: str) -> str {
+    let brush = false
+    for word in classes.split_whitespace() {
+        let w = word.replace(";", "")
+        if brush { return w }
+        brush = w == "brush:"
+        for head in ["language-", "lang-", "highlight-source-", "brush:"] {
+            if w.len() > head.len() && w.starts_with(head) { return w[head.len()..w.len()].clone() }
+        }
+        // Sphinx: `highlight-python notranslate`.
+        if w.len() > 10 && w.starts_with("highlight-") && classes.contains("notranslate") { return w[10..w.len()].clone() }
+    }
+    ""
+}
+
+/// The language of a listing, from itself, its first element or a wrapper around it alone.
+priv fn language_of(d: bleedability.types.Doc, pre: u32) -> str {
+    let c = pre
+    for up in 0..5 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) || bleedability.arena.is_tag(d, c, "body") || bleedability.arena.is_tag(d, c, "article") { break }
+        for name in ["class", "data-lang", "data-language"] {
+            let value = bleedability.arena.attr(d, c, name).to_owned()
+            let lang = if name == "class" { language(value) } else { value }
+            if !lang.is_empty() && !lang.contains(" ") { return lang }
+        }
+        // Hexo: `<figure class="highlight js">`.
+        let class = bleedability.arena.attr(d, c, "class").to_owned()
+        if up > 0 && bleedability.arena.is_tag(d, c, "figure") && class.starts_with("highlight ") { return class[10..class.len()].trim() }
+        c = bleedability.arena.parent(d, c)
+    }
+    ""
+}
+
+pub fn mark(mut d: bleedability.types.Doc) {
+    for table in bleedability.arena.by_tag(d, 0, "table") {
+        let cells = code_cells(d, table)
+        if !cells.is_empty() { unwrap_table(mut d, table, cells) }
+    }
+    for pre in bleedability.arena.by_tag(d, 0, "pre") {
+        if inside(d, pre, "pre") != bleedability.types.NONE { continue }
+        strip_spans(mut d, pre)
+        // A gutter beside the listing.
+        let prev = bleedability.arena.prev_element(d, pre)
+        let last: u64 = 0
+        let count: u64 = 0
+        if prev != bleedability.types.NONE && is_gutter(d, prev) && counts_up(spaced(d, prev), mut last, mut count) && count > 0 { bleedability.arena.detach(mut d, prev) }
+        let code = bleedability.arena.first_element(d, pre)
+        if code != bleedability.types.NONE && !language(bleedability.arena.attr(d, code, "class").to_owned()).is_empty() { continue }
+        let lang = language_of(d, pre)
+        let class = bleedability.arena.attr(d, pre, "class").to_owned()
+        if !lang.is_empty() && !class.contains("language-${lang}") { bleedability.arena.set_attr(mut d, pre, "class", "${class} language-${lang}") }
+    }
+}

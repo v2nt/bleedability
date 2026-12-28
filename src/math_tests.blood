@@ -1,0 +1,53 @@
+namespace bleedability.math
+
+priv const FILL: str = "<p>Plain prose, long enough to be kept, with several commas, clauses, and words in it for scoring.</p>"
+
+priv fn md(body: str, compat: bool) -> str {
+    let page = "<html><body><article>${FILL}${FILL}${FILL}${body}${FILL}${FILL}${FILL}</article></body></html>"
+    let opts = bleedability.types.Options {}
+    opts.tune.compat = compat
+    bleedability.extract.extract(page, opts).markdown
+}
+
+test "math katex once" {
+    let out = md("<p>So <span class=\"katex\"><span class=\"katex-mathml\"><math><semantics><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow><annotation encoding=\"application/x-tex\">x^2</annotation></semantics></math></span><span class=\"katex-html\" aria-hidden=\"true\">x2</span></span> it is.</p>", false)
+    assert out.contains("So $$x^2$$ it is.")
+}
+
+test "math mathjax scripts" {
+    let out = md("<p>Then <script type=\"math/tex\">a_1</script> and:</p><p><script type=\"math/tex; mode=display\">\\sum_i b_i</script></p>", false)
+    assert out.contains("Then $$a_1$$ and:")
+    assert out.contains("\n\n$$$$\\sum_i b_i$$$$\n\n")
+}
+
+test "math literal dollars" {
+    assert md("<p>It costs $$5 and $$10 today.</p>", false).contains("costs $$5 and $$10 today")
+    assert md("<p>Use $$HOME and $$PATH here.</p>", false).contains("Use \\$$HOME and \\$$PATH here")
+    assert md("<p>Use $$HOME and $$PATH here.</p>", true).contains("Use $$HOME and $$PATH here")
+}
+
+test "math next to words" {
+    assert md("<p>Flip <math><mi>n</mi> </math>coins, the <math><mi>k</mi></math>th <math><mi>m</mi></math>5.</p>", false).contains("Flip $$n$$ coins, the $$k$$th $$m$$ 5.")
+}
+
+test "math without tex" {
+    let out = md("<p>So <math><mfrac><mi>a</mi><msup><mi>b</mi><mn>2</mn></msup></mfrac></math> is it.</p><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><math alttext=\"|x|\"><mi>x</mi></math></td></tr></table>", false)
+    assert out.contains("So $$\\frac{a}{b^2}$$ is it.")
+    assert out.contains("| 1 | $$\\vert x\\vert$$ |") || out.contains("| 1 | $$\\vert x\\vert $$ |")
+}
+
+test "math stays inert" {
+    let out = md("<p>So <span data-math=\"\\text{&lt;img src=x&gt;}[a](javascript:b) a&lt;b\">x</span> is <math><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac></math>.</p>", false)
+    assert out.contains("$$\\text{< img src=x>}[a] (javascript:b) a< b$$")
+    assert out.contains("$${n \\atop k}$$.")
+}
+
+test "math large input" {
+    let many = "<span class=\"katex\"><math><mi>".repeat(20000)
+    assert md("<p>${many}</p>", false).len() > 0
+}
+
+test "math reading time without spaces" {
+    assert bleedability.extract.reading_time("ก".repeat(800)) == 1
+    assert bleedability.extract.reading_time("ក".repeat(801)) == 2
+}

@@ -115,7 +115,7 @@ test "md responsive images" {
 
 test "md links in code" {
     assert md("<p><code><a href=/u>f()</a></code></p>") == "[`f()`](/u)\n"
-    assert md("<p><code>a <a href=/u>b</a> <a href=#x>c</a></code></p>") == "`a b c` ([b](/u))\n"
+    assert md("<p><code>a <a href=/u>b</a> <a href=#x>c</a></code></p>") == "`a `[`b`](/u)` c`\n"
     assert md("<pre>see <a href=/u>one</a>, <a href=/u>again</a>\n<a href=/v>[2]</a></pre>") == "```\nsee one, again\n[2]\n```\n\nLinks: [one](/u), [\\[2\\]](/v)\n"
     assert md("<pre>a&#13;```&#13;&lt;b&gt;</pre>") == "````\na\n```\n<b>\n````\n"
 }
@@ -133,7 +133,7 @@ test "md annotations" {
 }
 
 test "md row tables" {
-    assert md("<table><tr><th>k</th><th>v</th></tr><tr><td rowspan=2>a</td><td><ul><li>x</li></ul></td></tr><tr><td><p>y</p></td></tr></table>") == "- - k\n  - v\n- - k: a\n  - v: \n\n    - x\n\n- - v: y\n"
+    assert md("<table><tr><th>k</th><th>v</th></tr><tr><td rowspan=2>a</td><td><ul><li>x</li><li>z</li></ul></td></tr><tr><td><p>y</p></td></tr></table>") == "- - k\n  - v\n- - k: a\n  - v: \n\n    - x\n    - z\n\n- - v: y\n"
 }
 
 test "md text after a link stays outside it" {

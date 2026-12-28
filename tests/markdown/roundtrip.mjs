@@ -9,6 +9,8 @@ import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
+import footnote from 'markdown-it-footnote';
+import texmath from 'markdown-it-texmath';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { JSDOM } = createRequire(join(here, '..', 'oracle', 'package.json'))('jsdom');
@@ -28,10 +30,24 @@ const FLOORS = { text: 0.99, img: 1, alt: 1, link: 1, code: 1, cell: 1, row: 1 }
 const EXCEPTIONS = {
 };
 
-// `any` shows everything we emit; `def` keeps markdown-it's production link validation.
-const any = new MarkdownIt({ html: false }), raw = new MarkdownIt({ html: true });
-for (const m of [any, raw]) m.validateLink = () => true;
-const def = new MarkdownIt({ html: false });
+// `any` shows everything we emit; `def` keeps markdown-it's production link validation. The default
+// mode writes footnotes and `$` formulas, so its renderers read them; `--compat` writes neither.
+const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const engine = { renderToString: (tex, o) => `<span class="tex" data-display="${!!o?.displayMode}">${escape(tex)}</span>` };
+const renderers = (extended) => {
+  const make = (html) => {
+    const m = new MarkdownIt({ html });
+    if (!extended) return m;
+    m.use(footnote).use(texmath, { engine, delimiters: 'dollars' });
+    // The label we wrote, not the plugin's own count.
+    m.renderer.rules.footnote_caption = (tokens, i) => `[${tokens[i].meta.label}]`;
+    return m;
+  };
+  const any = make(false), raw = make(true);
+  for (const m of [any, raw]) m.validateLink = () => true;
+  return { any, raw, def: make(false) };
+};
+const PLAIN = renderers(false), EXTENDED = renderers(true);
 
 const run = (name, flags) => new Promise((done) => execFile(bin,
   [join(pages, name, 'source.html'), '--format', 'json', '--url', baseOf(name), ...flags],
@@ -70,9 +86,30 @@ const usable = (u) => u && !SANITISED.test(u) && !/^(javascript|vbscript):/i.tes
 // URL part of each srcset candidate; a comma ends a URL only at its end.
 const srcset = (s) => [...(s ?? '').matchAll(/[\s,]*(\S*[^\s,])(?:(,)|\s*(?:\([^)]*\)|[^,(])*)?/g)].map((m) => m[1]);
 
+/** Replaces what Markdown writes in its own way: formulas by their TeX, and the way back from a note. */
+function translate(body) {
+  for (const m of body.querySelectorAll('math[alttext]')) m.replaceWith(` ${m.getAttribute('alttext')} `);
+  const target = (a) => { try { return body.ownerDocument.getElementById(decodeURIComponent(a.getAttribute('href').slice(1))); } catch { return null; } };
+  // A saved page may link its notes through its own address.
+  for (const a of body.querySelectorAll('.reference a[href*="#"], .mw-cite-backlink a[href*="#"], [id^="cite_ref"] a[href*="#"], [id^="cite_note"] a[href*="#cite_ref"]')) {
+    const at = a.getAttribute('href').slice(a.getAttribute('href').indexOf('#'));
+    if (target({ getAttribute: () => at })) a.setAttribute('href', at);
+  }
+  const inPage = [...body.querySelectorAll('a[href^="#"]')];
+  // Two links that lead to each other, the later one in the note.
+  const notes = new Map();
+  for (const a of inPage) if (a.closest('sup') || /note|reference/i.test(a.className)) notes.set(a, target(a));
+  const back = inPage.filter((b) => {
+    const to = target(b);
+    return to && [...notes].some(([a, note]) => a !== b && note && (to.contains(a) || a.contains(to)) && (note.contains(b) || note.parentElement?.contains(b)));
+  });
+  for (const b of back) b.remove();
+  return body;
+}
+
 /** What the Markdown of this HTML must still contain. */
-function expect(html, base) {
-  const body = parse(html);
+function expect(html, base, compat) {
+  const body = compat ? parse(html) : translate(parse(html));
   const images = [], links = new Set(), code = [], cells = [], rows = [];
   for (const e of all(body, 'img, picture:not(:has(img))')) {
     if (e.closest('pre,code,svg')) continue; // Code keeps its text only.
@@ -117,6 +154,9 @@ function expect(html, base) {
 /** What a renderer made of the Markdown. */
 function rendered(html, base) {
   const body = parse(html);
+  // The renderer's own links between references and notes.
+  for (const e of body.querySelectorAll('.footnote-backref')) e.remove();
+  for (const e of body.querySelectorAll('.footnote-ref a')) e.removeAttribute('href');
   const text = bare(textOf(body));
   return {
     words: words(`${textOf(body)} ${all(body, 'img').map((e) => e.alt).join(' ')}`),
@@ -161,6 +201,7 @@ const unsafe = (r) => r.href.some((u) => u.startsWith('#') || /^\s*(javascript|v
 async function check(name, compat) {
   const r = await run(name, compat ? ['--compat'] : []);
   if (r.error || typeof r.markdown !== 'string') return { name, errors: [r.error ?? 'no markdown'], score: {} };
+  const { any, raw, def } = compat ? PLAIN : EXTENDED;
   const md = r.markdown, out = any.render(md), errors = [];
   // With html on, any difference from html off means raw HTML (or a comment) survived.
   if (raw.render(md) !== out) errors.push('raw HTML survived');
@@ -169,7 +210,7 @@ async function check(name, compat) {
   const oracle = JSON.parse(readFileSync(join(snapshots, `${name}.json`), 'utf8')).content ?? '';
   const score = {}, details = {};
   for (const [source, html] of [...(compat ? [['oracle', oracle]] : []), ['own', r.content ?? '']]) {
-    const want = expect(html, base);
+    const want = expect(html, base, compat);
     for (const [pass, got] of [['any', loose], ['default', strict]]) {
       const { miss, total } = compare(want, got, base);
       for (const k in FLOORS) {
@@ -198,7 +239,27 @@ const ordered = (start, numbers) => [
   `<ol start="${start}"><li>alpha</li><li>beta</li><li>gamma</li></ol>`,
   (b) => items(b).map(numbered), numbers.map((n, i) => `${n} ${['alpha', 'beta', 'gamma'][i]}`),
 ];
+const pres = (b) => [...b.querySelectorAll('pre code')].map((c) => [c.className, c.textContent]);
+const tex = (b) => [...b.querySelectorAll('.tex')].map((e) => [e.dataset.display, e.textContent]);
+// Each reference with the text of the note it leads to.
+const cited = (b) => [...b.querySelectorAll('.footnote-ref a')].map((a) => {
+  const note = [...b.querySelectorAll('.footnote-item')].find((li) => `#${li.id}` === a.getAttribute('href'));
+  for (const e of note?.querySelectorAll('.footnote-backref') ?? []) e.remove();
+  return note ? [...note.children].map((e) => e.textContent.trim()) : null;
+});
+const katex = (t, shown) => `<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">${t}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">${shown}</span></span>`;
 const STRUCTURE = {
+  'code gutter table': ['<table class="highlighttable"><tr><td class="linenos"><pre>1\n2</pre></td><td class="code"><pre><code class="language-py">if a:\n    b = 2\n</code></pre></td></tr></table>', pres, [['language-py', 'if a:\n    b = 2\n']]],
+  'code gutter spans': ['<pre class="language-js"><code><span class="line-number">1</span>let a\n<span class="line-number">2</span>\n<span class="line-number">3</span>let b</code></pre>', pres, [['language-js', 'let a\n\nlet b\n']]],
+  'code own numbers': ['<pre><code>1 one\n2 two\n3 three</code></pre>', pres, [['', '1 one\n2 two\n3 three\n']]],
+  'code numeric column': ['<table><tr><th>n</th><th>name</th></tr><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>two</td></tr></table>', (b) => [...b.querySelectorAll('td')].map((c) => c.textContent), ['1', 'one', '2', 'two']],
+  'math katex': [`<p>So ${katex('x_1^2 &lt; \\frac{a}{b}', 'x')} holds.</p>`, tex, [['false', 'x_1^2 < \\frac{a}{b}']]],
+  'math display script': ['<p>So</p><script type="math/tex; mode=display">\\begin{aligned}a&=b\\\\c&=d\\end{aligned}</script><p>holds.</p>', tex, [['true', '\\begin{aligned}a&=b\\\\c&=d\\end{aligned}']]],
+  'math stays inert': ['<p>So <span data-math="\\text{&lt;b&gt;}[a](x)">x</span>.</p>', (b) => [tex(b).length, b.querySelectorAll('a, b').length], [1, 0]],
+  'math and money': [`<p>Pay $5 or $x$ for ${katex('y', 'y')} and $6.</p>`, (b) => [tex(b), b.textContent.includes('Pay $5 or $x$ for y and $6.')], [[['false', 'y']], true]],
+  'money only': ['<p>Set $HOME and $PATH, or pay 5$ and 6$ of $7.</p>', (b) => [tex(b), b.textContent.includes('Set $HOME and $PATH, or pay 5$ and 6$ of $7.')], [[], true]],
+  'notes repeated': ['<p>A<sup><a href="#fn1" id="r1" class="footnote-ref">1</a></sup> B<sup><a href="#fn2" id="r2" class="footnote-ref">2</a></sup> C<sup><a href="#fn1" id="r3" class="footnote-ref">1</a></sup></p><section class="footnotes"><ol><li id="fn1"><p>One.</p><p>More.</p><pre><code>x = 1</code></pre><p><a href="#r1" class="footnote-backref">↩</a></p></li><li id="fn2"><p>Two. <a href="#r2">↩</a></p></li></ol></section>', cited, [['One.', 'More.', 'x = 1'], ['Two.'], ['One.', 'More.', 'x = 1']]],
+  'code with links': ['<p>Takes <code><a href="https://o.org/m">Map</a>&lt;<a href="https://o.org/k">K</a>&gt;</code> here.</p>', (b) => [[...b.querySelectorAll('code')].map((c) => c.textContent), [...b.querySelectorAll('a')].map((a) => a.textContent)], [['Map', '<', 'K', '>'], ['Map', 'K']]],
   'list ownership': ['<ol><li>root<ul><li>child</li></ul>parent tail.</li></ol>', (b) => items(b).map(ownText), ['root parent tail.', 'child']],
   'ordered past marker limit': ordered('999999999', [999999999, 1000000000, 1000000001]),
   'ordered ten digits': ordered('1000000000', [1000000000, 1000000001, 1000000002]),
@@ -217,7 +278,7 @@ async function structure() {
     const md = await new Promise((done) => execFile(bin, [file, '--format', 'json'], { timeout: 30000 }, (err, out) => {
       try { done(JSON.parse(out).markdown); } catch { done(''); }
     }));
-    const got = JSON.stringify(read(parse(any.render(md ?? ''))));
+    const got = JSON.stringify(read(parse(EXTENDED.any.render(md ?? ''))));
     if (got !== JSON.stringify(want)) failed.push(`structure ${name}: ${got} != ${JSON.stringify(want)}`);
   }
   rmSync(dir, { recursive: true, force: true });
