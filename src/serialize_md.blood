@@ -807,6 +807,15 @@ priv fn escaped(s: str, table: bool, dollars: u64) -> str {
     e.to_str() ?? ""
 }
 
+/// Text that starts a line, so its first word must not be read as block syntax.
+priv fn escaped_line(s: str, dollars: u64) -> str {
+    let cut = s.find(" ") ?? s.len()
+    let e = std.bytes.Bytes.new()
+    escape_word(s[0..cut], true, true, false, false, false, dollars, mut e)
+    e.push_str(escaped(s[cut..s.len()].clone(), false, dollars))
+    e.to_str() ?? ""
+}
+
 /// A cell of a row-per-item table: a nested item, led by its column header.
 priv fn open_cell(mut w: Writer) {
     while w.cell < w.spans.len() && w.spans[w.cell] > 0 {
@@ -817,7 +826,7 @@ priv fn open_cell(mut w: Writer) {
     push_bullet(mut w)
     if !w.heading && w.cell < w.headers.len() && !w.headers[w.cell].is_empty() {
         let name: str = w.headers[w.cell].clone()
-        let shown: str = if w.plain { name } else { escaped(name, false, w.dollars) }
+        let shown: str = if w.plain { name } else { escaped_line(name, w.dollars) }
         w.label = "${shown}: "
     }
 }

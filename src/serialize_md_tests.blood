@@ -224,3 +224,9 @@ test "md dollar signs cannot pair with one in code, a title or an address" {
     assert md("<p>$$5 and $$10</p><pre>$$HOME</pre>").starts_with("$$5 and $$10\n")
     assert md("<p>w<i>$$5w</i>w</p>") == "w\\$$*5w*w\n"
 }
+
+test "md column labels are not block syntax" {
+    let out = md("<table><tr><th>&gt; 5 m</th><th># h</th></tr><tr><td><ul><li>x</li><li>y</li></ul></td><td>b</td></tr></table>")
+    assert out.contains("- \\> 5 m: ")
+    assert out.contains("- \\# h: b")
+}
