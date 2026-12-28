@@ -33,3 +33,7 @@ test "code large input" {
     let pres = "<pre class=\"x\"><span class=\"ln\">".repeat(20000)
     assert md(pres).len() > 0
 }
+
+test "code language named on the first line" {
+    assert md("<pre class=\"linenums\"><ol><li><code class=\"lang-python\">a = 1</code></li><li><code class=\"lang-python\">b = 2</code></li></ol></pre>").contains("```python\na = 1\nb = 2\n```")
+}

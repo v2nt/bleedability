@@ -251,6 +251,17 @@ priv fn name_weight(s: str) -> f64 {
     w
 }
 
+/// `className` as Readability matches it: inside an `svg` that is an object, which reads as the same text everywhere.
+pub fn class_name(d: bleedability.types.Doc, n: u32) -> view str {
+    loop (up: u32 = n, left: u64 = 64) {
+        if up == bleedability.types.NONE || left == 0 { break }
+        if up != n && bleedability.arena.is_any(d, up, "|foreignobject|foreignObject|") { break }
+        if bleedability.arena.is_tag(d, up, "svg") { return "[object SVGAnimatedString]" }
+        continue(bleedability.arena.parent(d, up), left - 1)
+    }
+    bleedability.arena.attr(d, n, "class")
+}
+
 /// Readability _getClassWeight; 0 when `weight_classes` is off.
 pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 {
     if !f.weight_classes { return 0.0 }
