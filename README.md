@@ -61,6 +61,8 @@ Default mode also has rules that come from no upstream report:
 - **Captions:** a caption repeated across a gallery is shown once.
 - **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
 
+Markdown from default mode also drops line-number gutters, writes formulas as `$…$` or `$$…$$`, and writes notes as `[^1]` footnotes. Your renderer needs math and footnote support to show the last two.
+
 [docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it.
 
 ## Options
@@ -219,7 +221,8 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Character sets:** every encoding of the WHATWG standard is decoded. Without `--charset`, input that is valid UTF-8 is read as UTF-8 whatever the page declares, and a `<meta>` further than 1 MB into the page is not looked for.
 - **URLs:** a page `<base>` over 2,048 bytes is ignored.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
-- **Markdown and text:** tables with merged cells or block content become a list per row, and links inside code are listed after it. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time is too low for scripts without spaces, such as Thai.
+- **Markdown and text:** table rows with block content, such as several lines of code in a cell, become a list. Merged cells leave empty cells behind. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time for Thai, Lao, Khmer and Burmese rests on an estimated 800 characters a minute.
+- **Math and notes:** MathML without TeX is converted for common elements only; the rest stays plain text. Formulas now count as text, so the test page `wikipedia-3`, whose reference has them as images, scores 0.865. Sidenotes set in the margin, as in Tufte CSS, still run into the sentence.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
 - **Files:** `--no-clobber` never replaces a file and never shows a partial one. On file systems with neither hard links nor exclusive rename, a crash can leave a partial file.
 - **Not tested:** the CI workflow and the ARM Linux build. There is no Intel Mac build. Linux was tested on x86_64 only, with Ubuntu 22.04 under WSL2.
