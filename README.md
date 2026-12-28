@@ -58,6 +58,9 @@ Default mode also has rules that come from no upstream report:
 - **Bylines:** a signature in the footer of a post is read, and a name after "by" that finishes a sentence stays in the text.
 - **Excerpts:** a paragraph made mostly of links is not used as the excerpt.
 - **Short posts:** a complete short post is kept as it is, where Readability retries with looser rules and can pull in menus.
+- **Sections:** a page made of headed sections, or one without `<main>`, is kept whole when a single section would win.
+- **Page furniture:** short blocks named after a page control (toolbar, pagination, signature, advert) and sign-up blocks around an email field are dropped; a block of running text marked only as a "widget" stays.
+- **Recipes:** a recipe's name is the title only when the page is named after it.
 - **Captions:** a caption repeated across a gallery is shown once.
 - **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
 
@@ -82,9 +85,9 @@ Markdown from default mode also drops line-number gutters, writes formulas as `$
 | `--strict` | Exit 1, with nothing on stdout, if there is no readable article or the output would be empty |
 | `--no-clobber` | Fail instead of replacing an existing output file |
 | `--manifest <path>` | With `--dir`, write JSON listing `written`, `failed` and `skipped` files |
-| `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` is Readability's `maxElemsToParse` |
+| `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` makes the same decision as Readability's `maxElemsToParse`, and stops while parsing unless a later `<frameset>` could still replace the body |
 | `--compat` | Reproduce Readability, without the fixes added here |
-| `--check` | Print `true` or `false`: does the page look like an article? With `--compat`, a port of `isProbablyReaderable`; by default it also answers false for index pages of teaser cards and link lists. Exit code 1 when false. Not with `--dir` |
+| `--check` | Print `true` or `false`: does the page look like an article? With `--compat`, a port of `isProbablyReaderable`; by default it also answers false for index pages of teaser cards and link lists. It reads the page as extraction does, declarative shadow roots included. Exit code 1 when false. Not with `--dir` |
 | `--check-min-length <n>`, `--check-min-score <x>` | `minContentLength` (default 140) and `minScore` (default 20) for `--check` |
 | `--top-candidates <n>` | `nbTopCandidates` (default 5) |
 | `--link-density-modifier <x>` | `linkDensityModifier` (default 0) |
@@ -213,9 +216,9 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
-- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. For 74 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
-- **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
-- **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
+- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose, and keeps pages made of headed sections whole. Some sections on service pages, some page-builder blocks and some forum threads may still be lost. For 74 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
+- **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts and promotional FAQs. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
+- **HTML parsing:** elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened. `<template>` content is dropped, except declarative shadow roots in default mode. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after. Comments after `</body>` may land in a different place. Markup inside `<noframes>` is written escaped, while Readability writes it raw.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
 - **Character sets:** every encoding of the WHATWG standard is decoded. Without `--charset`, input that is valid UTF-8 is read as UTF-8 whatever the page declares, and a `<meta>` further than 1 MB into the page is not looked for.

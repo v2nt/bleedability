@@ -322,7 +322,9 @@ priv fn options(c: Config) -> bleedability.types.Options {
 
 /// Reads `path`, or stdin when it is empty. Stops soon after passing `limit` bytes (0: none).
 priv fn read_input(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let buf = std.bytes.Bytes.new()
+    // Large reads from the start: on macOS, Node's `spawnSync` can lose the end of its `input` for a reader that begins
+    // with small ones, and the process then waits forever.
+    let buf = std.bytes.Bytes.with_capacity(if path.is_empty() { 65536 } else { 0 })
     if path.is_empty() {
         loop {
             if std.sys.Stdio.read_in(mut buf)? == 0 || (limit > 0 && buf.len() > limit) {
