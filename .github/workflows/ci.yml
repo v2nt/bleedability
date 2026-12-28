@@ -114,3 +114,62 @@ jobs:
           name: bleedability-${{ matrix.host }}
           path: dist/bleedability${{ matrix.exe }}
           if-no-files-found: error
+      - name: Test and build the WebAssembly module
+        if: matrix.host == 'linux-x86_64'
+        run: node npm/scripts/build-wasm.mjs --test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.host == 'linux-x86_64'
+        with:
+          name: npm-wasm
+          path: npm/dist/bleedability.wasm
+          if-no-files-found: error
+
+  npm:
+    needs: build
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-wasm
+          path: npm/dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bleedability-linux-x86_64
+          path: dist
+      - name: Test against the native program and pack
+        run: |
+          chmod +x dist/bleedability
+          cd npm
+          npm test
+          npm pack
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.node == 24
+        with:
+          name: npm-package
+          path: npm/bleedability-*.tgz
+          if-no-files-found: error
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node --test packaging/test/packaging.test.mjs
