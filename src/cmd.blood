@@ -551,7 +551,7 @@ priv fn stream(mut c: Config) -> u8 needs { std.sys.Stdio } {
 
 priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let path = if c.has_file && c.file != "-" { c.file.clone() } else { "" }
-    if !path.is_empty() && !c.out.is_empty() && same_file(path, c.out) {
+    if !c.out.is_empty() && (if path.is_empty() { stdin_is(c.out) } else { same_file(path, c.out) }) {
         complain("--out must not be the input file")
         return 2
     }
@@ -572,20 +572,45 @@ priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if done.negative { 1 } else { 0 }
 }
 
+/// Whether standard input was redirected from the file `path` leads to. Pipes and terminals have
+/// no identity; `convert` reads them to the end before `save` touches the output.
+priv fn stdin_is(path: str) -> bool needs { std.sys.Fs } {
+    let fd = std.os.from_raw(0)
+    let found = try std.sys.Fs.stat_fd(fd)
+    // Standard input stays open.
+    let _ = std.os.into_raw(move fd)
+    let .Ok(st) = found else {
+        return false
+    }
+    let id = file_identity(st)
+    st.kind is .File && !id.is_empty() && id == identity(path)
+}
+
 /// Writes `text` to `path`; returns why it could not, or "".
+/// Like `cp` and `>`, it writes to the file a symbolic link leads to and refuses a read-only file.
 /// `Fs.write` replaces atomically through an exclusively created sibling file. With `keep`,
-/// the target itself is created exclusively, so an existing one is never touched.
+/// anything already at `path`, even a broken link, is left alone.
 priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let target = real(path)
     // Replacing a FIFO or device would leave its reader, or everyone else, with a plain file.
-    let found = try std.sys.Fs.stat(real(path))
-    if found is .Ok(st) && st.kind is .Other {
-        return "not replacing $path: it is a FIFO or device"
+    let found = try std.sys.Fs.stat(target)
+    if found is .Ok(st) {
+        if st.kind is .Other {
+            return "not replacing $path: it is a FIFO or device"
+        }
+        if st.kind is .Symlink && !keep {
+            return "cannot write $path: it is a symbolic link that leads nowhere"
+        }
+        // A rename needs no permission on the file it replaces, so ask first.
+        if st.kind is .File && !keep && !writable(target) {
+            return "cannot write $path: it is read-only or locked"
+        }
     }
     try {
         if keep {
-            create(path, text)?
+            publish(path, text)?
         } else {
-            std.sys.Fs.write(path, std.bytes.of_str(text))?
+            std.sys.Fs.write(target, std.bytes.of_str(text))?
         }
         ""
     } catch {
@@ -596,10 +621,86 @@ priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sy
     }
 }
 
+/// Whether the existing file `path` may be opened for writing; opening it this way changes nothing.
+priv fn writable(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let opened = try std.sys.Fs.open(path, .WriteOnly)
+    match move opened {
+        .Ok(fd) => {
+            close_after_failure(move fd, path)
+            true
+        },
+        .Err(e) => !(e.kind is .Denied || e.kind is .NotPermitted),
+    }
+}
+
+/// Most names `publish` tries for its temporary file.
+priv const MAX_TEMP: u64 = 100
+
+/// Creates `path` with `text`, whole or not at all; fails `Exists` when anything is there.
+/// The text goes to a temporary file beside it, which then gets the name `path` in one step that
+/// cannot replace: a hard link or, on file systems without them, an exclusive rename.
+priv fn publish(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? {
+        fail std.sys.IoError { kind: .Exists, path: path.clone() }
+    }
+    let up = try std.path.parent(path)
+    let folder = match up {
+        .Ok(p) => p.clone(),
+        .Err(_) => "",
+    }
+    let (pid, seed) = std.sys.Fs.temp_seed("bleedability")
+    let temp = ""
+    loop (i: u64 = 0) {
+        // Not named after `path`, whose own name may already be as long as is allowed.
+        let name = ".bleedability-$pid-$seed-$i.tmp"
+        temp = if folder.is_empty() { name } else { std.path.join(folder, name) }
+        let made = try create(temp, text)
+        if made is .Err(e) {
+            if e.kind is .Exists && i + 1 < MAX_TEMP {
+                continue(i + 1)
+            }
+            // `Exists` would be read as a statement about `path`.
+            fail std.sys.IoError { kind: if e.kind is .Exists { .Denied } else { e.kind }, path: e.path.clone() }
+        }
+        break
+    }
+    let placed = try place_new(temp, path, text)
+    std.sys.Fs.remove(temp) catch {
+        std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
+    }
+    if placed is .Err(e) {
+        fail std.sys.IoError { kind: e.kind, path: e.path.clone() }
+    }
+}
+
+/// Gives the finished file `temp` the name `path` as well, unless that name is taken.
+priv fn place_new(temp: str, path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(temp), std.path.OsPath.from_str(path))
+    let .Err(e) = linked else {
+        return
+    }
+    if e.kind is .Exists {
+        fail std.sys.IoError { kind: .Exists, path: path.clone() }
+    }
+    // Writes another temporary file and renames it exclusively.
+    let copied = try std.sys.Fs.copy_file_with(temp, path, std.sys.CopyOptions { overwrite: .FailIfExists })
+    let .Err(f) = copied else {
+        return
+    }
+    if f.kind is .Exists {
+        fail std.sys.IoError { kind: .Exists, path: path.clone() }
+    }
+    // Neither exists here. Creating `path` itself still never replaces a file, but a crash
+    // before the last byte would leave a partial one.
+    create(path, text)?
+}
+
+/// Creates `path` exclusively and writes `text`; removes it again when that fails.
 priv fn create(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .CreateNew)?
     try {
         std.sys.Fs.write_all(fd, std.bytes.of_str(text).view_of())?
+        std.sys.Fs.sync(fd, .Stable)?
     } catch {
         std.sys.IoError { kind, path: at } => {
             close_after_failure(fd, path)
@@ -871,19 +972,15 @@ priv fn real(path: str) -> str needs { std.sys.Fs } {
 
 /// Identifies what `path` leads to, across spellings, links and junctions; "" where inodes are absent.
 priv fn identity(path: str) -> str needs { std.sys.Fs } {
-    entry_identity(real(path))
-}
-
-/// Like `identity`, but a link in the last component stands for itself.
-priv fn entry_identity(path: str) -> str needs { std.sys.Fs } {
-    let found = try std.sys.Fs.stat(path)
+    let found = try std.sys.Fs.stat(real(path))
     let .Ok(st) = found else {
         return ""
     }
-    if st.inode == 0 && st.inode_hi == 0 {
-        return ""
-    }
-    "${st.dev}:${st.inode_hi}:${st.inode}"
+    file_identity(st)
+}
+
+priv fn file_identity(st: std.sys.Stat) -> str {
+    if st.inode == 0 && st.inode_hi == 0 { "" } else { "${st.dev}:${st.inode_hi}:${st.inode}" }
 }
 
 priv fn is_page(name: str) -> bool {
@@ -1143,14 +1240,13 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             report.failed.push(Problem { path: source.clone(), reason: reason })
             continue
         }
-        let entry = entry_identity(target)
-        if !entry.is_empty() && outputs.contains(entry) {
+        let at = identity(target)
+        if !at.is_empty() && outputs.contains(at) {
             let reason = "output $target was already written for another input; not replaced"
             complain("$source: $reason")
             report.failed.push(Problem { path: source.clone(), reason: reason })
             continue
         }
-        let at = identity(target)
         if !at.is_empty() && sources.contains(at) {
             let reason = "output $target is an input file"
             complain("$source: $reason")
@@ -1174,7 +1270,7 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         }
         if problem.is_empty() {
             report.written.push(target.clone())
-            let made = entry_identity(target)
+            let made = identity(target)
             if !made.is_empty() {
                 outputs.insert(made)
             }
