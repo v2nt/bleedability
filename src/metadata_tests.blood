@@ -208,7 +208,7 @@ test "json-ld resolves @id references inside @graph" {
     let m = ld_of(json, false)
     assert(m.byline == "Ann, Bob")
     assert(m.site_name == "Org")
-    assert(m.image == "/i.jpg")
+    assert(m.images[0] == "/i.jpg")
     assert(ld_of(json, true).byline == "")
 }
 
@@ -273,12 +273,12 @@ test "metadata image order and address check" {
     let link = el(mut d, 0, "link", "")
     bleedability.arena.set_attr(mut d, link, "rel", "image_src")
     bleedability.arena.set_attr(mut d, link, "href", "/link.png")
-    assert(read(d).image == "/link.png")
+    assert(read(d).images[0] == "/link.png")
     tag(mut d, "name", "twitter:image", "/tw.png")
     tag(mut d, "property", "og:image", "javascript:alert(1)")
-    assert(read(d).image == "/tw.png")
+    assert(read(d).images[0] == "/tw.png")
     tag(mut d, "property", "og:image:url", "https://e.test/og.png")
-    assert(read(d).image == "https://e.test/og.png")
+    assert(read(d).images[0] == "https://e.test/og.png")
 }
 
 test "an @id publisher and a one-word headline yield to richer sources" {

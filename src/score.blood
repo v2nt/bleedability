@@ -374,7 +374,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if is_default_scored(tag) { out.push(node) }
         if tag == "div" {
             wrap_phrasing(mut d, node)
-            if bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
+            // A footnote block keeps its wrapper, whose class is what marks it as one.
+            if !(modern && names_notes(d, node)) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
                 let only = bleedability.arena.first_element(d, node)
                 bleedability.arena.replace(mut d, node, only)
                 node = only
@@ -729,14 +730,18 @@ priv fn is_intro(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u32)
     !d.tune.compat && (tag == "div" || tag == "section") && bleedability.heuristics.inner_len(d, n) >= 500 && is_prose_block(d, f, n)
 }
 
-/// Ids that links inside `top` point to, for footnote blocks kept beside it.
-priv fn cites(d: bleedability.types.Doc, targets: Vec<str>, notes: u32) -> bool {
-    let named_notes = false
-    let note_class = bleedability.arena.attr(d, notes, "class").to_owned()
-    for t in note_class.split(" ") {
-        if t == "footnote" || t == "footnotes" { named_notes = true }
+/// Whether the class names `n` a footnote block.
+priv fn names_notes(d: bleedability.types.Doc, n: u32) -> bool {
+    let class_name = bleedability.arena.attr(d, n, "class").to_owned()
+    for t in class_name.split(" ") {
+        if t == "footnote" || t == "footnotes" { return true }
     }
-    if !named_notes { return false }
+    false
+}
+
+/// Whether `notes` is a footnote block holding one of the `targets`.
+priv fn cites(d: bleedability.types.Doc, targets: Vec<str>, notes: u32) -> bool {
+    if !names_notes(d, notes) { return false }
     let ids: Vec<str> = []
     let c = notes
     while c != bleedability.types.NONE {
@@ -755,18 +760,32 @@ priv fn cites(d: bleedability.types.Doc, targets: Vec<str>, notes: u32) -> bool 
     false
 }
 
-/// The sorted fragment links inside `top`.
+/// The sorted fragments of the links inside `top` that stay on this page.
 priv fn fragment_targets(d: bleedability.types.Doc, top: u32) -> Vec<str> {
     let targets: Vec<str> = []
+    // A huge base would make resolving every link against it quadratic.
+    let resolvable = !d.page.is_empty() && d.base.len() <= 4096
+    let base = if resolvable { bleedability.url.prepare(d.base) } else { "" }
     let c = top
     while c != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == "a" && bleedability.arena.attr(d, c, "href").starts_with("#") {
-            targets.push("${bleedability.arena.attr(d, c, "href")}")
+        if bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == "a" {
+            let href = bleedability.arena.attr(d, c, "href").to_owned()
+            let hash = href.find("#") ?? href.len()
+            if hash < href.len() {
+                let here = hash == 0 || (resolvable && is_page(d, bleedability.url.resolve_prepared(base, href)))
+                if here { targets.push(href[hash..href.len()].clone()) }
+            }
         }
         c = bleedability.arena.next_in(d, top, c)
     }
     targets.sort()
     targets
+}
+
+/// Whether the address is the page itself, whatever its fragment.
+priv fn is_page(d: bleedability.types.Doc, address: str) -> bool {
+    let end = address.find("#") ?? address.len()
+    address[0..end] == d.page
 }
 
 /// Moves the top candidate and its related siblings into `article`.

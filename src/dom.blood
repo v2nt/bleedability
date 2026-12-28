@@ -454,7 +454,10 @@ priv fn raw(mut p: P, t: bleedability.tokenizer.Token) {
 
 priv fn shadow_template(t: bleedability.tokenizer.Token) -> bool {
     for i in 0..t.attrs.len() {
-        if t.attrs[i].name == "shadowrootmode" { return true }
+        if t.attrs[i].name == "shadowrootmode" {
+            let mode = bleedability.heuristics.lower(t.attrs[i].value)
+            return mode == "open" || mode == "closed"
+        }
     }
     false
 }

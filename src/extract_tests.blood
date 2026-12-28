@@ -242,8 +242,8 @@ test "metadata image is absolute and http only" {
 
 test "readerable accepts an article and rejects a stub" {
     let o = bleedability.types.Options {}
-    assert bleedability.extract.readerable("<body><article>${prose("Readable")}${prose("Further")}</article></body>", o, 50, 5.0)
-    assert !bleedability.extract.readerable("<body><p>Hi.</p></body>", o, 140, 20.0)
+    assert bleedability.extract.readerable("<body><article>${prose("Readable")}${prose("Further")}</article></body>", o, 50, 5.0).yes
+    assert !bleedability.extract.readerable("<body><p>Hi.</p></body>", o, 140, 20.0).yes
 }
 
 test "max_elements counts descendants of the parsed document" {
@@ -264,4 +264,45 @@ test "a streamed interface scrap does not replace a title-only result" {
     let a = bleedability.extract.extract(html, bleedability.types.Options {})
     assert !a.text_content.contains("autocomplete")
     assert a.dir == "ltr"
+}
+
+test "readerable reports the DOM limits that extract refuses on" {
+    let html = "<body><article>${prose("Limited")}${prose("Further")}</article></body>"
+    let elements = bleedability.extract.readerable(html, bleedability.types.Options { max_elements: 1 }, 50, 5.0)
+    assert !elements.yes
+    assert (elements.limits & bleedability.types.LIMIT_ELEMENTS) != 0
+    let nodes = bleedability.extract.readerable(html, bleedability.types.Options { max_nodes: 5 }, 50, 5.0)
+    assert !nodes.yes
+    assert (nodes.limits & bleedability.types.LIMIT_NODES) != 0
+    let shadow = "<body><div><template shadowrootmode=\"open\">${prose("Shadow")}${prose("Further")}</template></div></body>"
+    assert !bleedability.extract.readerable(shadow, bleedability.types.Options {}, 50, 5.0).yes
+}
+
+test "fallbacks are found whatever the case of their tags and attributes" {
+    let body = "${prose("Recovered")}${prose("Further")}${prose("Again")}"
+    let wrapped: Vec<str> = ["<NOSCRIPT>${body}</NOSCRIPT>", "<TEXTAREA>${body}</TEXTAREA>", "<SCRIPT TYPE=\"TEXT/HTML\">${body}</SCRIPT>", "<DIV HIDDEN>${body}</DIV>", "<div STYLE=\"DISPLAY:none\">${body}</div>"]
+    for i in 0..wrapped.len() {
+        let a = run("<body><article class=\"post-content\">${wrapped[i]}</article></body>")
+        assert a.ok
+        assert a.text_content.contains("Recovered")
+    }
+}
+
+test "an unresolvable preferred image falls back to the next one" {
+    let html = "<head><meta property=\"og:image\" content=\"/cover.png\"><meta name=\"twitter:image\" content=\"https://img.test/c.png\"></head><body><p>Words.</p></body>"
+    assert run(html).image == "https://img.test/c.png"
+    let o = bleedability.types.Options { url: "https://x.test/a" }
+    assert bleedability.extract.extract(html, o).image == "https://x.test/cover.png"
+}
+
+test "notes cited through the page address are kept" {
+    let p = "${prose("Story")}${prose("Further")}${prose("Again")}"
+    let o = bleedability.types.Options { url: "https://news.test/story#top" }
+    let links: Vec<str> = ["#n1", "/story#n1", "https://news.test/story#n1", "story#n1"]
+    for i in 0..links.len() {
+        let html = "<body><article>${p}<p>cite <a href=\"${links[i]}\">1</a></p></article><div class=\"footnotes\"><ol><li id=\"n1\">ZEBRA note.</li></ol></div></body>"
+        assert bleedability.extract.extract(html, o).text_content.contains("ZEBRA")
+    }
+    let other = "<body><article>${p}<p>cite <a href=\"/other#n1\">1</a></p></article><div class=\"footnotes\"><ol><li id=\"n1\">ZEBRA note.</li></ol></div></body>"
+    assert !bleedability.extract.extract(other, o).text_content.contains("ZEBRA")
 }

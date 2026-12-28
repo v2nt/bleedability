@@ -92,7 +92,10 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
     let excerpt = first_of([up.excerpt, value(values, "dc:description"), value(values, "dcterm:description"), value(values, "og:description"), value(values, "weibo:article:description"), value(values, "weibo:webpage:description"), value(values, "description"), value(values, "twitter:description"), ld.excerpt])
     let site_name = first_of([up.site_name, value(values, "og:site_name"), ld.site_name, ld.linked_site, value(more, "citation_journal_title"), value(more, "prism.publicationname")])
     let published = first_of([up.date, value(values, "article:published_time"), value(values, "parsely-pub-date"), ld.date, value(more, "citation_publication_date"), value(more, "citation_date"), value(more, "citation_online_date"), value(more, "prism.publicationdate"), value(more, "dc.date")])
-    let image = first_of([value(extra, "og:image:secure_url"), value(extra, "og:image"), value(extra, "og:image:url"), value(extra, "twitter:image"), value(extra, "twitter:image:src"), ld.image, value(extra, "image_src")])
+    let images: Vec<str> = []
+    for found in [value(extra, "og:image:secure_url"), value(extra, "og:image"), value(extra, "og:image:url"), value(extra, "twitter:image"), value(extra, "twitter:image:src"), ld.image, value(extra, "image_src")] {
+        if !found.is_empty() { images.push(found.clone()) }
+    }
 
     bleedability.types.Metadata {
         // The document title is left alone: a literal entity name in it is meant to be read.
@@ -101,7 +104,7 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
         site_name: decoded(d, site_name),
         published_time: decoded(d, published),
         excerpt: decoded(d, excerpt),
-        image: image,
+        images: images,
         lang: lang,
         limits: ld.limits,
     }
@@ -144,7 +147,7 @@ priv fn extra_meta(mut extra: Map<str, str>, mut cited: Vec<str>, d: bleedabilit
     let property = squash(bleedability.arena.attr(d, n, "property").to_owned(), false)
     let name = squash(bleedability.arena.attr(d, n, "name").to_owned(), false)
     for i in 0..images.len() {
-        if property == images[i] || name == images[i] { keep_image(mut extra, images[i], content.clone()) }
+        if property == images[i] || name == images[i] { keep_image(mut extra, images[i], content) }
     }
     for i in 0..others.len() {
         if name == others[i] && !extra.contains(others[i].clone()) { extra.insert(others[i].clone(), content.clone()) }
@@ -773,17 +776,21 @@ priv fn trimmed(v: std.json.Value) -> str { js_trim(string(v) ?? "") }
 
 /// 2 for an article `@type`, 1 for a recipe or how-to, else 0. `@type` may be a list.
 priv fn type_rank(kind: std.json.Value) -> u64 {
-    let best: u64 = 0
     let many = count(kind)
-    let n: u64 = if many == 0 { 1 } else { many }
-    for i in 0..n {
-        let one = if many == 0 { kind.clone() } else { item(kind, i) }
-        let t = string(one) ?? ""
-        if t.is_empty() { continue }
-        if is_article_type(t) { return 2 }
-        if t == "Recipe" || t == "HowTo" { best = 1 }
+    if many == 0 { return name_rank(string(kind) ?? "") }
+    let best: u64 = 0
+    for i in 0..many {
+        let rank = name_rank(string(item(kind, i)) ?? "")
+        if rank == 2 { return 2 }
+        if rank > best { best = rank }
     }
     best
+}
+
+priv fn name_rank(t: str) -> u64 {
+    if t.is_empty() { return 0 }
+    if is_article_type(t) { return 2 }
+    if t == "Recipe" || t == "HowTo" { 1 } else { 0 }
 }
 
 priv struct Pick {
@@ -932,7 +939,7 @@ priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
                 let found = article_of(text)
                 if found.is_some() {
                     let article = found ?? std.json.Value.Null
-                    let ld = fields_of(d, article.clone(), authors_of(field(article, "author")), field(article, "publisher"))
+                    let ld = fields_of(d, article, authors_of(field(article, "author")), field(article, "publisher"))
                     ld.image = image_of(field(article, "image"), std.json.Value.Null)
                     ld.limits = limits
                     if !d.tune.compat && names_subject_only(d, ld.title) { ld.title = "" }
@@ -958,7 +965,7 @@ priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
         .Some(p) => {
             let author = deref_all(field(p.node, "author"), p.graph)
             let publisher = deref(field(p.node, "publisher"), p.graph)
-            let ld = fields_of(d, p.node.clone(), author, publisher)
+            let ld = fields_of(d, p.node, author, publisher)
             ld.image = image_of(field(p.node, "image"), p.graph)
             if string(field(field(p.node, "publisher"), "name")).is_none() {
                 ld.linked_site = ld.site_name.clone()

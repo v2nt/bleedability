@@ -82,7 +82,7 @@
       "siteMatch": true,
       "oracleLen": 5450,
       "gotLen": 5450,
-      "elapsedMs": 92.54
+      "elapsedMs": 13.17
     },
     {
       "name": "002",
@@ -101,7 +101,7 @@
       "siteMatch": true,
       "oracleLen": 20026,
       "gotLen": 20026,
-      "elapsedMs": 30.67
+      "elapsedMs": 18.77
     },
     {
       "name": "003-metadata-preferred",
@@ -120,7 +120,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 23.49
+      "elapsedMs": 20.03
     },
     {
       "name": "004-metadata-space-separated-properties",
@@ -139,7 +139,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 16.69
+      "elapsedMs": 10.84
     },
     {
       "name": "005-unescape-html-entities",
@@ -158,7 +158,7 @@
       "siteMatch": true,
       "oracleLen": 19,
       "gotLen": 19,
-      "elapsedMs": 19.98
+      "elapsedMs": 10.66
     },
     {
       "name": "aclu",
@@ -177,7 +177,7 @@
       "siteMatch": true,
       "oracleLen": 14759,
       "gotLen": 14759,
-      "elapsedMs": 52.96
+      "elapsedMs": 25.59
     },
     {
       "name": "aktualne",
@@ -196,7 +196,7 @@
       "siteMatch": true,
       "oracleLen": 6547,
       "gotLen": 6547,
-      "elapsedMs": 39.18
+      "elapsedMs": 13.82
     },
     {
       "name": "archive-of-our-own",
@@ -215,7 +215,7 @@
       "siteMatch": true,
       "oracleLen": 31086,
       "gotLen": 31086,
-      "elapsedMs": 39.04
+      "elapsedMs": 25.1
     },
     {
       "name": "ars-1",
@@ -234,7 +234,7 @@
       "siteMatch": true,
       "oracleLen": 5947,
       "gotLen": 5947,
-      "elapsedMs": 28.12
+      "elapsedMs": 13.02
     },
     {
       "name": "article-author-tag",
@@ -253,7 +253,7 @@
       "siteMatch": true,
       "oracleLen": 18193,
       "gotLen": 18193,
-      "elapsedMs": 34.38
+      "elapsedMs": 25.23
     }
   ],
   "cases": [
@@ -274,7 +274,7 @@
       "siteMatch": true,
       "oracleLen": 5450,
       "gotLen": 5450,
-      "elapsedMs": 92.54
+      "elapsedMs": 13.17
     },
     {
       "name": "002",
@@ -293,7 +293,7 @@
       "siteMatch": true,
       "oracleLen": 20026,
       "gotLen": 20026,
-      "elapsedMs": 30.67
+      "elapsedMs": 18.77
     },
     {
       "name": "003-metadata-preferred",
@@ -312,7 +312,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 23.49
+      "elapsedMs": 20.03
     },
     {
       "name": "004-metadata-space-separated-properties",
@@ -331,7 +331,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 16.69
+      "elapsedMs": 10.84
     },
     {
       "name": "005-unescape-html-entities",
@@ -350,7 +350,7 @@
       "siteMatch": true,
       "oracleLen": 19,
       "gotLen": 19,
-      "elapsedMs": 19.98
+      "elapsedMs": 10.66
     },
     {
       "name": "aclu",
@@ -369,7 +369,7 @@
       "siteMatch": true,
       "oracleLen": 14759,
       "gotLen": 14759,
-      "elapsedMs": 52.96
+      "elapsedMs": 25.59
     },
     {
       "name": "aktualne",
@@ -388,7 +388,7 @@
       "siteMatch": true,
       "oracleLen": 6547,
       "gotLen": 6547,
-      "elapsedMs": 39.18
+      "elapsedMs": 13.82
     },
     {
       "name": "archive-of-our-own",
@@ -407,7 +407,7 @@
       "siteMatch": true,
       "oracleLen": 31086,
       "gotLen": 31086,
-      "elapsedMs": 39.04
+      "elapsedMs": 25.1
     },
     {
       "name": "ars-1",
@@ -426,7 +426,7 @@
       "siteMatch": true,
       "oracleLen": 5947,
       "gotLen": 5947,
-      "elapsedMs": 28.12
+      "elapsedMs": 13.02
     },
     {
       "name": "article-author-tag",
@@ -445,7 +445,7 @@
       "siteMatch": true,
       "oracleLen": 18193,
       "gotLen": 18193,
-      "elapsedMs": 34.38
+      "elapsedMs": 25.23
     },
     {
       "name": "base-url",
@@ -464,7 +464,7 @@
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 17.99
+      "elapsedMs": 14.17
     },
     {
       "name": "base-url-base-element",
@@ -483,7 +483,7 @@
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 18.44
+      "elapsedMs": 13.21
     },
     {
       "name": "base-url-base-element-relative",
@@ -502,7 +502,7 @@
       "siteMatch": true,
       "oracleLen": 1046,
       "gotLen": 1046,
-      "elapsedMs": 22.74
+      "elapsedMs": 12.07
     },
     {
       "name": "basic-tags-cleaning",
@@ -521,7 +521,7 @@
       "siteMatch": true,
       "oracleLen": 872,
       "gotLen": 872,
-      "elapsedMs": 18.51
+      "elapsedMs": 14.97
     },
     {
       "name": "bbc-1",
@@ -540,7 +540,7 @@
       "siteMatch": true,
       "oracleLen": 5166,
       "gotLen": 5166,
-      "elapsedMs": 23.23
+      "elapsedMs": 18.23
     },
     {
       "name": "blogger",
@@ -559,7 +559,7 @@
       "siteMatch": true,
       "oracleLen": 22765,
       "gotLen": 22765,
-      "elapsedMs": 27.81
+      "elapsedMs": 16
     },
     {
       "name": "breitbart",
@@ -578,7 +578,7 @@
       "siteMatch": true,
       "oracleLen": 2051,
       "gotLen": 2051,
-      "elapsedMs": 39.46
+      "elapsedMs": 58.57
     },
     {
       "name": "bug-1255978",
@@ -597,7 +597,7 @@
       "siteMatch": true,
       "oracleLen": 4500,
       "gotLen": 4500,
-      "elapsedMs": 29.22
+      "elapsedMs": 35.42
     },
     {
       "name": "buzzfeed-1",
@@ -616,7 +616,7 @@
       "siteMatch": true,
       "oracleLen": 1777,
       "gotLen": 1777,
-      "elapsedMs": 31.4
+      "elapsedMs": 22.83
     },
     {
       "name": "citylab-1",
@@ -635,7 +635,7 @@
       "siteMatch": true,
       "oracleLen": 12823,
       "gotLen": 12823,
-      "elapsedMs": 38.46
+      "elapsedMs": 18.23
     },
     {
       "name": "clean-links",
@@ -654,7 +654,7 @@
       "siteMatch": true,
       "oracleLen": 97645,
       "gotLen": 97645,
-      "elapsedMs": 41.77
+      "elapsedMs": 33.18
     },
     {
       "name": "cnet",
@@ -673,7 +673,7 @@
       "siteMatch": true,
       "oracleLen": 3828,
       "gotLen": 3828,
-      "elapsedMs": 28.07
+      "elapsedMs": 49.28
     },
     {
       "name": "cnet-svg-classes",
@@ -692,7 +692,7 @@
       "siteMatch": true,
       "oracleLen": 1706,
       "gotLen": 1706,
-      "elapsedMs": 50.17
+      "elapsedMs": 44.31
     },
     {
       "name": "cnn",
@@ -711,7 +711,7 @@
       "siteMatch": true,
       "oracleLen": 2432,
       "gotLen": 2432,
-      "elapsedMs": 38.48
+      "elapsedMs": 37.23
     },
     {
       "name": "comment-inside-script-parsing",
@@ -730,7 +730,7 @@
       "siteMatch": true,
       "oracleLen": 878,
       "gotLen": 878,
-      "elapsedMs": 18.85
+      "elapsedMs": 51.55
     },
     {
       "name": "daringfireball-1",
@@ -749,7 +749,7 @@
       "siteMatch": true,
       "oracleLen": 1565,
       "gotLen": 1565,
-      "elapsedMs": 28.11
+      "elapsedMs": 27.81
     },
     {
       "name": "data-url-image",
@@ -768,7 +768,7 @@
       "siteMatch": true,
       "oracleLen": 2962,
       "gotLen": 2962,
-      "elapsedMs": 30.58
+      "elapsedMs": 85.68
     },
     {
       "name": "dev418",
@@ -787,7 +787,7 @@
       "siteMatch": true,
       "oracleLen": 2350,
       "gotLen": 2350,
-      "elapsedMs": 27.59
+      "elapsedMs": 89.91
     },
     {
       "name": "dropbox-blog",
@@ -806,7 +806,7 @@
       "siteMatch": true,
       "oracleLen": 33326,
       "gotLen": 33326,
-      "elapsedMs": 29.56
+      "elapsedMs": 41.22
     },
     {
       "name": "ebb-org",
@@ -825,7 +825,7 @@
       "siteMatch": true,
       "oracleLen": 11783,
       "gotLen": 11783,
-      "elapsedMs": 35.94
+      "elapsedMs": 43.48
     },
     {
       "name": "ehow-1",
@@ -844,7 +844,7 @@
       "siteMatch": true,
       "oracleLen": 2750,
       "gotLen": 2750,
-      "elapsedMs": 32.62
+      "elapsedMs": 53.72
     },
     {
       "name": "ehow-2",
@@ -863,7 +863,7 @@
       "siteMatch": true,
       "oracleLen": 4560,
       "gotLen": 4560,
-      "elapsedMs": 25.45
+      "elapsedMs": 35.09
     },
     {
       "name": "embedded-videos",
@@ -882,7 +882,7 @@
       "siteMatch": true,
       "oracleLen": 990,
       "gotLen": 990,
-      "elapsedMs": 25.16
+      "elapsedMs": 15.3
     },
     {
       "name": "engadget",
@@ -901,7 +901,7 @@
       "siteMatch": true,
       "oracleLen": 26976,
       "gotLen": 26976,
-      "elapsedMs": 51.59
+      "elapsedMs": 24.1
     },
     {
       "name": "firefox-nightly-blog",
@@ -920,7 +920,7 @@
       "siteMatch": true,
       "oracleLen": 19132,
       "gotLen": 19132,
-      "elapsedMs": 28.92
+      "elapsedMs": 21.29
     },
     {
       "name": "folha",
@@ -939,7 +939,7 @@
       "siteMatch": true,
       "oracleLen": 2646,
       "gotLen": 2646,
-      "elapsedMs": 31.45
+      "elapsedMs": 17.54
     },
     {
       "name": "gitlab-blog",
@@ -958,7 +958,7 @@
       "siteMatch": true,
       "oracleLen": 7842,
       "gotLen": 7842,
-      "elapsedMs": 35.96
+      "elapsedMs": 13.33
     },
     {
       "name": "gmw",
@@ -977,7 +977,7 @@
       "siteMatch": true,
       "oracleLen": 3586,
       "gotLen": 3586,
-      "elapsedMs": 31.22
+      "elapsedMs": 14.88
     },
     {
       "name": "google-sre-book-1",
@@ -996,7 +996,7 @@
       "siteMatch": true,
       "oracleLen": 43475,
       "gotLen": 43475,
-      "elapsedMs": 29.62
+      "elapsedMs": 23.98
     },
     {
       "name": "guardian-1",
@@ -1015,7 +1015,7 @@
       "siteMatch": true,
       "oracleLen": 14656,
       "gotLen": 14656,
-      "elapsedMs": 34.39
+      "elapsedMs": 19.43
     },
     {
       "name": "heise",
@@ -1034,7 +1034,7 @@
       "siteMatch": true,
       "oracleLen": 1915,
       "gotLen": 1915,
-      "elapsedMs": 22.87
+      "elapsedMs": 14.48
     },
     {
       "name": "herald-sun-1",
@@ -1053,7 +1053,7 @@
       "siteMatch": true,
       "oracleLen": 5072,
       "gotLen": 5072,
-      "elapsedMs": 21.26
+      "elapsedMs": 21.22
     },
     {
       "name": "hidden-nodes",
@@ -1072,7 +1072,7 @@
       "siteMatch": true,
       "oracleLen": 1042,
       "gotLen": 1042,
-      "elapsedMs": 17.32
+      "elapsedMs": 17.42
     },
     {
       "name": "hukumusume",
@@ -1091,7 +1091,7 @@
       "siteMatch": true,
       "oracleLen": 9768,
       "gotLen": 9768,
-      "elapsedMs": 31.56
+      "elapsedMs": 17.11
     },
     {
       "name": "iab-1",
@@ -1110,7 +1110,7 @@
       "siteMatch": true,
       "oracleLen": 5790,
       "gotLen": 5790,
-      "elapsedMs": 27.82
+      "elapsedMs": 24.64
     },
     {
       "name": "ietf-1",
@@ -1129,7 +1129,7 @@
       "siteMatch": true,
       "oracleLen": 44450,
       "gotLen": 44450,
-      "elapsedMs": 30.56
+      "elapsedMs": 14.87
     },
     {
       "name": "invalid-attributes",
@@ -1148,7 +1148,7 @@
       "siteMatch": true,
       "oracleLen": 110,
       "gotLen": 110,
-      "elapsedMs": 21.05
+      "elapsedMs": 11.34
     },
     {
       "name": "js-link-replacement",
@@ -1167,7 +1167,7 @@
       "siteMatch": true,
       "oracleLen": 42,
       "gotLen": 42,
-      "elapsedMs": 18.37
+      "elapsedMs": 10
     },
     {
       "name": "keep-images",
@@ -1186,7 +1186,7 @@
       "siteMatch": true,
       "oracleLen": 35442,
       "gotLen": 35442,
-      "elapsedMs": 31.57
+      "elapsedMs": 21.49
     },
     {
       "name": "keep-tabular-data",
@@ -1205,7 +1205,7 @@
       "siteMatch": true,
       "oracleLen": 25205,
       "gotLen": 25205,
-      "elapsedMs": 31.32
+      "elapsedMs": 15.82
     },
     {
       "name": "la-nacion",
@@ -1224,7 +1224,7 @@
       "siteMatch": true,
       "oracleLen": 8829,
       "gotLen": 8829,
-      "elapsedMs": 26.81
+      "elapsedMs": 13.05
     },
     {
       "name": "lazy-image-1",
@@ -1243,7 +1243,7 @@
       "siteMatch": true,
       "oracleLen": 17925,
       "gotLen": 17925,
-      "elapsedMs": 28.94
+      "elapsedMs": 16.29
     },
     {
       "name": "lazy-image-2",
@@ -1262,7 +1262,7 @@
       "siteMatch": true,
       "oracleLen": 68649,
       "gotLen": 68649,
-      "elapsedMs": 68.65
+      "elapsedMs": 27.43
     },
     {
       "name": "lazy-image-3",
@@ -1281,7 +1281,7 @@
       "siteMatch": true,
       "oracleLen": 52,
       "gotLen": 52,
-      "elapsedMs": 23.43
+      "elapsedMs": 13.6
     },
     {
       "name": "lemonde-1",
@@ -1300,7 +1300,7 @@
       "siteMatch": true,
       "oracleLen": 9968,
       "gotLen": 9968,
-      "elapsedMs": 33.14
+      "elapsedMs": 25.11
     },
     {
       "name": "liberation-1",
@@ -1319,7 +1319,7 @@
       "siteMatch": true,
       "oracleLen": 2073,
       "gotLen": 2073,
-      "elapsedMs": 30.79
+      "elapsedMs": 13.42
     },
     {
       "name": "lifehacker-post-comment-load",
@@ -1338,7 +1338,7 @@
       "siteMatch": true,
       "oracleLen": 14914,
       "gotLen": 14914,
-      "elapsedMs": 52.86
+      "elapsedMs": 20.36
     },
     {
       "name": "lifehacker-working",
@@ -1357,7 +1357,7 @@
       "siteMatch": true,
       "oracleLen": 14914,
       "gotLen": 14914,
-      "elapsedMs": 36.97
+      "elapsedMs": 17.17
     },
     {
       "name": "links-in-tables",
@@ -1376,7 +1376,7 @@
       "siteMatch": true,
       "oracleLen": 5772,
       "gotLen": 5772,
-      "elapsedMs": 25.38
+      "elapsedMs": 14.89
     },
     {
       "name": "lwn-1",
@@ -1395,7 +1395,7 @@
       "siteMatch": true,
       "oracleLen": 61385,
       "gotLen": 61385,
-      "elapsedMs": 137.14
+      "elapsedMs": 28.69
     },
     {
       "name": "mathjax",
@@ -1414,7 +1414,7 @@
       "siteMatch": true,
       "oracleLen": 39051,
       "gotLen": 39051,
-      "elapsedMs": 58.14
+      "elapsedMs": 15.39
     },
     {
       "name": "medicalnewstoday",
@@ -1433,7 +1433,7 @@
       "siteMatch": true,
       "oracleLen": 8095,
       "gotLen": 8095,
-      "elapsedMs": 80.71
+      "elapsedMs": 16.81
     },
     {
       "name": "medium-1",
@@ -1452,7 +1452,7 @@
       "siteMatch": true,
       "oracleLen": 30955,
       "gotLen": 30955,
-      "elapsedMs": 86.19
+      "elapsedMs": 15.37
     },
     {
       "name": "medium-2",
@@ -1471,7 +1471,7 @@
       "siteMatch": true,
       "oracleLen": 4439,
       "gotLen": 4439,
-      "elapsedMs": 70.25
+      "elapsedMs": 11.59
     },
     {
       "name": "medium-3",
@@ -1490,7 +1490,7 @@
       "siteMatch": true,
       "oracleLen": 45959,
       "gotLen": 45959,
-      "elapsedMs": 58.88
+      "elapsedMs": 19.16
     },
     {
       "name": "mercurial",
@@ -1509,7 +1509,7 @@
       "siteMatch": true,
       "oracleLen": 31677,
       "gotLen": 31677,
-      "elapsedMs": 45.49
+      "elapsedMs": 17.59
     },
     {
       "name": "metadata-content-missing",
@@ -1528,7 +1528,7 @@
       "siteMatch": true,
       "oracleLen": 1076,
       "gotLen": 1076,
-      "elapsedMs": 22.28
+      "elapsedMs": 10.35
     },
     {
       "name": "missing-paragraphs",
@@ -1547,7 +1547,7 @@
       "siteMatch": true,
       "oracleLen": 3193,
       "gotLen": 3193,
-      "elapsedMs": 21.41
+      "elapsedMs": 10.26
     },
     {
       "name": "mozilla-1",
@@ -1566,7 +1566,7 @@
       "siteMatch": true,
       "oracleLen": 2078,
       "gotLen": 2078,
-      "elapsedMs": 23.28
+      "elapsedMs": 13.33
     },
     {
       "name": "mozilla-2",
@@ -1585,7 +1585,7 @@
       "siteMatch": true,
       "oracleLen": 2491,
       "gotLen": 2491,
-      "elapsedMs": 20.45
+      "elapsedMs": 12.41
     },
     {
       "name": "msn",
@@ -1604,7 +1604,7 @@
       "siteMatch": true,
       "oracleLen": 1983,
       "gotLen": 1983,
-      "elapsedMs": 28.58
+      "elapsedMs": 14.64
     },
     {
       "name": "normalize-spaces",
@@ -1623,7 +1623,7 @@
       "siteMatch": true,
       "oracleLen": 947,
       "gotLen": 947,
-      "elapsedMs": 21.08
+      "elapsedMs": 9.81
     },
     {
       "name": "nytimes-1",
@@ -1642,7 +1642,7 @@
       "siteMatch": true,
       "oracleLen": 5634,
       "gotLen": 5634,
-      "elapsedMs": 35.47
+      "elapsedMs": 27.75
     },
     {
       "name": "nytimes-2",
@@ -1661,7 +1661,7 @@
       "siteMatch": true,
       "oracleLen": 7537,
       "gotLen": 7537,
-      "elapsedMs": 38.51
+      "elapsedMs": 15.6
     },
     {
       "name": "nytimes-3",
@@ -1680,7 +1680,7 @@
       "siteMatch": true,
       "oracleLen": 17288,
       "gotLen": 17288,
-      "elapsedMs": 30.76
+      "elapsedMs": 16.08
     },
     {
       "name": "nytimes-4",
@@ -1699,7 +1699,7 @@
       "siteMatch": true,
       "oracleLen": 16405,
       "gotLen": 16405,
-      "elapsedMs": 30.86
+      "elapsedMs": 17.74
     },
     {
       "name": "nytimes-5",
@@ -1718,7 +1718,7 @@
       "siteMatch": true,
       "oracleLen": 18473,
       "gotLen": 18473,
-      "elapsedMs": 52.27
+      "elapsedMs": 20.76
     },
     {
       "name": "ol",
@@ -1737,7 +1737,7 @@
       "siteMatch": true,
       "oracleLen": 122,
       "gotLen": 122,
-      "elapsedMs": 21.57
+      "elapsedMs": 11.54
     },
     {
       "name": "parsely-metadata",
@@ -1756,7 +1756,7 @@
       "siteMatch": true,
       "oracleLen": 984,
       "gotLen": 984,
-      "elapsedMs": 17.74
+      "elapsedMs": 12.61
     },
     {
       "name": "pixnet",
@@ -1775,7 +1775,7 @@
       "siteMatch": true,
       "oracleLen": 5702,
       "gotLen": 5702,
-      "elapsedMs": 32.02
+      "elapsedMs": 26.61
     },
     {
       "name": "qq",
@@ -1794,7 +1794,7 @@
       "siteMatch": true,
       "oracleLen": 834,
       "gotLen": 834,
-      "elapsedMs": 23.62
+      "elapsedMs": 13.3
     },
     {
       "name": "quanta-1",
@@ -1813,7 +1813,7 @@
       "siteMatch": true,
       "oracleLen": 23486,
       "gotLen": 23486,
-      "elapsedMs": 30.6
+      "elapsedMs": 30.66
     },
     {
       "name": "remove-aria-hidden",
@@ -1832,7 +1832,7 @@
       "siteMatch": true,
       "oracleLen": 251,
       "gotLen": 251,
-      "elapsedMs": 20.71
+      "elapsedMs": 16.5
     },
     {
       "name": "remove-extra-brs",
@@ -1851,7 +1851,7 @@
       "siteMatch": true,
       "oracleLen": 872,
       "gotLen": 872,
-      "elapsedMs": 34.94
+      "elapsedMs": 10.31
     },
     {
       "name": "remove-extra-paragraphs",
@@ -1870,7 +1870,7 @@
       "siteMatch": true,
       "oracleLen": 872,
       "gotLen": 872,
-      "elapsedMs": 20.03
+      "elapsedMs": 9.96
     },
     {
       "name": "remove-script-tags",
@@ -1889,7 +1889,7 @@
       "siteMatch": true,
       "oracleLen": 885,
       "gotLen": 885,
-      "elapsedMs": 21.42
+      "elapsedMs": 12.97
     },
     {
       "name": "reordering-paragraphs",
@@ -1908,7 +1908,7 @@
       "siteMatch": true,
       "oracleLen": 1966,
       "gotLen": 1966,
-      "elapsedMs": 19.2
+      "elapsedMs": 10.22
     },
     {
       "name": "replace-brs",
@@ -1927,7 +1927,7 @@
       "siteMatch": true,
       "oracleLen": 896,
       "gotLen": 896,
-      "elapsedMs": 23.37
+      "elapsedMs": 10.92
     },
     {
       "name": "replace-font-tags",
@@ -1946,7 +1946,7 @@
       "siteMatch": true,
       "oracleLen": 921,
       "gotLen": 921,
-      "elapsedMs": 20.23
+      "elapsedMs": 19.35
     },
     {
       "name": "royal-road",
@@ -1965,7 +1965,7 @@
       "siteMatch": true,
       "oracleLen": 26522,
       "gotLen": 26522,
-      "elapsedMs": 38.65
+      "elapsedMs": 18.4
     },
     {
       "name": "rtl-1",
@@ -1984,7 +1984,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 18.69
+      "elapsedMs": 19.64
     },
     {
       "name": "rtl-2",
@@ -2003,7 +2003,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 19.11
+      "elapsedMs": 12.79
     },
     {
       "name": "rtl-3",
@@ -2022,7 +2022,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 24.76
+      "elapsedMs": 10.52
     },
     {
       "name": "rtl-4",
@@ -2041,7 +2041,7 @@
       "siteMatch": true,
       "oracleLen": 1016,
       "gotLen": 1016,
-      "elapsedMs": 25.42
+      "elapsedMs": 10.72
     },
     {
       "name": "salon-1",
@@ -2060,7 +2060,7 @@
       "siteMatch": true,
       "oracleLen": 17562,
       "gotLen": 17562,
-      "elapsedMs": 29.69
+      "elapsedMs": 22.65
     },
     {
       "name": "schema-org-context-object",
@@ -2079,7 +2079,7 @@
       "siteMatch": true,
       "oracleLen": 11610,
       "gotLen": 11610,
-      "elapsedMs": 27.79
+      "elapsedMs": 14.74
     },
     {
       "name": "seattletimes-1",
@@ -2098,7 +2098,7 @@
       "siteMatch": true,
       "oracleLen": 16276,
       "gotLen": 16276,
-      "elapsedMs": 24.11
+      "elapsedMs": 14.45
     },
     {
       "name": "simplyfound-1",
@@ -2117,7 +2117,7 @@
       "siteMatch": true,
       "oracleLen": 1864,
       "gotLen": 1864,
-      "elapsedMs": 18.49
+      "elapsedMs": 11.89
     },
     {
       "name": "social-buttons",
@@ -2136,7 +2136,7 @@
       "siteMatch": true,
       "oracleLen": 2435,
       "gotLen": 2435,
-      "elapsedMs": 18.18
+      "elapsedMs": 10.21
     },
     {
       "name": "spiceworks",
@@ -2155,7 +2155,7 @@
       "siteMatch": true,
       "oracleLen": 6408,
       "gotLen": 6408,
-      "elapsedMs": 24.21
+      "elapsedMs": 12.43
     },
     {
       "name": "style-tags-removal",
@@ -2174,7 +2174,7 @@
       "siteMatch": true,
       "oracleLen": 938,
       "gotLen": 938,
-      "elapsedMs": 17.07
+      "elapsedMs": 10.08
     },
     {
       "name": "svg-parsing",
@@ -2193,7 +2193,7 @@
       "siteMatch": true,
       "oracleLen": 2256,
       "gotLen": 2256,
-      "elapsedMs": 18.31
+      "elapsedMs": 15.21
     },
     {
       "name": "table-style-attributes",
@@ -2212,7 +2212,7 @@
       "siteMatch": true,
       "oracleLen": 10774,
       "gotLen": 10774,
-      "elapsedMs": 35.29
+      "elapsedMs": 11.52
     },
     {
       "name": "telegraph",
@@ -2231,7 +2231,7 @@
       "siteMatch": true,
       "oracleLen": 2968,
       "gotLen": 2968,
-      "elapsedMs": 26.92
+      "elapsedMs": 14.12
     },
     {
       "name": "theverge",
@@ -2250,7 +2250,7 @@
       "siteMatch": true,
       "oracleLen": 6778,
       "gotLen": 6778,
-      "elapsedMs": 28
+      "elapsedMs": 18.69
     },
     {
       "name": "title-and-h1-discrepancy",
@@ -2269,7 +2269,7 @@
       "siteMatch": true,
       "oracleLen": 1089,
       "gotLen": 1089,
-      "elapsedMs": 31.16
+      "elapsedMs": 9.8
     },
     {
       "name": "title-en-dash",
@@ -2288,7 +2288,7 @@
       "siteMatch": true,
       "oracleLen": 997,
       "gotLen": 997,
-      "elapsedMs": 18.41
+      "elapsedMs": 10.73
     },
     {
       "name": "tmz-1",
@@ -2307,7 +2307,7 @@
       "siteMatch": true,
       "oracleLen": 1239,
       "gotLen": 1239,
-      "elapsedMs": 19.4
+      "elapsedMs": 12.36
     },
     {
       "name": "toc-missing",
@@ -2326,7 +2326,7 @@
       "siteMatch": true,
       "oracleLen": 49429,
       "gotLen": 49429,
-      "elapsedMs": 45.73
+      "elapsedMs": 20.06
     },
     {
       "name": "topicseed-1",
@@ -2345,7 +2345,7 @@
       "siteMatch": true,
       "oracleLen": 11290,
       "gotLen": 11290,
-      "elapsedMs": 25.53
+      "elapsedMs": 12.71
     },
     {
       "name": "tumblr",
@@ -2364,7 +2364,7 @@
       "siteMatch": true,
       "oracleLen": 2837,
       "gotLen": 2837,
-      "elapsedMs": 25.61
+      "elapsedMs": 11.7
     },
     {
       "name": "v8-blog",
@@ -2383,7 +2383,7 @@
       "siteMatch": true,
       "oracleLen": 16878,
       "gotLen": 16878,
-      "elapsedMs": 49.11
+      "elapsedMs": 13.47
     },
     {
       "name": "videos-1",
@@ -2402,7 +2402,7 @@
       "siteMatch": true,
       "oracleLen": 24686,
       "gotLen": 24686,
-      "elapsedMs": 31.55
+      "elapsedMs": 16.87
     },
     {
       "name": "videos-2",
@@ -2421,7 +2421,7 @@
       "siteMatch": true,
       "oracleLen": 11545,
       "gotLen": 11545,
-      "elapsedMs": 41.01
+      "elapsedMs": 14.25
     },
     {
       "name": "visibility-hidden",
@@ -2440,7 +2440,7 @@
       "siteMatch": true,
       "oracleLen": 396,
       "gotLen": 396,
-      "elapsedMs": 18.67
+      "elapsedMs": 13.51
     },
     {
       "name": "wapo-1",
@@ -2459,7 +2459,7 @@
       "siteMatch": true,
       "oracleLen": 11733,
       "gotLen": 11733,
-      "elapsedMs": 32.35
+      "elapsedMs": 14.63
     },
     {
       "name": "wapo-2",
@@ -2478,7 +2478,7 @@
       "siteMatch": true,
       "oracleLen": 9220,
       "gotLen": 9220,
-      "elapsedMs": 31.97
+      "elapsedMs": 13.41
     },
     {
       "name": "webmd-1",
@@ -2497,7 +2497,7 @@
       "siteMatch": true,
       "oracleLen": 3444,
       "gotLen": 3444,
-      "elapsedMs": 22.4
+      "elapsedMs": 22.26
     },
     {
       "name": "webmd-2",
@@ -2516,7 +2516,7 @@
       "siteMatch": true,
       "oracleLen": 2418,
       "gotLen": 2418,
-      "elapsedMs": 33.31
+      "elapsedMs": 12.54
     },
     {
       "name": "wikia",
@@ -2535,7 +2535,7 @@
       "siteMatch": true,
       "oracleLen": 3937,
       "gotLen": 3937,
-      "elapsedMs": 25.09
+      "elapsedMs": 16.54
     },
     {
       "name": "wikipedia",
@@ -2554,7 +2554,7 @@
       "siteMatch": true,
       "oracleLen": 38903,
       "gotLen": 38903,
-      "elapsedMs": 36.54
+      "elapsedMs": 22.78
     },
     {
       "name": "wikipedia-2",
@@ -2573,7 +2573,7 @@
       "siteMatch": true,
       "oracleLen": 219209,
       "gotLen": 219209,
-      "elapsedMs": 93.26
+      "elapsedMs": 57.56
     },
     {
       "name": "wikipedia-3",
@@ -2592,7 +2592,7 @@
       "siteMatch": true,
       "oracleLen": 16674,
       "gotLen": 16674,
-      "elapsedMs": 28.52
+      "elapsedMs": 18.4
     },
     {
       "name": "wikipedia-4",
@@ -2611,7 +2611,7 @@
       "siteMatch": true,
       "oracleLen": 50569,
       "gotLen": 50569,
-      "elapsedMs": 42.33
+      "elapsedMs": 22.72
     },
     {
       "name": "wordpress",
@@ -2630,7 +2630,7 @@
       "siteMatch": true,
       "oracleLen": 4157,
       "gotLen": 4157,
-      "elapsedMs": 21.35
+      "elapsedMs": 13.97
     },
     {
       "name": "yahoo-1",
@@ -2649,7 +2649,7 @@
       "siteMatch": true,
       "oracleLen": 5782,
       "gotLen": 5782,
-      "elapsedMs": 30.78
+      "elapsedMs": 17.56
     },
     {
       "name": "yahoo-2",
@@ -2668,7 +2668,7 @@
       "siteMatch": true,
       "oracleLen": 3490,
       "gotLen": 3490,
-      "elapsedMs": 35.09
+      "elapsedMs": 23.88
     },
     {
       "name": "yahoo-3",
@@ -2687,7 +2687,7 @@
       "siteMatch": true,
       "oracleLen": 2930,
       "gotLen": 2930,
-      "elapsedMs": 47.63
+      "elapsedMs": 18.72
     },
     {
       "name": "yahoo-4",
@@ -2706,7 +2706,7 @@
       "siteMatch": true,
       "oracleLen": 2019,
       "gotLen": 2019,
-      "elapsedMs": 21.12
+      "elapsedMs": 15.56
     },
     {
       "name": "youth",
@@ -2725,7 +2725,7 @@
       "siteMatch": true,
       "oracleLen": 2516,
       "gotLen": 2516,
-      "elapsedMs": 22.18
+      "elapsedMs": 14.09
     }
   ]
 }

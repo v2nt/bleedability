@@ -80,6 +80,15 @@ try {
   check("--check-min-score", run("a.html", "--check", "--check-min-score", "100000").stdout.trim() === "false");
   check("--check with --dir is a usage error", run("--check", "--dir", "in", "--out", "o").status === 2);
 
+  // --check refuses the same documents extraction does, and says why.
+  put("long.html", `<article><p>${words}</p>${"<p>short</p>".repeat(20)}</article>`);
+  for (const [flag, value] of [["--max-elements", "1"], ["--max-nodes", "15"], ["--max-nodes", "1"]]) {
+    r = run("long.html", "--check", flag, value);
+    check(`--check ${flag} ${value}`, r.status === 1 && r.stdout === "" && r.stderr.includes(`${flag} ${value}`), r.stdout + r.stderr);
+  }
+  r = run("long.html", "--check", "--max-elements", "1000");
+  check("--check within the limits", r.status === 0 && r.stdout.trim() === "true", r.stderr);
+
   for (const id of fs.readdirSync(fixtures)) {
     const dir = path.join(fixtures, id);
     const want = JSON.parse(fs.readFileSync(path.join(dir, "expected-metadata.json"), "utf8")).readerable;

@@ -353,6 +353,18 @@ priv fn past_quote(s: str, i: u64) -> u64 {
 /// declaration wins even over `!important`, a `;` met where a name is expected joins the name,
 /// and a stray brace, unterminated comment or unterminated quote spoils the declaration.
 priv fn style_hides(style: str) -> bool {
+    let (no_display, invisible) = inline_style(style)
+    no_display || invisible
+}
+
+/// `style.display == "none"`, as `style_hides` reads the declarations.
+pub fn displays_none(style: str) -> bool {
+    let (no_display, _) = inline_style(style)
+    no_display
+}
+
+/// Whether the style says `display:none`, and whether it says `visibility:hidden`.
+priv fn inline_style(style: str) -> (bool, bool) {
     let no_display = false
     let invisible = false
     let buf = std.bytes.Bytes.new()
@@ -366,13 +378,13 @@ priv fn style_hides(style: str) -> bool {
         if c == '/' && i + 1 < n && style.byte(i + 1) == '*' {
             let rest: view str = style[i + 2..n]
             let end = rest.find("*/") ?? n
-            if end == n { return false }
+            if end == n { return (false, false) }
             i += end + 4
             continue
         }
         if c == '"' || c == '\'' {
             let next = past_quote(style, i)
-            if next > n { return false }
+            if next > n { return (false, false) }
             for j in i..next { buf.push_byte(style.byte(j)) }
             i = next
             continue
@@ -382,7 +394,7 @@ priv fn style_hides(style: str) -> bool {
             if c == ')' { depth -= 1 }
             buf.push_byte(c)
         } else if c == '{' || c == '}' {
-            return false
+            return (false, false)
         } else if !in_value && c == ':' {
             name = lower(buf.to_str() ?? "")
             buf = std.bytes.Bytes.new()
@@ -400,7 +412,7 @@ priv fn style_hides(style: str) -> bool {
         }
         i += 1
     }
-    no_display || invisible
+    (no_display, invisible)
 }
 
 /// Readability _isProbablyVisible.

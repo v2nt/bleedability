@@ -41,17 +41,28 @@ priv struct Run {
 
 /// Parses one attempt's document. Node ids are the same for the same arguments.
 priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
-    let d = bleedability.dom.parse_with(src, opts.max_nodes, !opts.tune.compat)
-    d.tune = opts.tune.clone()
-    // Counted on the parsed document, before any transform adds or removes elements.
-    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
-        d.limits |= bleedability.types.LIMIT_ELEMENTS
+    let d = parse_checked(src, opts)
+    if !opts.url.is_empty() {
+        let page = bleedability.url.resolve(opts.url, opts.url)
+        d.page = page[0..page.find("#") ?? page.len()].clone()
+        d.base = base_of(d, opts.url)
     }
     if !opts.tune.compat && (d.limits & bleedability.types.LIMIT_NODES) == 0 {
         if src.contains("S:") { splice_streamed(mut d) }
         flatten_shadow(mut d)
         if mode == UNHIDE { unhide(mut d) }
         if mode == NOSCRIPT { open_noscript(mut d) }
+    }
+    d
+}
+
+/// The parsed page with the `max_nodes` and `max_elements` limits marked.
+priv fn parse_checked(src: str, opts: bleedability.types.Options) -> bleedability.types.Doc {
+    let d = bleedability.dom.parse_with(src, opts.max_nodes, !opts.tune.compat)
+    d.tune = opts.tune.clone()
+    // Counted on the parsed document, before any transform adds or removes elements.
+    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
+        d.limits |= bleedability.types.LIMIT_ELEMENTS
     }
     d
 }
@@ -137,30 +148,36 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         lang,
         dir: meta.dir.clone(),
     }
-    out.image = web_url(base_of(d, opts.url), meta.image)
+    let image_base = base_of(d, opts.url)
+    for i in 0..meta.images.len() {
+        out.image = web_url(image_base, meta.images[i])
+        if !out.image.is_empty() { break }
+    }
     let wanted = !opts.tune.compat && opts.keep_images && may_have_lead(src)
-    let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline.clone(), wanted)
+    let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline, wanted)
     let limits = r.limits | meta.limits
     let primary = true
     if !opts.tune.compat && r.len < TINY {
+        // Tag and attribute names may be written in any case.
+        let low = bleedability.heuristics.lower(src)
         // Cheapest and safest first; a later one wins only by being much longer again.
-        let templated = templated_source(src, opts)
+        let templated = templated_source(src, low, opts)
         if !templated.is_empty() {
-            let t = run(templated, opts, PLAIN, mut load(templated, opts, PLAIN), meta.title, meta.byline.clone(), false)
+            let t = run(templated, opts, PLAIN, mut load(templated, opts, PLAIN), meta.title, meta.byline, false)
             if much_better(t.len, r.len) {
                 r = t
                 primary = false
             }
         }
-        if r.len < TINY && src.contains("<noscript") {
-            let t = run(src, opts, NOSCRIPT, mut load(src, opts, NOSCRIPT), meta.title, meta.byline.clone(), false)
+        if r.len < TINY && low.contains("<noscript") {
+            let t = run(src, opts, NOSCRIPT, mut load(src, opts, NOSCRIPT), meta.title, meta.byline, false)
             if much_better(t.len, r.len) {
                 r = t
                 primary = false
             }
         }
-        if r.len < TINY && (src.contains("hidden") || src.contains("display")) {
-            let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline.clone(), false)
+        if r.len < TINY && (low.contains("hidden") || low.contains("display")) {
+            let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline, false)
             if much_better(t.len, r.len) {
                 r = t
                 primary = false
@@ -172,7 +189,7 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     if !opts.tune.compat && r.len < TINY && src.contains("S:") {
         let strict = opts.clone()
         strict.tune.compat = true
-        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline.clone(), false)
+        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
         if t.article != bleedability.types.NONE && t.len < r.len && bleedability.score.js_trim(bleedability.arena.inner_text(t.doc, t.article)) == meta.title {
             r = t
             primary = false
@@ -352,12 +369,12 @@ priv fn open_noscript(mut d: bleedability.types.Doc) {
 
 /// A new page made of the HTML held as text by template scripts and textareas inside content
 /// containers, or empty. It goes through the same parser, limits and sanitising as any page.
-priv fn templated_source(src: str, opts: bleedability.types.Options) -> str {
-    if !src.contains("text/") && !src.contains("<textarea") { return "" }
+priv fn templated_source(src: str, low: str, opts: bleedability.types.Options) -> str {
+    if !low.contains("text/") && !low.contains("<textarea") { return "" }
     let d = bleedability.dom.parse_limited(src, opts.max_nodes)
     let holders = bleedability.arena.by_tag(d, 0, "script")
     for t in bleedability.arena.by_tag(d, 0, "textarea") { holders.push(t) }
-    let body = ""
+    let body = std.bytes.Bytes.new()
     for n in holders {
         if bleedability.arena.is_tag(d, n, "script") {
             let kind = bleedability.arena.attr(d, n, "type").lower()
@@ -365,9 +382,10 @@ priv fn templated_source(src: str, opts: bleedability.types.Options) -> str {
         }
         if !in_content(d, n) { continue }
         let held = bleedability.arena.text_content(d, n)
-        if held.contains("<p") { body = "${body}<div>${held}</div>" }
+        if bleedability.heuristics.lower(held).contains("<p") { body.push_str("<div>${held}</div>") }
     }
-    if body.is_empty() { "" } else { "<html><body><article>${body}</article></body></html>" }
+    if body.len() == 0 { return "" }
+    "<html><body><article>${body.to_str() ?? ""}</article></body></html>"
 }
 
 /// Words in a class, id, alt or address that mark an image as furniture.
@@ -409,7 +427,8 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
 }
 
 /// A cheap test that spares most pages the walk `lead_candidates` does.
-priv fn may_have_lead(src: str) -> bool {
+priv fn may_have_lead(page: str) -> bool {
+    let src = bleedability.heuristics.lower(page)
     if !src.contains("<img") || !src.contains("<h1") { return false }
     for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image"] {
         if src.contains(mark) { return true }
@@ -500,9 +519,9 @@ priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, leads: Le
         let figure = bleedability.arena.new_element(mut best, "figure")
         let img = bleedability.arena.new_element(mut best, "img")
         bleedability.arena.set_attr(mut best, img, "src", leads.pictures[i].src.clone())
-        if leads.pictures[i].alt is .Some(v) { bleedability.arena.set_attr(mut best, img, "alt", v.clone()) }
-        if leads.pictures[i].width is .Some(v) { bleedability.arena.set_attr(mut best, img, "width", v.clone()) }
-        if leads.pictures[i].height is .Some(v) { bleedability.arena.set_attr(mut best, img, "height", v.clone()) }
+        if leads.pictures[i].alt is .Some(v) { bleedability.arena.set_attr(mut best, img, "alt", v) }
+        if leads.pictures[i].width is .Some(v) { bleedability.arena.set_attr(mut best, img, "width", v) }
+        if leads.pictures[i].height is .Some(v) { bleedability.arena.set_attr(mut best, img, "height", v) }
         bleedability.arena.append(mut best, figure, img)
         let first = bleedability.arena.first_child(best, article)
         if first == bleedability.types.NONE {
@@ -514,11 +533,24 @@ priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, leads: Le
     }
 }
 
+/// The answer of [`readerable`].
+@derive(Copy)
+pub struct Check {
+    pub yes: bool = false
+    /// `LIMIT_*` bits hit; with `LIMIT_NODES` or `LIMIT_ELEMENTS` the page was not classified.
+    pub limits: u32 = 0
+}
+
 /// Whether the page looks like it holds an article (Readability isProbablyReaderable).
-pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bool {
-    let d = bleedability.dom.parse_limited(src, opts.max_nodes)
-    d.tune = opts.tune.clone()
-    bleedability.readerable.is_probably_readerable(d, min_content_length, min_score)
+pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bleedability.extract.Check {
+    // Parsed as `extract` parses it, so both refuse the same documents.
+    let d = parse_checked(src, opts)
+    if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 {
+        return bleedability.extract.Check { limits: d.limits }
+    }
+    // Upstream sees no template content, shadow roots included.
+    for root in bleedability.arena.by_tag(d, 0, bleedability.dom.SHADOW) { bleedability.arena.detach(mut d, root) }
+    bleedability.extract.Check { yes: bleedability.readerable.is_probably_readerable(d, min_content_length, min_score), limits: d.limits }
 }
 
 priv fn html_lang(d: bleedability.types.Doc) -> str {

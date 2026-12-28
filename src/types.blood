@@ -75,6 +75,9 @@ pub struct Doc {
     /// `LIMIT_*` bits hit while building or cleaning this document.
     pub limits: u32 = 0
     pub tune: Tune = Tune {}
+    /// The page address without its fragment, and what its links resolve against; empty if unknown.
+    pub page: str = ""
+    pub base: str = ""
 }
 
 /// Readability's three retry flags.
@@ -107,8 +110,8 @@ pub struct Metadata {
     pub site_name: str = ""
     pub published_time: str = ""
     pub excerpt: str = ""
-    /// Lead image address from the page metadata.
-    pub image: str = ""
+    /// Lead image addresses from the page metadata as written, best first.
+    pub images: Vec<str> = []
     pub lang: str = ""
     pub dir: str = ""
     pub limits: u32 = 0

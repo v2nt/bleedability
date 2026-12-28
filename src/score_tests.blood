@@ -216,3 +216,10 @@ test "a one-row table with a header cell does not rescue an unlikely wrapper" {
     let g = attempt(mut d, "", "")
     assert !bleedability.arena.inner_text(d, g.article).contains("Jumpbar")
 }
+
+test "a footnote wrapper around an inline note keeps its role" {
+    let p = "<p>${sentence(8)}</p>"
+    let d = prepared("<html><body><article>$p$p$p<p>cite <a href=\"#n1\">1</a></p></article><div class=\"footnotes\"><span id=\"n1\">ZEBRA note</span></div></body></html>")
+    let g = attempt(mut d, "", "")
+    assert bleedability.arena.text_content(d, g.article).contains("ZEBRA")
+}

@@ -94,3 +94,12 @@ test "mathml text elements stop an unmatched end tag" {
     assert(mi.len() == 1)
     assert(bleedability.arena.text_content(d, mi[0]) == "tail")
 }
+
+test "only open and closed declare a shadow root" {
+    let modes: Vec<str> = ["open", "closed", "OPEN", "Closed", "typo", "", " open"]
+    for i in 0..modes.len() {
+        let d = bleedability.dom.parse_with("<div><template shadowrootmode=\"${modes[i]}\"><p>x</p></template></div>", 0, true)
+        let roots = bleedability.arena.by_tag(d, 0, bleedability.dom.SHADOW)
+        assert roots.len() == (if i < 4 { 1 } else { 0 })
+    }
+}

@@ -79,7 +79,7 @@ priv fn is_candidate(d: bleedability.types.Doc, n: u32) -> bool {
 
 /// The visibility, unlikely-candidate and `li p` tests.
 priv fn counts(d: bleedability.types.Doc, n: u32) -> bool {
-    if displays_none(bleedability.arena.attr(d, n, "style")) || bleedability.arena.has_attr(d, n, "hidden") { return false }
+    if bleedability.heuristics.displays_none(bleedability.arena.attr(d, n, "style")) || bleedability.arena.has_attr(d, n, "hidden") { return false }
     let class_name: view str = bleedability.arena.attr(d, n, "class")
     if bleedability.arena.attr(d, n, "aria-hidden") == "true" && !class_name.contains("fallback-image") { return false }
     let match_string = "${class_name} ${bleedability.arena.attr(d, n, "id")}"
@@ -91,52 +91,4 @@ priv fn counts(d: bleedability.types.Doc, n: u32) -> bool {
         a = bleedability.arena.parent(d, a)
     }
     true
-}
-
-/// CSS with each comment outside a string turned into a space; an unclosed one drops the rest.
-priv fn uncomment(style: str) -> str {
-    if !style.contains("/*") { return "${style}" }
-    let out = std.bytes.Bytes.new()
-    let quote: u8 = 0
-    let from: u64 = 0
-    let i: u64 = 0
-    while i < style.len() {
-        let b = style.byte(i)
-        if quote != 0 {
-            if b == 92 { i += 1 } else if b == quote { quote = 0 }
-        } else if b == 34 || b == 39 {
-            quote = b
-        } else if b == 47 && i + 1 < style.len() && style.byte(i + 1) == 42 {
-            out.push_str(style[from..i])
-            out.push_str(" ")
-            let end = i + 2
-            while end + 1 < style.len() && !(style.byte(end) == 42 && style.byte(end + 1) == 47) {
-                end += 1
-            }
-            i = if end + 1 < style.len() { end + 2 } else { style.len() }
-            from = i
-            continue
-        }
-        i += 1
-    }
-    if from < style.len() { out.push_str(style[from..style.len()]) }
-    out.to_str() ?? ""
-}
-
-/// `style.display == "none"`: the last `display` declaration wins unless an earlier one is `!important`.
-priv fn displays_none(style: str) -> bool {
-    if style == "" { return false }
-    let none = false
-    let important = false
-    for declaration in bleedability.heuristics.lower(uncomment(style)).split(";") {
-        let at = declaration.find(":") ?? declaration.len()
-        if at == declaration.len() { continue }
-        if bleedability.score.js_trim(declaration[0..at]) != "display" { continue }
-        let value = bleedability.score.js_trim(declaration[at + 1..declaration.len()])
-        let strong = value.ends_with("!important")
-        if important && !strong { continue }
-        important = strong
-        none = value == "none" || (strong && bleedability.score.js_trim(value[0..value.len() - 10]) == "none")
-    }
-    none
 }

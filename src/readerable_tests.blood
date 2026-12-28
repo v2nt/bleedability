@@ -46,6 +46,16 @@ test "trimmed lengths ignore edge space across nested nodes" {
 test "css comments do not hide a display declaration" {
     let t = long()
     assert !check("<p style=\"display/**/:none\">$t$t$t$t</p>")
-    assert !check("<p style=\"/* a; */display: none /* open\">$t$t$t$t</p>")
+    // As in jsdom, an unclosed comment spoils the declaration, so nothing hides the paragraph.
+    assert check("<p style=\"/* a; */display: none /* open\">$t$t$t$t</p>")
+    assert !check("<p style=\"/* a; */display: none\">$t$t$t$t</p>")
     assert check("<p style=\"content:'/*';color:red\">$t$t$t$t</p>")
+}
+
+test "a quoted css string does not declare display" {
+    let t = long()
+    assert check("<p style=\"content:';display:none;';color:red\">$t$t$t$t</p>")
+    assert check("<p style='content:\";display:none;\";color:red'>$t$t$t$t</p>")
+    assert check("<p style=\"display:none !important;display:block\">$t$t$t$t</p>")
+    assert !check("<p style=\"content:';';display:none\">$t$t$t$t</p>")
 }
