@@ -154,7 +154,9 @@ export function checkMarkdown(md, text, htmlRoot) {
   const have = urls(root, "a", "href"), pics = urls(root, "img", "src");
   // A browser shows what stands inside a video or audio element only when it cannot play it.
   const fallback = new Set(["video", "audio"].flatMap((t) => find(htmlRoot, t)).flatMap((v) => [...find(v, "a"), ...find(v, "img")]));
-  const lostLinks = find(htmlRoot, "a").filter((a) => !fallback.has(a) && /^https?:/.test(attr(a, "href") ?? "") && visible(a).trim() && !badUrl(attr(a, "href")));
+  // Letters drawn in a picture are not the words of a link or an item.
+  const drawing = (n) => n.tagName === "svg";
+  const lostLinks = find(htmlRoot, "a").filter((a) => !fallback.has(a) && /^https?:/.test(attr(a, "href") ?? "") && visible(a, false, drawing).trim() && !badUrl(attr(a, "href")));
   const miss = [...new Set(lostLinks.map((a) => { let u = attr(a, "href"); try { u = new URL(u).href; } catch {} try { return decodeURI(u); } catch { return u; } }))].filter((u) => !have.has(u) && !/#/.test(u));
   if (miss.length) out.push(["md:link lost", `${miss.length}/${lostLinks.length} ${clip(miss[0])}`]);
   const imgs = [...urls(htmlRoot, "img", "src", fallback)].filter((u) => /^https?:/.test(u) && !pics.has(u));
@@ -174,9 +176,9 @@ export function checkMarkdown(md, text, htmlRoot) {
     const s = line(visible(h));
     if (s && !heads.includes(s)) { out.push([line(visible(root)).includes(s) ? "md:heading not a heading" : "md:heading text changed", clip(visible(h).trim(), 100)]); break; }
   }
-  // Letters drawn in a picture are not the words of an item.
-  const drawing = (n) => n.tagName === "svg";
-  const items = find(htmlRoot, "li").filter((l) => !pres.has(l) && visible(l, false, drawing).trim()).length, got = find(root, "li").length;
+  // An item with nothing but a list is written as that list.
+  const wraps = (l) => { const c = (l.childNodes ?? []).filter((n) => n.tagName || n.value?.trim()); return c.length === 1 && /^(ul|ol|menu)$/.test(c[0].tagName); };
+  const items = find(htmlRoot, "li").filter((l) => !wraps(l) && !pres.has(l) && visible(l, false, drawing).trim()).length, got = find(root, "li").length;
   if (items > 4 && got < items * 0.8 && !find(htmlRoot, "table").length) out.push(["md:list items lost", `${got}/${items}`]);
   if (tokens.some((t) => t.type === "code_block") ) out.push(["md:indented code", clip(tokens.find((t) => t.type === "code_block").content)]);
   return out;

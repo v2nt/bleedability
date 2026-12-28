@@ -461,6 +461,8 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
         },
         "code" | "kbd" | "samp" | "tt" => {
             if !w.plain && has_text(d, n) {
+                // An element never closed holds whole sections, which one line of code would glue.
+                if holds_sections(d, n) { return true }
                 code_element(mut w, d, n)
                 return false
             }
@@ -945,8 +947,8 @@ pub fn heading_text(s: str) -> str {
     "${escaped(line[0..end].clone(), false, 1)}${if end < line.len() { "\\" } else { "" }}${line[end..line.len()]}"
 }
 
-/// A list in a heading, mostly one never closed, ends it: a heading is one line. A list of one
-/// item is a title wrapped in a list.
+/// A list in a heading, mostly one never closed, ends it: a heading is one line. A lone
+/// list of one item is a title wrapped in a list.
 priv fn end_heading(mut w: Writer, d: bleedability.types.Doc, list: u32) {
     if d.tune.compat || w.heads != 1 || w.oneline != 1 || w.unheaded { return }
     let items: u64 = 0
@@ -955,7 +957,7 @@ priv fn end_heading(mut w: Writer, d: bleedability.types.Doc, list: u32) {
         if bleedability.arena.is_tag(d, c, "li") { items += 1 }
         c = bleedability.arena.next_sibling(d, c)
     }
-    if items < 2 { return }
+    if items < 2 && !is_list(d, bleedability.arena.next_element(d, list)) { return }
     keep_hashes(mut w)
     brk(mut w, 2)
     w.lead = ""
@@ -1320,6 +1322,22 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
         flush_closers(mut w)
     }
     true
+}
+
+/// Whether a heading, a list, a table or a quote lies in the first nodes of `n`. Bounded, so nested
+/// elements stay linear.
+priv fn holds_sections(d: bleedability.types.Doc, n: u32) -> bool {
+    if d.tune.compat { return false }
+    let down = bleedability.arena.next_in(d, n, n)
+    for _ in 0..256 {
+        if down == bleedability.types.NONE { return false }
+        match bleedability.arena.tag_of(d, down) {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "table" | "blockquote" => return true,
+            _ => {},
+        }
+        down = bleedability.arena.next_in(d, n, down)
+    }
+    false
 }
 
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {

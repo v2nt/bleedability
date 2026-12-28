@@ -243,3 +243,30 @@ test "md a tag after a bare address stays text" {
     assert md("<p>w<i>&lt;b&gt;x</i>y</p>") == "w&lt;*b>x*y\n"
     assert md("<p>a &lt;img&gt; b</p>") == "a \\<img> b\n"
 }
+
+test "md a list ends the heading it stands in" {
+    assert md("<h4>Tools<ul><li>saw</li><li>file</li></ul></h4><p>End</p>") == "#### Tools\n\n- saw\n- file\n\nEnd\n"
+    assert md("<h4><ul><li>saw</li></ul><ul><li>file</li></ul></h4><h3>Next</h3>") == "- saw\n\n* file\n\n### Next\n"
+    // One item alone is the title.
+    assert md("<h3><ul><li>Only</li></ul></h3>") == "### Only\n"
+}
+
+test "md code never closed keeps the sections in it" {
+    assert md("<div><code>x = 1<div><h2>Reply</h2><p>One</p><ul><li>a</li><li>b</li></ul></div></code></div>") == "x = 1\n\n## Reply\n\nOne\n\n- a\n- b\n"
+    assert md("<p><code><span>a</span><b>b</b></code></p>") == "`ab`\n"
+}
+
+test "md a picture without a name keeps the words around it apart" {
+    assert md("<p><a href='https://e.example/a'>Call</a><img src='data:image/svg+xml,x'>now</p>") == "[Call](https://e.example/a) now\n"
+    assert md("<p><b>6 mo</b><i></i><b>0</b></p>") == "**6 mo 0**\n"
+}
+
+test "md emphasis that could not close is taken off" {
+    assert md("<p><b>http://x.example/*b*c</b>\u{6f22}\u{5b57}</p>") == "<http://x.example/*b*c>\u{6f22}\u{5b57}\n"
+    assert md("<p>f<i>(x)</i>= 1</p>") == "f(*x*)= 1\n"
+    assert md("<p><b>7\u{b0}</b><em>Yag</em></p>") == "**7**\u{b0}*Yag*\n"
+}
+
+test "md a player in a link does not nest links" {
+    assert !md("<p><a href='https://e.example/a'>hi <iframe src='https://www.youtube.com/embed/x'></iframe> yo</a></p>").contains("[hi [")
+}
