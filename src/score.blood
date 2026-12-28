@@ -910,7 +910,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
-        let class_name: view str = bleedability.arena.attr(d, node, "class")
+        let class_name: view str = if modern { bleedability.arena.attr(d, node, "class") } else { bleedability.heuristics.class_name(d, node) }
         let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {

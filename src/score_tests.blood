@@ -417,3 +417,10 @@ test "the end tag of a column does not end its group" {
         assert got.contains("<colgroup><col span=\"2\"><col span=\"3\"></colgroup>")
     }
 }
+
+test "a drawing named like page furniture stays in compat mode" {
+    let body = "<article><p>${sentence(40)}</p><div><p>${sentence(20)} <svg class=\"sidebar-promo\" width=\"9\"><g class=\"footer\"><path d=\"M0 0\"></path></g></svg> ${sentence(20)}</p></div><p>${sentence(40)}</p></article>"
+    let got = full(body, true)
+    assert got.contains("<svg ")
+    assert got.contains("<path d=\"M0 0\">")
+}
