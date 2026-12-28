@@ -32,3 +32,17 @@ test "normalize collapses every kind of white space and nothing else" {
     assert bleedability.arena.normalize("a\u{200b}b \u{e9}\u{1f600}") == "a\u{200b}b \u{e9}\u{1f600}"
     assert bleedability.arena.normalize(" \u{a0}\n") == "" && bleedability.arena.normalize("") == ""
 }
+
+test "a tag is found at every place of a list of any length, and only as a whole" {
+    let words = ["a", "div", "blockquote", "p", "section", "h1", "details-menu", "b", "article", "figure"]
+    let list = "|"
+    for count in 0..words.len() {
+        list = "${list}${words[count]}|"
+        for i in 0..words.len() { assert bleedability.arena.listed(list, words[i]) == (i <= count) }
+        for w in ["", "di", "iv", "ivx", "blockquot", "sectio", "h", "h1|b", "menu", "articles"] {
+            assert bleedability.arena.listed(list, w) == list.contains("|${w}|")
+        }
+    }
+    assert !bleedability.arena.listed("", "a")
+    assert bleedability.arena.listed("||", "")
+}

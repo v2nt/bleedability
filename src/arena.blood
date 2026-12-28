@@ -61,16 +61,32 @@ pub fn listed(tags: str, word: view str) -> bool {
     let t: [u8] = tags
     let w: [u8] = word
     let n = w.len()
-    // Most tags are not even part of the list, which a search for the bare name shows quickest.
-    if n > 1 && !tags.contains(word) { return false }
-    let first: u8 = if n == 0 { '|' } else { w[0] }
+    if n == 0 { return tags.contains("||") }
     let i: u64 = 0
+    if t.len() >= n + 17 {
+        // Sixteen places at a time; the last look overlaps the one before.
+        let bar = std.simd.u8x16.splat(124)
+        let first = std.simd.u8x16.splat(w[0])
+        let last = t.len() - n - 17
+        loop {
+            let near = (std.simd.u8x16.load(t, i) == bar) & (std.simd.u8x16.load(t, i + n + 1) == bar) & (std.simd.u8x16.load(t, i + 1) == first)
+            let hits = std.simd.boolx16.bitmask(near)
+            while hits != 0 {
+                let at = i + 1 + std.u32.trailing_zeros(hits).to_u64()
+                let k: u64 = 1
+                while k < n && t[at + k] == w[k] { k += 1 }
+                if k == n { return true }
+                hits &= hits - 1
+            }
+            if i == last { return false }
+            i = std.num.min(i + 16, last)
+        }
+    }
     while i + n + 1 < t.len() {
-        // One test for all three, as the bars alone are too frequent to predict.
-        if ((t[i] ^ 124) | (t[i + n + 1] ^ 124) | (t[i + 1] ^ first)) == 0 {
-            let k: u64 = 1
+        if t[i] == 124 && t[i + n + 1] == 124 {
+            let k: u64 = 0
             while k < n && t[i + 1 + k] == w[k] { k += 1 }
-            if k >= n { return true }
+            if k == n { return true }
         }
         i += 1
     }
