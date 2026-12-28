@@ -18,7 +18,7 @@ pub fn lower(s: str) -> str {
         i += 1
     }
     out.push_bytes(t[from..t.len()])
-    out.to_str() ?? ""
+    out.into_str() ?? ""
 }
 
 /// Whether lowercased `s` contains any of the `|`-separated literals in `alts`.
