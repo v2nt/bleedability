@@ -248,12 +248,13 @@ export function checkNoLinks(md) {
 
 /** Words of the output that the page does not have: glued, cut or wrongly decoded words. */
 export function checkWords(j, text, c, source, doc) {
+  const unmark = (s) => s.replace(/(?<=\S)[\^_](?=[\p{L}\p{N}])/gu, ""); // `1^er`, and so `period_id` on both sides
   const out = [], have = new Set(words(visible(doc)));
   walk(doc, (n) => {
-    if (n.nodeName === "#text") for (const w of words(n.value)) have.add(w);
-    for (const a of n.attrs ?? []) if (a.value.length < 5000) for (const w of words(a.value)) have.add(w);
+    if (n.nodeName === "#text") for (const w of [...words(n.value), ...words(unmark(n.value))]) have.add(w);
+    for (const a of n.attrs ?? []) if (a.value.length < 5000) for (const w of [...words(a.value), ...words(unmark(a.value))]) have.add(w);
   });
-  const got = words(text.replace(/\[image: ?/g, " ").replace(/(?<=\S)[\^_](?=[\p{L}\p{N}])/gu, "")) /* 1^er */, odd = [...new Set(got.filter((w) => !have.has(w) && !/^(\d{1,4}|deleted)$/.test(w)))]; // List numbers and "[deleted: …]" are ours.
+  const got = words(unmark(text.replace(/\[image: ?/g, " "))), odd = [...new Set(got.filter((w) => !have.has(w) && !/^(\d{1,4}|deleted)$/.test(w)))]; // List numbers and "[deleted: …]" are ours.
   const theirs = new Set(words(visible(fragment(c.content))));
   if (odd.length) out.push([`text:words not in the page${odd.every((w) => theirs.has(w)) ? " (compat too)" : ""}`, `${odd.length}: ${odd.slice(0, 6).join(" ")}`]);
   // A page may write the character itself, or half of a surrogate pair, as a reference.
