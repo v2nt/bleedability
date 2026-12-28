@@ -11,40 +11,43 @@ pub struct Token {
 
 pub struct Lexer {
     pub src: str
-    pub b: Vec<u8>
     pub pos: u64 = 0
 }
 
 pub fn lexer(src: str) -> bleedability.tokenizer.Lexer {
     let s = if src.contains("\r") { src.replace("\r\n", "\n").replace("\r", "\n") } else { src.clone() }
-    let b = std.bytes.of_str(s)
     let pos: u64 = if s.starts_with("\u{FEFF}") { 3 } else { 0 }
-    bleedability.tokenizer.Lexer { src: s, b, pos }
+    bleedability.tokenizer.Lexer { src: s, pos }
 }
 
 priv fn ws(c: u8) -> bool { c == 32 || c == 10 || c == 9 || c == 12 }
 
 priv fn alpha(c: u8) -> bool { (c >= 97 && c <= 122) || (c >= 65 && c <= 90) }
 
-priv fn at(x: bleedability.tokenizer.Lexer, i: u64) -> u8 { if i < x.b.len() { x.b[i] } else { 0 } }
+priv fn byte(x: bleedability.tokenizer.Lexer, i: u64) -> u8 {
+    let b: [u8] = x.src
+    b[i]
+}
+
+priv fn at(x: bleedability.tokenizer.Lexer, i: u64) -> u8 { if i < x.src.len() { byte(x, i) } else { 0 } }
 
 priv fn find(x: bleedability.tokenizer.Lexer, from: u64, c: u8) -> u64 {
-    if from >= x.b.len() { return x.b.len() }
-    std.bytes.find_byte(x.b, from, x.b.len(), c)
+    if from >= x.src.len() { return x.src.len() }
+    std.bytes.find_byte(x.src, from, x.src.len(), c)
 }
 
 /// ASCII-lowercased copy of src[a..z] with NUL replaced.
 priv fn lower(x: bleedability.tokenizer.Lexer, a: u64, z: u64) -> str {
     let plain = loop (i: u64 = a) {
         if i >= z { break true }
-        let c = x.b[i]
+        let c = byte(x, i)
         if c == 0 || (c >= 65 && c <= 90) { break false }
         continue(i + 1)
     }
     if plain { return x.src[a..z].clone() }
     let out = std.bytes.Bytes.with_capacity(z - a)
     for i in a..z {
-        let c = x.b[i]
+        let c = byte(x, i)
         if c >= 65 && c <= 90 { out.push_byte(c + 32) } else if c == 0 { out.push_str("\u{FFFD}") } else { out.push_byte(c) }
     }
     out.to_str() catch { std.Malformed => x.src[a..z].clone() }
@@ -59,7 +62,7 @@ priv fn value(x: bleedability.tokenizer.Lexer, a: u64, z: u64) -> str {
 /// Is `<` at i the start of markup?
 priv fn markup(x: bleedability.tokenizer.Lexer, i: u64) -> bool {
     let c = at(x, i + 1)
-    alpha(c) || c == 33 || c == 63 || (c == 47 && i + 2 < x.b.len())
+    alpha(c) || c == 33 || c == 63 || (c == 47 && i + 2 < x.src.len())
 }
 
 /// Keeps the first of each duplicated attribute name in O(n log n).
@@ -106,32 +109,32 @@ priv fn dedupe(move attrs: Vec<bleedability.types.Attr>) -> Vec<bleedability.typ
 
 /// Reads a tag whose name starts at i. Returns kind 0 on EOF inside the tag.
 priv fn tag(mut x: bleedability.tokenizer.Lexer, start: u64, kind: u32) -> bleedability.tokenizer.Token {
-    let n = x.b.len()
+    let n = x.src.len()
     let i = start
-    while i < n && !ws(x.b[i]) && x.b[i] != 47 && x.b[i] != 62 { i += 1 }
+    while i < n && !ws(byte(x, i)) && byte(x, i) != 47 && byte(x, i) != 62 { i += 1 }
     let name = lower(x, start, i)
     let attrs: Vec<bleedability.types.Attr> = []
     let closed = false
     loop {
-        while i < n && (ws(x.b[i]) || x.b[i] == 47) {
-            closed = x.b[i] == 47
+        while i < n && (ws(byte(x, i)) || byte(x, i) == 47) {
+            closed = byte(x, i) == 47
             i += 1
         }
         if i >= n {
             x.pos = n
             return bleedability.tokenizer.Token {}
         }
-        if x.b[i] == 62 { break }
+        if byte(x, i) == 62 { break }
         closed = false
         let a = i
         i += 1
-        while i < n && !ws(x.b[i]) && x.b[i] != 47 && x.b[i] != 62 && x.b[i] != 61 { i += 1 }
+        while i < n && !ws(byte(x, i)) && byte(x, i) != 47 && byte(x, i) != 62 && byte(x, i) != 61 { i += 1 }
         let key = lower(x, a, i)
-        while i < n && ws(x.b[i]) { i += 1 }
+        while i < n && ws(byte(x, i)) { i += 1 }
         let v = ""
         if at(x, i) == 61 {
             i += 1
-            while i < n && ws(x.b[i]) { i += 1 }
+            while i < n && ws(byte(x, i)) { i += 1 }
             let q = at(x, i)
             if q == 34 || q == 39 {
                 let e = find(x, i + 1, q)
@@ -143,7 +146,7 @@ priv fn tag(mut x: bleedability.tokenizer.Lexer, start: u64, kind: u32) -> bleed
                 i = e + 1
             } else {
                 let s = i
-                while i < n && !ws(x.b[i]) && x.b[i] != 62 { i += 1 }
+                while i < n && !ws(byte(x, i)) && byte(x, i) != 62 { i += 1 }
                 v = value(x, s, i)
             }
         }
@@ -154,32 +157,32 @@ priv fn tag(mut x: bleedability.tokenizer.Lexer, start: u64, kind: u32) -> bleed
 }
 
 priv fn comment_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
-    let n = x.b.len()
+    let n = x.src.len()
     if at(x, from) == 62 { return from + 1 }
     if at(x, from) == 45 && at(x, from + 1) == 62 { return from + 2 }
     loop (i: u64 = from) {
         let e = find(x, i, 62)
         if e >= n { break n }
-        if e >= from + 2 && x.b[e - 1] == 45 && x.b[e - 2] == 45 { break e + 1 }
-        if e >= from + 3 && x.b[e - 1] == 33 && x.b[e - 2] == 45 && x.b[e - 3] == 45 { break e + 1 }
+        if e >= from + 2 && byte(x, e - 1) == 45 && byte(x, e - 2) == 45 { break e + 1 }
+        if e >= from + 3 && byte(x, e - 1) == 33 && byte(x, e - 2) == 45 && byte(x, e - 3) == 45 { break e + 1 }
         continue(e + 1)
     }
 }
 
 /// A comment token for the text in `from..to`.
 priv fn remark(x: bleedability.tokenizer.Lexer, from: u64, to: u64) -> bleedability.tokenizer.Token {
-    let stop = if to > x.b.len() { x.b.len() } else { to }
+    let stop = if to > x.src.len() { x.src.len() } else { to }
     let said = stop > from && !bleedability.heuristics.is_blank(x.src[from..stop])
     bleedability.tokenizer.Token { kind: 5, closed: said }
 }
 
 /// Next token in the data state. `foreign` enables CDATA sections.
 pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.tokenizer.Token {
-    let n = x.b.len()
+    let n = x.src.len()
     loop {
         let p = x.pos
         if p >= n { return bleedability.tokenizer.Token {} }
-        if x.b[p] != 60 || !markup(x, p) {
+        if byte(x, p) != 60 || !markup(x, p) {
             let e = find(x, p + 1, 60)
             while e < n && !markup(x, e) { e = find(x, e + 1, 60) }
             x.pos = e
@@ -187,7 +190,7 @@ pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.
             let t = if s.contains("&") { html.decode_entities_in(s, .Data) } else { s }
             return bleedability.tokenizer.Token { kind: 1, data: t }
         }
-        let c = x.b[p + 1]
+        let c = byte(x, p + 1)
         if alpha(c) { return tag(mut x, p + 1, 2) }
         if c == 47 {
             if alpha(at(x, p + 2)) { return tag(mut x, p + 2, 3) }
@@ -205,10 +208,10 @@ pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.
             return remark(x, p + 4, if x.pos > p + 4 + tail { x.pos - tail } else { p + 4 })
         }
         let e = find(x, p + 2, 62)
-        if foreign && p + 9 <= n && x.b[p + 2] == 91 && prefix(x, p + 3, "cdata") && x.b[p + 8] == 91 {
+        if foreign && p + 9 <= n && byte(x, p + 2) == 91 && prefix(x, p + 3, "cdata") && byte(x, p + 8) == 91 {
             let z = p + 9
             let q = find(x, z, 62)
-            while q < n && !(q >= z + 2 && x.b[q - 1] == 93 && x.b[q - 2] == 93) { q = find(x, q + 1, 62) }
+            while q < n && !(q >= z + 2 && byte(x, q - 1) == 93 && byte(x, q - 2) == 93) { q = find(x, q + 1, 62) }
             x.pos = q + 1
             let stop = if q < n { q - 2 } else { n }
             return bleedability.tokenizer.Token { kind: 1, data: x.src[z..stop].clone() }
@@ -234,14 +237,14 @@ priv fn prefix(x: bleedability.tokenizer.Lexer, i: u64, name: str) -> bool {
 /// Does `name` start at i, case-insensitively, followed by a tag delimiter?
 priv fn word(x: bleedability.tokenizer.Lexer, i: u64, name: str) -> bool {
     let z = i + name.len()
-    if z >= x.b.len() { return false }
+    if z >= x.src.len() { return false }
     if !prefix(x, i, name) { return false }
-    ws(x.b[z]) || x.b[z] == 47 || x.b[z] == 62
+    ws(byte(x, z)) || byte(x, z) == 47 || byte(x, z) == 62
 }
 
 /// Reads raw text / RCDATA up to the matching end tag (left unconsumed).
 pub fn raw_text(mut x: bleedability.tokenizer.Lexer, name: str, decode: bool) -> str {
-    let n = x.b.len()
+    let n = x.src.len()
     let p = x.pos
     let script = name == "script"
     let e = if name == "plaintext" { n } else if script { script_end(x, p) } else {
@@ -257,7 +260,7 @@ pub fn raw_text(mut x: bleedability.tokenizer.Lexer, name: str, decode: bool) ->
 
 /// Script data with the HTML5 escaped and double-escaped states.
 priv fn script_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
-    let n = x.b.len()
+    let n = x.src.len()
     let state: u32 = 0
     let i = from
     while i < n {
@@ -265,7 +268,7 @@ priv fn script_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
             i = find(x, i, 60)
             if i >= n { break }
         }
-        let c = x.b[i]
+        let c = byte(x, i)
         if c == 60 {
             if at(x, i + 1) == 47 && word(x, i + 2, "script") {
                 if state != 2 { return i }
@@ -276,7 +279,7 @@ priv fn script_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
             } else if state == 1 && word(x, i + 1, "script") {
                 state = 2
             }
-        } else if c == 62 && state != 0 && i >= 2 && x.b[i - 1] == 45 && x.b[i - 2] == 45 {
+        } else if c == 62 && state != 0 && i >= 2 && byte(x, i - 1) == 45 && byte(x, i - 2) == 45 {
             state = 0
         }
         i += 1
