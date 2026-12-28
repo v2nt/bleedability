@@ -341,8 +341,9 @@ Listed: every issue, and every pull request that was open or closed without merg
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |
-| A paragraph that Readability makes inside another ends it when the page is read again, as in jsdom | compat | `compat: a paragraph made inside another ends it when the page is read again` |
+| Before each retry the body is written out and parsed again, as Readability does | compat | `compat: a rule inside bold text ends the paragraph made around it when the page is read again` |
 | A charset name in a `<meta>` that byte 1024 cuts in two is read whole | both | `a charset name that byte 1024 cuts in two is read whole` |
+| A short invitation to a newsletter inside the article is left out | default | `a short invitation to a newsletter inside the article is left out` |
 
 ## Already covered (301)
 
