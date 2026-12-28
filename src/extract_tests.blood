@@ -1011,6 +1011,19 @@ test "a list split over several tables keeps every row" {
     assert a.text_content.replace("northern hills", "").len() == a.text_content.len() - 30 * "northern hills".len()
 }
 
+test "a table with its own heading or header is not the rest of a list" {
+    let row = "<tr><td>A pass over the northern hills</td><td>Open from May to October</td><td>1200 m</td></tr>"
+    let other = "<tr><td>Hotel by the station</td><td>Rooms for travellers</td><td>80 beds</td></tr>".repeat(6)
+    let list = "<table>${row.repeat(20)}</table>"
+    let headed = run("<html><body><h1>Passes</h1>$list<h2>Hotels</h2><table>$other</table></body></html>").text_content
+    assert headed.contains("northern hills")
+    assert !headed.contains("Hotel by")
+    let names = "<tr><th>Hotel</th><th>For</th><th>Size</th></tr>"
+    let named = run("<html><body><h1>Passes</h1>$list<p>More</p><table>$names$other</table></body></html>").text_content
+    assert named.contains("northern hills")
+    assert !named.contains("Hotel by")
+}
+
 test "text slotted into a closed panel is kept, but not into a dialog" {
     let shadow = "<template shadowrootmode=\"open\"><button>Open</button><div PANEL><slot></slot></div></template>"
     let host = "<x-item>$shadow<p>The answer stands here, in one full sentence, for everybody to read.</p></x-item>"

@@ -1820,11 +1820,27 @@ priv fn list_cells(d: bleedability.types.Doc, n: u32) -> u64 {
     if rows >= 5 && cells >= 2 { cells } else { 0 }
 }
 
-/// Whether `other` is a table beside `table` that goes on with its list: same class, and as many `cells`.
+/// The header cells of the first row of `table` as text, or nothing if it has none.
+priv fn header_text(d: bleedability.types.Doc, table: u32) -> str {
+    let rows: u64 = 0
+    let out = ""
+    let c = bleedability.arena.next_in(d, table, table)
+    while c != bleedability.types.NONE && rows < 2 {
+        if bleedability.arena.is_tag(d, c, "tr") { rows += 1 }
+        if rows == 1 && bleedability.arena.is_tag(d, c, "th") { out = "$out|${bleedability.arena.inner_text(d, c)}" }
+        c = bleedability.arena.next_in(d, table, c)
+    }
+    out
+}
+
+/// Whether `other` is a table beside `table` that goes on with its list: same class, as many `cells`, and no
+/// header of its own that says something else.
 priv fn is_table_twin(d: bleedability.types.Doc, table: u32, cells: u64, other: u32) -> bool {
     if cells == 0 || other == table || !bleedability.arena.is_tag(d, other, "table") { return false }
     if bleedability.arena.attr(d, other, "class") != bleedability.arena.attr(d, table, "class") { return false }
-    list_cells(d, other) == cells && bleedability.heuristics.link_density(d, other) < 0.5
+    if list_cells(d, other) != cells || bleedability.heuristics.link_density(d, other) >= 0.5 { return false }
+    let header = header_text(d, other)
+    header.is_empty() || header == header_text(d, table)
 }
 
 /// A list too long for one table is split over several of the same shape beside each other. When the winner
@@ -1836,7 +1852,14 @@ priv fn join_tables(mut d: bleedability.types.Doc, f: bleedability.types.Flags, 
     if cells == 0 { return top }
     let twins: Vec<u32> = []
     let c = bleedability.arena.first_element(d, bleedability.arena.parent(d, table))
+    let passed = false
     while c != bleedability.types.NONE {
+        // A heading starts another list.
+        if bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") {
+            if passed { break }
+            twins = []
+        }
+        if c == table { passed = true }
         // Enough for any list, and it bounds the work on a page of nothing but tables.
         if twins.len() < 64 && is_table_twin(d, table, cells, c) { twins.push(c) }
         c = bleedability.arena.next_element(d, c)
