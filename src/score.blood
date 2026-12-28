@@ -49,6 +49,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
             }
             if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
             top = widen(mut d, f, page, top)
+            top = whole_main(mut d, f, page, top)
             widened = top != narrow
         }
     }
@@ -220,7 +221,7 @@ priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str, keep:
     all
 }
 
-/// The first `itemprop=name` or hCard `fn` inside `n`, else its text without time and date elements; white space collapsed.
+/// The first `itemprop=name` or hCard `fn` inside `n`, else its text without time, date elements and menus; white space collapsed.
 priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let next = bleedability.arena.next_in(d, n, n)
     while next != bleedability.types.NONE {
@@ -234,6 +235,11 @@ priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let at = n
     while at != bleedability.types.NONE {
         if bleedability.arena.is_element(d, at) && at != n && is_date(d, at) {
+            at = bleedability.arena.next_skip(d, n, at)
+            continue
+        }
+        // A list after the name is a menu: "View Profile", "Email", "RSS".
+        if at != n && (bleedability.arena.is_tag(d, at, "ul") || bleedability.arena.is_tag(d, at, "ol")) && !is_byline_stub(one_line(out.to_str() ?? "")) {
             at = bleedability.arena.next_skip(d, n, at)
             continue
         }
@@ -333,10 +339,18 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
+/// The panel of a consent service, which is never article text, not even on a retry.
+priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
+    if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
+    named(d, n, "onetrust-|ot-sdk|cybotcookiebot|didomi-|qc-cmp2|usercentrics|truste-") && !holds_article(d, n, mut 2000)
+}
+
 /// Consent dialogs, video player controls and modals, which are never article text.
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
     let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    // The way on to another post, often with its headline.
+    if bleedability.heuristics.has_any(cls, "next-post|next-article|next-story|prev-post|previous-post|post-navigation|post-nav|adjacent-post") && bleedability.heuristics.inner_len(d, n) < 400 { return true }
     // `vjs-controls-enabled` is a state of the whole player, video included.
     if bleedability.heuristics.has_any(cls.replace("vjs-controls-", " "), "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
     let consent = bleedability.heuristics.has_any(cls, "cookie-consent|cookie-banner|cookie-notice|cookie-law|cookieconsent|consent-banner|consent-modal|privacy-pc|preference-center")
@@ -471,7 +485,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 inner = bleedability.arena.next_in(d, node, inner)
             }
         }
-        if modern && f.strip_unlikely && is_chrome(d, node, bleedability.arena.tag_of(d, node).to_owned()) {
+        let tag_name = bleedability.arena.tag_of(d, node).to_owned()
+        if modern && (is_consent_panel(d, node, tag_name) || (f.strip_unlikely && is_chrome(d, node, tag_name))) {
             node = remove_and_next(mut d, node)
             continue
         }
@@ -799,7 +814,7 @@ priv struct Prose {
 priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, top: u32) -> u32 {
     // A winner that is a whole story has only other stories beside it.
     if is_story(d, top) || is_only_body(d, page, top) { return top }
-    let Prose { long: prose, plain, text } = measure_prose(d, f, page)
+    let Prose { long: prose, plain, text } = measure_prose(d, f, page, bleedability.types.NONE)
     let all = prose[page.to_u64()]
     if all < 500 || prose[top.to_u64()] * 3 >= all * 2 || (all - prose[top.to_u64()]) * 4 < plain[top.to_u64()] { return top }
     let a = bleedability.arena.parent(d, top)
@@ -812,6 +827,101 @@ priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: 
     drop_furniture(mut d, f, a, top)
     if !d.nodes[a.to_u64()].scored { initialize(mut d, a, f) }
     a
+}
+
+/// Whether `wide` holds far more text than `top`, and `top` is not a short article among links and
+/// comments, which holds the prose already.
+priv fn outweighs(long: Vec<u64>, text: Vec<u64>, wide: u32, top: u32, inside: bool) -> bool {
+    let all = text[wide.to_u64()]
+    let mine = if inside { text[top.to_u64()] } else { 0 }
+    if all < 500 || mine * 4 >= all { return false }
+    let prose = long[top.to_u64()]
+    prose < 300 || prose * 3 < long[wide.to_u64()] * 2
+}
+
+/// Moves to the page's one `main`, or else to the parent of a row of like entries, when the winner holds
+/// only a small part of its text: one card of a list, one section of many or one post of a thread.
+priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, top: u32) -> u32 {
+    let main = only_main(d, page)
+    if main != bleedability.types.NONE && within(d, main, top) { return top }
+    // A winner outside `main` is a notice or a panel, and what it lies in stays furniture.
+    let inner = if main == bleedability.types.NONE || within(d, top, main) { top } else { bleedability.types.NONE }
+    let Prose { long, text, .. } = measure_prose(d, f, page, inner)
+    let wide = bleedability.types.NONE
+    if main != bleedability.types.NONE && outweighs(long, text, main, top, inner != bleedability.types.NONE) {
+        wide = main
+        if inner != bleedability.types.NONE {
+            let story = lone_story(d, text, main, top)
+            if story != bleedability.types.NONE { wide = if outweighs(long, text, story, top, true) { story } else { bleedability.types.NONE } }
+        }
+    }
+    if wide == bleedability.types.NONE && inner != bleedability.types.NONE {
+        wide = entries(d, text, page, top)
+        if wide != bleedability.types.NONE && !(text[wide.to_u64()] >= 500 && text[top.to_u64()] * 4 < text[wide.to_u64()]) { return top }
+    }
+    if wide == bleedability.types.NONE { return top }
+    let inside = inner != bleedability.types.NONE
+    drop_furniture(mut d, f, wide, if inside { top } else { wide })
+    if !d.nodes[wide.to_u64()].scored { initialize(mut d, wide, f) }
+    wide
+}
+
+/// The nearest ancestor of `top` with three or more children like the one that leads to `top`, which
+/// together hold most of its text, or NONE.
+priv fn entries(d: bleedability.types.Doc, text: Vec<u64>, page: u32, top: u32) -> u32 {
+    let a = top
+    while a != page && below_body(d, bleedability.arena.parent(d, a)) {
+        let p = bleedability.arena.parent(d, a)
+        let mine = first_class(d, a)
+        let tag: view str = bleedability.arena.tag_of(d, a)
+        let count: u64 = 0
+        let held: u64 = 0
+        let c = bleedability.arena.first_element(d, p)
+        while c != bleedability.types.NONE {
+            if bleedability.arena.tag_of(d, c) == tag && first_class(d, c) == mine && text[c.to_u64()] >= 40 {
+                count += 1
+                held += text[c.to_u64()]
+            }
+            c = bleedability.arena.next_element(d, c)
+        }
+        if count >= 3 && held * 10 >= text[p.to_u64()] * 7 && (!mine.is_empty() || tag == "article" || tag == "li") { return p }
+        a = p
+    }
+    bleedability.types.NONE
+}
+
+/// The one post in `main` that `top` belongs to, or NONE: what surrounds it is comments and links.
+priv fn lone_story(d: bleedability.types.Doc, text: Vec<u64>, main: u32, top: u32) -> u32 {
+    let a = top
+    while a != main {
+        if is_story(d, a) || !body_name(d, a).is_empty() {
+            let mine = first_class(d, a)
+            let c = bleedability.arena.next_in(d, main, main)
+            while c != bleedability.types.NONE {
+                if c != a && text[c.to_u64()] > 0 && bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == bleedability.arena.tag_of(d, a) && first_class(d, c) == mine { return bleedability.types.NONE }
+                c = bleedability.arena.next_in(d, main, c)
+            }
+            return a
+        }
+        a = bleedability.arena.parent(d, a)
+    }
+    bleedability.types.NONE
+}
+
+/// The page's `main` element or landmark, or NONE without one or with several.
+priv fn only_main(d: bleedability.types.Doc, page: u32) -> u32 {
+    let found = bleedability.types.NONE
+    let n = bleedability.arena.next_in(d, page, page)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "main") || bleedability.arena.attr(d, n, "role") == "main" {
+            if found != bleedability.types.NONE { return bleedability.types.NONE }
+            found = n
+            n = bleedability.arena.next_skip(d, page, n)
+            continue
+        }
+        n = bleedability.arena.next_in(d, page, n)
+    }
+    found
 }
 
 /// Removes page furniture under `wide`, except the winner `top` and what wraps or fills it: the winner was
@@ -921,12 +1031,18 @@ priv fn holds_stories(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 /// For every node: `long`, the text in the long, mostly unlinked paragraphs and list items it holds, and
-/// `plain`, all its unlinked text. Page furniture and code count as nothing. One pass down and one up, so nesting cannot make it quadratic.
-priv fn measure_prose(d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32) -> Prose {
+/// `plain`, all its unlinked text. Page furniture and code count as nothing, except what `inner` lies in: it was chosen from there. One pass down and one up, so nesting cannot make it quadratic.
+priv fn measure_prose(d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, inner: u32) -> Prose {
     let order: Vec<u32> = []
+    let wraps: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    let a = inner
+    while a != bleedability.types.NONE {
+        wraps[a.to_u64()] = true
+        a = bleedability.arena.parent(d, a)
+    }
     let n = bleedability.arena.next_in(d, page, page)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && is_furniture(d, f, n) {
+        if bleedability.arena.is_element(d, n) && !wraps[n.to_u64()] && is_furniture(d, f, n) {
             n = bleedability.arena.next_skip(d, page, n)
             continue
         }
@@ -1266,6 +1382,17 @@ priv fn is_page(d: bleedability.types.Doc, address: str) -> bool {
     address[0..end] == d.page
 }
 
+/// Teasers and menus with a link in every line or two, which score by the number of their paragraphs.
+priv fn is_link_panel(d: bleedability.types.Doc, n: u32) -> bool {
+    let links: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "a") && !bleedability.arena.attr(d, c, "href").is_empty() { links += 1 }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    links >= 10 && bleedability.heuristics.inner_len(d, n) < links * 80 && !is_bibliography(d, n)
+}
+
 /// Moves the top candidate and its related siblings into `article`.
 priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flags, holder: u32, top: u32, article: u32) {
     let top_score = d.nodes[top.to_u64()].score
@@ -1281,7 +1408,7 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flag
         if !take {
             let bonus: f64 = if !class_name.is_empty() && bleedability.arena.attr(d, s, "class") == class_name { top_score * 0.2 } else { 0.0 }
             if d.nodes[s.to_u64()].scored && d.nodes[s.to_u64()].score + bonus >= threshold {
-                take = true
+                take = d.tune.compat || bonus > 0.0 || !is_link_panel(d, s) || bleedability.heuristics.inner_len(d, s) > bleedability.heuristics.inner_len(d, top)
             } else if bleedability.arena.tag_of(d, s) == "p" {
                 let density = bleedability.heuristics.link_density(d, s)
                 let text = bleedability.arena.inner_text(d, s)

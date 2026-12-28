@@ -734,3 +734,79 @@ test "an unclosed font in a list does not cut off the text before the list" {
     let html = "<table><td><a name=x>The start. $text<li><font size=2>${text.repeat(2)}<ul></a></ul>${text.repeat(5)}"
     assert bleedability.extract.extract(html, bleedability.types.Options {}).text.contains("The start.")
 }
+
+test "a consent panel does not win over a short article" {
+    let post = "The river rose by two metres during the night, and the bridge was closed before dawn. "
+    let policy = "<p>We use cookies to improve the site, to measure visits, and to show you advertising, as explained here.</p>"
+    let html = "<body><div class=story><h1>Bridge closed</h1><p>${post.repeat(3)}</p></div><div id=onetrust-pc-sdk><div class=ot-pc-content>${policy.repeat(12)}</div></div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("river rose")
+    assert !a.text.contains("cookies")
+}
+
+test "a main region of many short sections is kept whole" {
+    let words = "Install the package, set the key, and call the client from your own code, as shown here. "
+    let step = "<div class=b><h2>Step</h2><ul>${"<li>$words</li>".repeat(3)}</ul></div>"
+    let html = "<body><main><div class=a><h2>First</h2><ul><li>Opening words, $words</li></ul></div>${step.repeat(6)}<div class=c><div class=d><h2>Last</h2><p>Closing words, $words</p><p>$words</p></div></div></main></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("Opening words")
+    assert a.text.contains("Closing words")
+}
+
+test "every post of a thread is kept when a wrapper is named after the reply form" {
+    let words = "I had the same fault, and changing the cable, not the card, was what fixed it. "
+    let head = "<article class=message><div class=message-inner><div class=message-user><a href=/u>asker</a></div><div class=cell><div class=main-cell><div class=content><div class=wrap><article class=body><div><div class=bb>"
+    let tail = "</div></div></article></div></div></div></div></div></article>"
+    let post = "$head<ul><li>$words</li></ul>$tail"
+    let html = "<body><div class=js-replyNewMessageContainer>$head<p>First question, $words</p><p>First question, $words</p>$tail${post.repeat(16)}$head<ul><li>Final answer, $words</li></ul>$tail</div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("First question")
+    assert a.text.contains("Final answer")
+}
+
+test "an article is not widened to the teasers in its main region" {
+    let text = "Some real prose, with commas, that goes on for a good while. "
+    let teaser = "<div class=teaser><h3><a href=/x>Another story</a></h3><p>What happened elsewhere, in short, today.</p></div>"
+    let html = "<body><main><div class=story><h1>Title</h1><p>${text.repeat(8)}</p><p>${text.repeat(8)}</p></div><div class=more>${teaser.repeat(8)}</div></main></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("real prose")
+    assert !a.text.contains("What happened elsewhere")
+}
+
+test "a menu after the name of the author is not part of the byline" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><article><h1>Title</h1><div class=byline><strong>Ann Lee</strong><ul><li><a href=/p>View Profile</a></li><li><a href=/e>Email</a></li><li><a href=/r>RSS</a></li></ul></div><p>$text</p><p>$text</p></article></body>"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).byline == "Ann Lee"
+}
+
+test "a list of authors is still the byline" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><article><h1>Title</h1><div class=byline>By <ul><li>Ann Lee</li></ul></div><p>$text</p><p>$text</p></article></body>"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).byline.contains("Ann Lee")
+}
+
+test "a block of teasers beside the story is not joined to it" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(4)
+    let teaser = "<ul><li><a href=/x>A story</a><p>What happened, in short, and elsewhere, as it was told to us</p></li></ul>"
+    let html = "<body><div id=content><div id=story><h1>Title</h1>${"<p>$text</p>".repeat(6)}</div><div id=content-3>${teaser.repeat(20)}</div></div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("real prose")
+    assert !a.text.contains("What happened")
+}
+
+test "the headline of the next article is left out" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><div class=story><h1>Title</h1><p>$text</p><p>$text</p><div class=next-post__content><p>Next article</p><p>Another headline, about a different thing.</p></div></div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("real prose")
+    assert !a.text.contains("Another headline")
+}
+
+test "the one article in main is kept whole when a section of it wins" {
+    let words = "Install the package, set the key, and call the client from your own code, as shown here. "
+    let step = "<div class=b><h2>Step</h2><ul>${"<li>$words</li>".repeat(3)}</ul></div>"
+    let html = "<body><main><article><div class=b><h2>First</h2><ul><li>Opening words, $words</li></ul></div>${step.repeat(8)}<div class=c><div class=d><div class=e><h2>Last</h2><p>Closing words, $words</p><p>$words</p></div></div></div></article><div class=more><a href=/x>Something else to read</a></div></main></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("Opening words")
+    assert a.text.contains("Closing words")
+}
