@@ -85,6 +85,14 @@ stress("retries-wide", () => `<body>${'<div class="comment"><p class="hidden">a,
 stress("long-line", doc("<p>" + "word,".repeat(1e6) + "x".repeat(2e6) + "</p>"));
 stress("many-links", doc('<a href="rel/path">l</a> '.repeat(1e5)), "md", ["--url", "https://example.com/a/b"]);
 stress("teaser-pictures", doc(P + '<div><ul><li><a href="x">' + '<img src="b.jpg">'.repeat(6e4) + "</a></li></ul>" + '<a href="x"><img width="9" src="a.jpg"></a><p>'.repeat(6e4) + "</div>"));
+// Two edit links in one heading used to crash default mode.
+stress("edit-links", () => doc(`<h2>T<span>[<a href="?action=edit">e</a> | <a href="?action=edit">f</a>]</span></h2>${P}`.repeat(20000)));
+// Pages aimed at the default-mode rules, each of which must stay linear.
+stress("captions", () => doc(Array.from({ length: 20000 }, (_, i) => `<div class="caption"><img src="${i}.jpg">${P}${i}</div>`).join("")));
+stress("break-comments", () => doc("<p>x" + "<br><!-- x -->".repeat(80000) + "</p>"));
+stress("font-list", () => "<ul><li>" + "<font>".repeat(20000) + REAL + "</li></ul>");
+stress("post-footers", () => doc('<div class="post-footer">'.repeat(20000) + "by Ann Lee" + "</div>".repeat(20000)));
+stress("discussions", () => doc(`<h3>9 Comments</h3><div class="slideshow">${P}</div>`.repeat(20000)));
 stress("md-nasty", () => doc("<p>" + "* _ ` [ ] ( ) # \\ ".repeat(1e5) + "</p><pre>" + "```".repeat(1e5) + "</pre>"), "md");
 
 // Sanitizer.
@@ -220,7 +228,7 @@ cli("cli-budgets-charset", async () => {
   check((await expect([file("m/a.html"), "--max-bytes", "10"], 1)).err.includes("--max-bytes"), "file byte budget");
   check((await expect(["--max-nodes", "5"], 1, doc(""))).err.includes("--max-nodes"), "node budget");
   const sjis = Buffer.concat([Buffer.from("<meta charset=Shift_JIS><p>"), Buffer.from([0x93, 0xfa]), Buffer.from("</p>")]);
-  check((await expect([], 0, sjis)).err.includes("unsupported charset"), "no charset warning");
+  check((await expect(["--format", "text"], 0, sjis)).out.includes("\u65e5"), "Shift_JIS not decoded");
   await expect(["--strict", "--metadata-only"], 1, "");
   await expect(["--strict", "--char-threshold", "0"], 1, "");
 });

@@ -22,6 +22,15 @@ blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 - **Default:** Readability's algorithm plus fixes for problems reported in its issues and pull requests, such as lost headings, footnotes, captions and introductions, better bylines, and declarative shadow DOM.
 - **`--compat`:** what Readability itself returns, without those fixes. Use it when results must match Firefox Reader View or an existing Readability pipeline.
 
+Default mode also has rules that come from no upstream report:
+
+- **Titles:** half of a short title is used alone only when a main heading confirms that it names the article and not the site.
+- **Bylines:** a signature in the footer of a post is read, and a name after "by" that finishes a sentence stays in the text.
+- **Excerpts:** a paragraph made mostly of links is not used as the excerpt.
+- **Short posts:** a complete short post is kept as it is, where Readability retries with looser rules and can pull in menus.
+- **Captions:** a caption repeated across a gallery is shown once.
+- **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
+
 [docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it, including those that are not fixed.
 
 ## Options
@@ -104,16 +113,20 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 
 A third check used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
-**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9983 and 108 pages have identical text; the largest difference is a comment thread it leaves out. Across all 451 saved pages, 192 differ in some field and 114 in text. Two independent reviews read the 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
+**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9983 and 108 pages have identical text; the largest difference is a comment thread it leaves out. Across all 451 saved pages, 195 differ in some field and 115 in text. Two independent reviews read the 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
 
-**Against text marked by people**, mean F1 of the extracted words, higher is better:
+**Against text marked by people**, scored the way the Article Extraction Benchmark does it: runs of four words are compared, match rates are averaged over the pages, and one F1 is taken from them. Higher is better:
 
 | Set | Pages | Readability | Default mode | Pages better / worse |
 |---|---:|---:|---:|---:|
-| Webis web content extraction set | 3,870 | 0.8841 | 0.8863 | 285 / 205 |
-| Article Extraction Benchmark | 181 | 0.9425 | 0.9427 | 8 / 14 |
+| Webis web content extraction set | 3,870 | 0.8841 | 0.8879 | 350 / 230 |
+| Article Extraction Benchmark | 181 | 0.9425 | 0.9429 | 9 / 14 |
 
-These pages were used while tuning, so they are not an unseen test, and the lead is small. On the Article Extraction Benchmark more pages got slightly worse than better, mostly because default mode keeps photos and captions the marked text leaves out. A change over 0.1 F1 went our way on 33 pages and against us on 2.
+The plain mean of the F1 of each page is lower and shows the same order: 0.8548 against 0.8601 on the first set and 0.9374 against 0.9381 on the second. The second set is one of the seven parts of the first. Pages count as better or worse when their F1 moves by more than 0.001.
+
+These pages were used while tuning, so they are not an unseen test, and the lead is small. On the Article Extraction Benchmark more pages got slightly worse than better, mostly because default mode keeps photos and captions the marked text leaves out. On the larger set, a change over 0.1 F1 went our way on 54 pages and against us on 9.
+
+Readability scores higher on two of the seven parts of that set. In `cetd` (0.9066 against 0.9054), 122 of the 123 pages where default mode scores lower are ones where it removes the "[edit]" links from Wikipedia headings, which the marked text includes. In `cleanportaleval` (0.9251 against 0.9242) four pages score lower and none higher. Most of the big losses elsewhere are short posts whose marked text counts reader comments as content.
 
 On the same 3,870 pages `--compat` gives the same text as Readability on jsdom for 3,859. Of the other 11, 9 match once jsdom's handling of loose table text (see Known gaps) is corrected, and 2 differ by a space.
 
@@ -147,7 +160,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 ## Known gaps
 
 - **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. Two upstream issues are listed as not fixed in [docs/upstream-status.md](docs/upstream-status.md). For another 74, the reported page is gone or was never named, so they could not be checked.
-- **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline.
+- **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
