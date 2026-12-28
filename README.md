@@ -8,7 +8,7 @@
 
 <p align="center">
   Extracts the readable article from an HTML page as Markdown, HTML, text, or JSON.<br>
-  A 1.9 MiB native binary with no Node and no browser DOM.
+  A 2.2 MiB native binary with no Node and no browser DOM.
 </p>
 
 <p align="center">
@@ -197,18 +197,18 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 20.5 ms | 874 ms | 43x |
-| 15 KB article, new process | 7.7 ms | 616 ms | 80x |
-| 756 B article, new process | 7.0 ms | 624 ms | 90x |
-| 15 KB article, both already running | 0.82 ms | 7.3 ms | 9x |
-| 756 B article, both already running | 0.12 ms | 3.2 ms | 27x |
-| 130 pages, one process | 1.00 s | 11.0 s | 11x |
-| Peak memory, 244 KB page | 7.1 MiB | 153 MiB | 22x |
-| Peak memory, 130 pages | 16 MiB | 1,311 MiB | 80x |
+| 244 KB page, new process | 18.9 ms | 905 ms | 48x |
+| 15 KB article, new process | 7.9 ms | 586 ms | 75x |
+| 756 B article, new process | 7.9 ms | 604 ms | 76x |
+| 15 KB article, both already running | 0.42 ms | 6.9 ms | 16x |
+| 756 B article, both already running | 0.08 ms | 3.4 ms | about 40x |
+| 130 pages, one process | 0.30 s | 10.4 s | 35x |
+| Peak memory, 244 KB page | 7.4 MiB | 153 MiB | 21x |
+| Peak memory, 130 pages | 29 MiB | 1,311 MiB | 45x |
 
-Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
+Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node. The 130-page rows use `--dir`, which converts up to four pages at once; with `BLOOD_THREADS=1` that batch took 0.47 s and 20 MiB.
 
-The first batch run over newly written files took 11.4 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The binary is 1.9 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
+The first batch run over newly written files took 11.0 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The Windows binary is 2.2 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
 <details>
 <summary>Try it on your own pages with a coding agent</summary>
