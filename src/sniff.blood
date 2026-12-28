@@ -1,0 +1,225 @@
+//! Recognizes input that is clearly not HTML, so that the caller can say so.
+namespace bleedability.sniff
+
+priv const FENCE: u32 = 1
+priv const ITEM: u32 = 2
+priv const QUOTE: u32 = 4
+priv const TABLE: u32 = 8
+priv const LINK: u32 = 16
+priv const BOLD: u32 = 32
+
+/// How far the end of a code span is looked for, which keeps the search linear.
+priv const SPAN: u64 = 400
+
+/// What `s` looks like when it is clearly not HTML, or "". Any tag outside Markdown code and JSON
+/// strings makes it HTML, and so does text without a mark of either format.
+pub fn plain_format(s: str) -> str {
+    let bom = s.len() >= 3 && s.byte(0) == 0xef && s.byte(1) == 0xbb && s.byte(2) == 0xbf
+    let from: u64 = if bom { 3 } else { 0 }
+    while from < s.len() && is_blank(s.byte(from)) { from += 1 }
+    if from == s.len() || s.byte(from) == 60 {
+        return ""
+    }
+    if is_json(s, from) {
+        return "JSON"
+    }
+    if is_markdown(s, from) { "Markdown or plain text" } else { "" }
+}
+
+priv fn is_blank(b: u8) -> bool {
+    b == 32 || (b >= 9 && b <= 13)
+}
+
+priv fn is_letter(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+/// Whether everything from `from` is made of JSON tokens in closed brackets, with a string among
+/// them: `[1]` may be the text of a fragment. One value per line is JSON too.
+priv fn is_json(s: str, from: u64) -> bool {
+    let depth: u64 = 0
+    let strings = false
+    let i = from
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 123 || b == 91 {
+            depth += 1
+        } else if is_blank(b) {
+            // Between tokens.
+        } else if depth == 0 {
+            return false
+        } else if b == 125 || b == 93 {
+            depth -= 1
+        } else if b == 34 {
+            i += 1
+            while i < s.len() && s.byte(i) != 34 {
+                if s.byte(i) < 32 {
+                    return false
+                }
+                i += if s.byte(i) == 92 { 2 } else { 1 }
+            }
+            if i >= s.len() {
+                return false
+            }
+            strings = true
+        } else if is_letter(b) && !is_digit(s.byte(i - 1)) {
+            let word: u64 = if has(s, i, "true") || has(s, i, "null") { 4 } else if has(s, i, "false") { 5 } else { 0 }
+            if word == 0 || (i + word < s.len() && is_letter(s.byte(i + word))) {
+                return false
+            }
+            i += word - 1
+        } else if !is_digit(b) && b != 44 && b != 58 && b != 45 && b != 43 && b != 46 && b != 69 && b != 101 {
+            return false
+        }
+        i += 1
+    }
+    depth == 0 && strings
+}
+
+/// Whether two or more lines hold a Markdown heading, or two other kinds of Markdown, and no tag
+/// stands outside code.
+priv fn is_markdown(s: str, from: u64) -> bool {
+    let lines: u64 = 0
+    let heading = false
+    let kinds: u32 = 0
+    let fence: u8 = 0
+    let fence_len: u64 = 0
+    let at = from
+    while at < s.len() {
+        let end = at
+        while end < s.len() && s.byte(end) != 10 { end += 1 }
+        let next = end + 1
+        while end > at && is_blank(s.byte(end - 1)) { end -= 1 }
+        let i = at
+        while i < end && is_blank(s.byte(i)) { i += 1 }
+        at = next
+        if i == end {
+            continue
+        }
+        let b = s.byte(i)
+        let run = run_of(s, i, end)
+        if fence != 0 {
+            if b == fence && run >= fence_len && i + run == end { fence = 0 }
+            continue
+        }
+        lines += 1
+        if (b == 96 || b == 126) && run >= 3 && !finds(s, i + run, end, "`") {
+            fence = b
+            fence_len = run
+            kinds = kinds | FENCE
+            continue
+        }
+        if has_tag(s, i, end) {
+            return false
+        }
+        let after = i + run
+        if (b == 35 && run <= 6 && after < end && s.byte(after) == 32) || (b == 61 && run >= 3 && after == end && lines > 1) {
+            heading = true
+        }
+        kinds = kinds | line_kinds(s, i, end)
+    }
+    // Clears the lowest kind: another one must be left.
+    lines > 1 && (heading || (kinds != 0 && (kinds & (kinds - 1)) != 0))
+}
+
+priv fn line_kinds(s: str, from: u64, to: u64) -> u32 {
+    let kinds: u32 = 0
+    let b = s.byte(from)
+    let mark = from
+    while mark < to && is_digit(s.byte(mark)) { mark += 1 }
+    let numbered = mark > from && mark < to && (s.byte(mark) == 46 || s.byte(mark) == 41)
+    if (numbered || b == 45 || b == 42 || b == 43) && mark + 1 < to && s.byte(mark + 1) == 32 { kinds = kinds | ITEM }
+    if b == 62 && from + 1 < to && s.byte(from + 1) == 32 { kinds = kinds | QUOTE }
+    if b == 124 && to - from > 2 && s.byte(to - 1) == 124 { kinds = kinds | TABLE }
+    if finds(s, from, to, "](") { kinds = kinds | LINK }
+    if finds(s, from, to, "**") { kinds = kinds | BOLD }
+    kinds
+}
+
+/// Whether a tag, comment or declaration starts in the line `from..to` outside a code span.
+priv fn has_tag(s: str, from: u64, to: u64) -> bool {
+    let i = from
+    while i < to {
+        let b = s.byte(i)
+        if b == 96 {
+            i = past_code(s, i, to)
+            continue
+        }
+        if b == 60 && i + 1 < to {
+            let n = s.byte(i + 1)
+            if (is_letter(n) || n == 47 || n == 33 || n == 63) && !is_autolink(s, i + 1, to) {
+                return true
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+/// The end of the code span that opens at `from`, or of its backticks when it is not closed.
+priv fn past_code(s: str, from: u64, to: u64) -> u64 {
+    let open = run_of(s, from, to)
+    let i = from + open
+    while i < to && i - from < SPAN + open {
+        let run = if s.byte(i) == 96 { run_of(s, i, to) } else { 0 }
+        if run == open {
+            return i + run
+        }
+        i += if run == 0 { 1 } else { run }
+    }
+    from + open
+}
+
+/// `<https://…>` and `<name@host>` are links in Markdown.
+priv fn is_autolink(s: str, from: u64, to: u64) -> bool {
+    if has(s, from, "http://") || has(s, from, "https://") || has(s, from, "mailto:") {
+        return true
+    }
+    let i = from
+    let mail = false
+    while i < to && i - from < SPAN {
+        let b = s.byte(i)
+        if b == 62 {
+            return mail
+        }
+        if is_blank(b) || b == 60 || b == 34 || b == 61 {
+            return false
+        }
+        if b == 64 { mail = true }
+        i += 1
+    }
+    false
+}
+
+/// How often the byte at `from` is repeated there.
+priv fn run_of(s: str, from: u64, to: u64) -> u64 {
+    let i = from
+    while i < to && s.byte(i) == s.byte(from) { i += 1 }
+    i - from
+}
+
+priv fn has(s: str, at: u64, word: str) -> bool {
+    if at + word.len() > s.len() {
+        return false
+    }
+    for i in 0..word.len() {
+        if s.byte(at + i) != word.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+/// Whether `word` starts in `from..to`.
+priv fn finds(s: str, from: u64, to: u64, word: str) -> bool {
+    for i in from..to {
+        if has(s, i, word) {
+            return true
+        }
+    }
+    false
+}

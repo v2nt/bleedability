@@ -489,6 +489,33 @@ try {
     const r = run("title/in/a.html", ...args);
     check(`refused: ${args.join(" ")}`, r.status === 2 && r.stdout === "" && r.stderr.includes(want), `${r.status} ${r.stderr}`);
   }
+  // Input that is clearly not HTML is named; --strict refuses it and --compat takes it as before.
+  put("plain/in/notes.html", "# Title\n\nSome *text*\n");
+  put("plain/in/data.html", '{"a":[1,2],"_key":"<p>val</p>"}');
+  put("plain/in/page.html", `<!-- # note -->\n${page("<pre># Title\n\n**x**</pre>")}`);
+  put("plain/in/bom.html", `\uFEFF${page()}`);
+  put("plain/in/fragment.html", `Intro\n# one\n- two\n**three**\n<p>${words}</p>`);
+  put("plain/in/xhtml.html", `<?xml version="1.0"?>\n${page()}`);
+  put("plain/in/svg.html", `<svg><title>x</title></svg>\n# Title\n${page()}`);
+  for (const [name, kind] of [["notes", "Markdown or plain text"], ["data", "JSON"]]) {
+    const file = `plain/in/${name}.html`;
+    const compat = run(file, "--compat");
+    check(`${name}: --compat does not judge the input`, compat.status === 0 && compat.stderr === "", compat.stderr);
+    const plain = run(file);
+    check(`${name}: warned, output unchanged`, plain.status === 0 && plain.stdout !== "" && plain.stdout === compat.stdout && plain.stderr.startsWith(`bleedability: warning: ${file} looks like ${kind}, not HTML`), plain.stderr);
+    const strict = run(file, "--strict");
+    check(`${name}: refused by --strict`, strict.status === 1 && strict.stdout === "" && strict.stderr.includes(`${file} looks like ${kind}, not HTML`), `${strict.status} ${strict.stderr}`);
+    const piped = spawnSync(bin, ["--strict"], { cwd: tmp, encoding: "utf8", input: read(file) });
+    check(`${name}: refused from stdin`, piped.status === 1 && piped.stdout === "" && piped.stderr.includes("stdin looks like"), piped.stderr);
+  }
+  for (const name of ["page", "bom", "fragment", "xhtml", "svg"]) {
+    const r = run(`plain/in/${name}.html`);
+    check(`${name}: taken as HTML`, r.status === 0 && r.stderr === "", r.stderr);
+  }
+  {
+    const r = run("--dir", "plain/in", "--out", "plain/out", "--strict");
+    check("--dir --strict leaves out what is not HTML", r.status === 1 && !exists("plain/out/notes.md") && !exists("plain/out/data.md") && exists("plain/out/bom.md") && (r.stderr.match(/looks like/g) ?? []).length === 2, r.stderr);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -1,7 +1,7 @@
 //! Command line: argument parsing, input decoding, output and `--dir` batch mode.
 namespace bleedability.cmd
 
-priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --no-links              Markdown: keep the text of links, drop their addresses\n  --with-title            Markdown and text: start with the title\n  --outline               Markdown: list the headings and where they are, not the body\n  --max-chars <n>         Markdown and text: stop between blocks near n characters (default 0 = unlimited)\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --no-links              Markdown: keep the text of links, drop their addresses\n  --with-title            Markdown and text: start with the title\n  --outline               Markdown: list the headings and where they are, not the body\n  --max-chars <n>         Markdown and text: stop between blocks near n characters (default 0 = unlimited)\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if the input is not HTML, has no readable article or gives empty output\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
   --check                 Print whether the page looks like an article (true or false); exit 1 if not
   --check-min-length <n>  Shortest paragraph --check counts (default 140)
   --check-min-score <x>   Score --check needs (default 20)
@@ -389,6 +389,14 @@ priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted needs { std
     let input = decode_as(raw, c.charset)
     if !input.warning.is_empty() {
         complain("warning: $shown: ${input.warning}")
+    }
+    // Readability takes any text for HTML, and so does --compat.
+    let plain = if c.tune.compat { "" } else { bleedability.sniff.plain_format(input.text) }
+    if !plain.is_empty() {
+        if c.strict {
+            return Converted { failure: "$shown looks like $plain, not HTML" }
+        }
+        complain("warning: $shown looks like $plain, not HTML; line breaks and markup may be lost")
     }
     if c.check {
         let found = bleedability.extract.readerable(input.text, options(c), c.check_length, c.check_score)
