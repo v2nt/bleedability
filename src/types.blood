@@ -51,11 +51,28 @@ pub struct Node {
     pub data_table: bool = false
 }
 
+/// Behaviour switches every stage can read. The defaults include improvements over Readability.
+pub struct Tune {
+    /// Reproduce Readability main exactly, without the improvements.
+    pub compat: bool = false
+    /// Readability nbTopCandidates.
+    pub top_candidates: u64 = 5
+    /// Readability linkDensityModifier: added to the link density limits when cleaning.
+    pub link_density_modifier: f64 = 0.0
+    pub keep_classes: bool = false
+    /// Class names kept besides `page` (Readability classesToPreserve).
+    pub preserve_classes: Vec<str> = []
+    pub json_ld: bool = true
+    /// More host names whose embeds are kept, besides the built-in list.
+    pub video_hosts: Vec<str> = []
+}
+
 /// A document: node 0 is always the `Document` node.
 pub struct Doc {
     pub nodes: Vec<Node>
     /// `LIMIT_*` bits hit while building or cleaning this document.
     pub limits: u32 = 0
+    pub tune: Tune = Tune {}
 }
 
 /// Readability's three retry flags.
@@ -76,6 +93,9 @@ pub struct Options {
     pub outputs: u32 = OUT_ALL
     /// Most DOM nodes to build; 0 means no limit. Going over it yields no article and `LIMIT_NODES`.
     pub max_nodes: u64 = 0
+    /// Refuse documents with more elements than this (Readability maxElemsToParse); 0 means no limit.
+    pub max_elements: u64 = 0
+    pub tune: Tune = Tune {}
 }
 
 /// Page metadata; an empty string means "absent".
@@ -85,6 +105,8 @@ pub struct Metadata {
     pub site_name: str = ""
     pub published_time: str = ""
     pub excerpt: str = ""
+    /// Lead image address from the page metadata.
+    pub image: str = ""
     pub lang: str = ""
     pub dir: str = ""
     pub limits: u32 = 0
@@ -97,6 +119,8 @@ pub struct Article {
     pub site_name: str = ""
     pub published_time: str = ""
     pub excerpt: str = ""
+    /// Lead image address from the page metadata.
+    pub image: str = ""
     pub lang: str = ""
     pub dir: str = ""
     /// UTF-16 length of `text_content`, as JavaScript counts it.
