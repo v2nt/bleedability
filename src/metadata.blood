@@ -489,6 +489,12 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
         let head: view str = orig[0..last]
         cur = head.to_owned()
         if word_count(cur) < 3 {
+            if !d.tune.compat {
+                // Which half names the article and which the site: a heading says so.
+                let short = bleedability.arena.normalize(cur)
+                if names_article(d, short, orig) { return short }
+                if guil && orig.byte(last + space_at(orig, last)) == 0xc2 { return bleedability.arena.normalize(orig) }
+            }
             cur = orig.clone()
             for k in 0..orig.len() {
                 // Upstream cuts at any separator character, which breaks "Wi-Fi".
@@ -527,6 +533,8 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
 
     cur = bleedability.arena.normalize(cur)
     let words = word_count(cur)
+    // Upstream distrusts a short result; a heading with the same text confirms it.
+    if !d.tune.compat && words <= 4 && last < orig.len() && names_article(d, cur, orig) { return cur }
     if words <= 4 {
         let bare = std.bytes.Bytes.with_capacity(orig.len())
         let k: u64 = 0
@@ -603,8 +611,11 @@ priv fn in_noscript(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
+/// `s` for a comparison that ignores case and the kind and number of spaces.
+priv fn plain(s: str) -> str { bleedability.heuristics.lower(bleedability.arena.normalize(s.replace("\u{A0}", " "))) }
+
 /// Whether some `h1` or `h2` has exactly this trimmed text. Headings nested in headings are not
-/// re-read, which keeps the pass linear.
+/// re-read, which keeps the pass linear. With `loose`, `wanted` is `plain` and so is each heading.
 priv fn has_heading(d: bleedability.types.Doc, wanted: str) -> bool {
     let n: u32 = 0
     while n != bleedability.types.NONE {
@@ -613,13 +624,46 @@ priv fn has_heading(d: bleedability.types.Doc, wanted: str) -> bool {
             continue
         }
         if bleedability.arena.is_tag(d, n, "h1") || bleedability.arena.is_tag(d, n, "h2") {
-            if js_trim(bleedability.arena.text_content(d, n)) == wanted { return true }
+            let text = bleedability.arena.text_content(d, n)
+            if js_trim(text) == wanted { return true }
             n = bleedability.arena.next_skip(d, 0, n)
             continue
         }
         n = bleedability.arena.next_in(d, 0, n)
     }
     false
+}
+
+/// Whether `part` of the title `whole` names the article: a main heading says the
+/// same, and no heading of any level is the other end of the title. A blog may put
+/// its own name in an `h1` and the name of the post in an `h3`.
+priv fn names_article(d: bleedability.types.Doc, part: str, whole: str) -> bool {
+    let kept = plain(part)
+    let full = plain(whole)
+    // A longer title is no title, and every heading is compared with it.
+    if kept.is_empty() || full.len() > 1000 { return false }
+    let found = false
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "noscript") {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        let main = bleedability.arena.is_tag(d, n, "h1") || bleedability.arena.is_tag(d, n, "h2")
+        let minor = bleedability.arena.is_tag(d, n, "h3") || bleedability.arena.is_tag(d, n, "h4") || bleedability.arena.is_tag(d, n, "h5") || bleedability.arena.is_tag(d, n, "h6")
+        if main || minor {
+            let text = plain(bleedability.arena.text_content(d, n))
+            if text == kept {
+                if main { found = true }
+            } else if !text.is_empty() && text.len() < full.len() && !kept.contains(text) && (full.starts_with(text) || full.ends_with(text)) {
+                return false
+            }
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    found
 }
 
 /// Removes a leading `<![CDATA[` and a trailing `]]>`.

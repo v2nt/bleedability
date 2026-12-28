@@ -315,3 +315,20 @@ test "several author metas are all named outside compat mode" {
         assert(read(d).byline == if compat { "Ada One" } else { "Ada One, Bo Two" })
     }
 }
+
+test "a heading decides which half of a short title names the article" {
+    let cases: Vec<Vec<str>> = [
+        ["Pickled Peaches &laquo; Diabetic Foodie", "<h1>Pickled&nbsp;Peaches</h1>", "Pickled Peaches"],
+        ["Leonhard Euler - Wikipedia, the free encyclopedia", "<h1>Leonhard Euler</h1>", "Leonhard Euler"],
+        ["In Copenhagen &laquo; The Long Blog Name", "<h1>Something Else</h1>", "In Copenhagen « The Long Blog Name"],
+        ["BBC News - Contenders for the prize", "<h2>BBC News</h2><h1>Contenders for the prize</h1>", "BBC News - Contenders for the prize"],
+        ["BBC News - Contenders for the prize", "<h1>Contenders for the prize</h1>", "Contenders for the prize"],
+        ["Joy the Baker &ndash; Papa Says", "<h1>Joy the Baker</h1><h3>Papa Says</h3>", "Joy the Baker – Papa Says"],
+        ["BBC News - Contenders for the prize", "", "BBC News - Contenders for the prize"],
+    ]
+    for c in cases {
+        let html = "<head><title>${c[0]}</title></head><body>${c[1]}<p>text</p></body>"
+        let a = bleedability.extract.extract(html, bleedability.types.Options { metadata_only: true })
+        if a.title != c[2] { assert a.title == c[2] }
+    }
+}
