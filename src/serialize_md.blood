@@ -1656,8 +1656,8 @@ priv fn word(mut w: Writer, s: str, last: bool) {
         if w.marks[k].kind == 4 && !w.marks[k].closing { linked = true }
         if w.marks[k].kind == 3 && !w.marks[k].closing { struck = true }
     }
-    // A backslash would become part of a bare address.
-    let end = if linked || w.table != bleedability.types.NONE || (!start && !w.space) { 0 } else { address_end(s) }
+    // A backslash would become part of a bare address, which `<>` makes a link.
+    let end = if linked || !w.links || w.table != bleedability.types.NONE || (!start && !w.space) { 0 } else { address_end(s) }
     if end > 0 {
         raw(mut w, "<${s[0..end]}>")
         if end == s.len() { return }

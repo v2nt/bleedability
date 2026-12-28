@@ -16,6 +16,11 @@ function read(html, url) {
   const doc = dom.window.document, readerable = isProbablyReaderable(doc);
   const classesToPreserve = html.match(/\b(?:language|lang)-[^\s"'<>]+/g) ?? [];
   const a = new Readability(doc, { serializer: (el) => el, classesToPreserve }).parse();
+  // bleedability keeps language classes on code only, also with --compat.
+  for (const el of a?.content.querySelectorAll?.("[class]") ?? []) if (!/^(?:pre|code)$/i.test(el.tagName)) {
+    const kept = el.getAttribute("class").split(/\s+/).filter((c) => c && !/^(?:language|lang)-/.test(c)).join(" ");
+    if (kept) el.setAttribute("class", kept); else el.removeAttribute("class");
+  }
   if (a) a.content = sanitized(a.content);
   dom.window.close();
   return { a, readerable };

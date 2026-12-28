@@ -57,6 +57,7 @@ test "md without links keeps text and structure" {
     let src = "<h2>A <a href=\"https://e.example/h\">head</a></h2><ul><li><a href=\"https://e.example/a\">one <b>two</b></a></li><li>three</li></ul><p>See <a href=\"https://e.example/p\"><img alt=\"a map\" src=\"https://e.example/m.png\"></a> and <a href=\"https://e.example/c\"><code>f()</code></a>.</p>"
     let a = page(src, bleedability.types.Options { keep_links: false })
     assert !a.markdown.contains("e.example")
+    assert page("<p>See https://e.example/a_b_*c* there.</p>", bleedability.types.Options { keep_links: false }).markdown.contains("See https://e.example/a_b\\_\\*c\\* there.")
     assert a.markdown.contains("## A head\n")
     assert a.markdown.contains("- one **two**\n- three\n")
     assert a.markdown.contains("See a map and `f()`.")
