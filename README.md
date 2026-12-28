@@ -119,7 +119,9 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
 - **Character sets:** UTF-8, UTF-16, Windows-1252, ISO-8859-15 and Windows-1251 are decoded; others give a warning. Input that is valid UTF-8 is read as UTF-8 whatever the page declares.
-- **URLs:** non-ASCII host names are not converted to punycode, and IP addresses are not normalised. A page `<base>` over 2,048 bytes is ignored.
+- **Loose text in a table:** jsdom moves text that opens a `<table>` to after the table; the HTML standard, browsers and this parser put it before. Compat output differs from Readability on jsdom there.
+- **Comments:** never written to the output, in either mode.
+- **URLs:** a page `<base>` over 2,048 bytes is ignored.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
 - **Markdown and text:** tables with merged cells or block content become a list per row, and links inside code are listed after it. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time is too low for scripts without spaces, such as Thai.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
@@ -136,6 +138,7 @@ node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/
 node tests/oracle/mutate.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --rounds 3 --seed 73 --min-exact 95
 node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --mode default --min-f1 0.99 --min-median 0.99 --min-title 95
 node tests/cli/cli.mjs --bin dist/bleedability
+node tests/cli/charsets.mjs dist/bleedability
 node tests/hostile/hostile.mjs --bin dist/bleedability
 node tests/markdown/roundtrip.mjs --bin dist/bleedability --min-text-f1 0.99
 ```
