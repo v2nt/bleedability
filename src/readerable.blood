@@ -21,7 +21,7 @@ pub fn is_probably_readerable(d: bleedability.types.Doc, min_content_length: u64
             n = bleedability.arena.next_skip(d, 0, n)
             continue
         }
-        if bleedability.arena.is_element(d, n) && is_candidate(d, n) && counts(d, n) {
+        if bleedability.arena.is_element(d, n) && (is_candidate(d, n) || (!d.tune.compat && is_broken_prose(d, n, lengths))) && counts(d, n) {
             let len = lengths[n.to_u64()]
             if len >= min_content_length {
                 score += (len - min_content_length).to_f64().sqrt()
@@ -179,6 +179,35 @@ priv fn is_candidate(d: bleedability.types.Doc, n: u32) -> bool {
         c = bleedability.arena.next_element(d, c)
     }
     false
+}
+
+/// Old pages set an essay in one `font` or table cell and part its paragraphs with `<br><br>`. Three such
+/// paragraphs of some length tell it from a layout cell or an index, whose text is short or linked.
+priv fn is_broken_prose(d: bleedability.types.Doc, n: u32, lengths: Vec<u64>) -> bool {
+    if !bleedability.arena.is_any(d, n, "|font|td|center|span|blockquote|") || lengths[n.to_u64()] < 500 { return false }
+    let paragraphs: u64 = 0
+    let run: u64 = 0
+    let breaks: u64 = 0
+    let c = bleedability.arena.first_child(d, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "br") {
+            breaks += 1
+            if breaks == 2 {
+                if run >= 100 { paragraphs += 1 }
+                run = 0
+            }
+        } else if bleedability.arena.is_text(d, c) {
+            let len = d.nodes[c.to_u64()].text.trim().len()
+            if len > 0 { breaks = 0 }
+            run += len
+        } else if bleedability.arena.is_element(d, c) {
+            breaks = 0
+            if !bleedability.arena.is_tag(d, c, "a") { run += lengths[c.to_u64()] }
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    if run >= 100 { paragraphs += 1 }
+    paragraphs >= 3
 }
 
 /// The visibility, unlikely-candidate and `li p` tests.
