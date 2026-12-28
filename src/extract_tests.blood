@@ -1022,6 +1022,12 @@ test "a table with its own heading or header is not the rest of a list" {
     let named = run("<html><body><h1>Passes</h1>$list<p>More</p><table>$names$other</table></body></html>").text_content
     assert named.contains("northern hills")
     assert !named.contains("Hotel by")
+    let titled = run("<html><body><h1>Passes</h1>$list<table><caption>Hotels</caption>$other</table></body></html>").text_content
+    assert titled.contains("northern hills")
+    assert !titled.contains("Hotel by")
+    let boxed = run("<html><body><h1>Passes</h1>$list<div class=\"t\"><h2>Hotels</h2></div><table>$other</table></body></html>").text_content
+    assert boxed.contains("northern hills")
+    assert !boxed.contains("Hotel by")
 }
 
 test "text slotted into a closed panel is kept, but not into a dialog" {

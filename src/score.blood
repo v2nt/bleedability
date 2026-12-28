@@ -1820,6 +1820,26 @@ priv fn list_cells(d: bleedability.types.Doc, n: u32) -> u64 {
     if rows >= 5 && cells >= 2 { cells } else { 0 }
 }
 
+/// The caption of `table`, or nothing.
+priv fn caption_text(d: bleedability.types.Doc, table: u32) -> str {
+    let c = bleedability.arena.first_element(d, table)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "caption") { return bleedability.arena.inner_text(d, c) }
+        c = bleedability.arena.next_element(d, c)
+    }
+    ""
+}
+
+/// Whether `n` is a heading or, unless it is a table, has one in it.
+priv fn starts_section(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = n
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") { return true }
+        c = if bleedability.arena.is_tag(d, c, "table") { bleedability.arena.next_skip(d, n, c) } else { bleedability.arena.next_in(d, n, c) }
+    }
+    false
+}
+
 /// The header cells of the first row of `table` as text, or nothing if it has none.
 priv fn header_text(d: bleedability.types.Doc, table: u32) -> str {
     let rows: u64 = 0
@@ -1834,11 +1854,13 @@ priv fn header_text(d: bleedability.types.Doc, table: u32) -> str {
 }
 
 /// Whether `other` is a table beside `table` that goes on with its list: same class, as many `cells`, and no
-/// header of its own that says something else.
+/// header or caption of its own that says something else.
 priv fn is_table_twin(d: bleedability.types.Doc, table: u32, cells: u64, other: u32) -> bool {
     if cells == 0 || other == table || !bleedability.arena.is_tag(d, other, "table") { return false }
     if bleedability.arena.attr(d, other, "class") != bleedability.arena.attr(d, table, "class") { return false }
     if list_cells(d, other) != cells || bleedability.heuristics.link_density(d, other) >= 0.5 { return false }
+    let caption = caption_text(d, other)
+    if !caption.is_empty() && caption != caption_text(d, table) { return false }
     let header = header_text(d, other)
     header.is_empty() || header == header_text(d, table)
 }
@@ -1855,7 +1877,7 @@ priv fn join_tables(mut d: bleedability.types.Doc, f: bleedability.types.Flags, 
     let passed = false
     while c != bleedability.types.NONE {
         // A heading starts another list.
-        if bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") {
+        if starts_section(d, c) {
             if passed { break }
             twins = []
         }
