@@ -113,6 +113,10 @@ stress("jsonld-deep-obj", doc("", `<script type="application/ld+json">{"@context
 stress("retries-deep", () => `<body>${'<div class="comment sidebar" style="">'.repeat(5000)}<p>a, b, c</p>${"</div>".repeat(5000)}</body>`);
 stress("retries-wide", () => `<body>${'<div class="comment"><p class="hidden">a, b</p></div>'.repeat(30000)}</body>`);
 stress("long-line", doc("<p>" + "word,".repeat(1e6) + "x".repeat(2e6) + "</p>"));
+// A cut far into one long run: each byte must be read once.
+for (const [n, s] of [["letter", "a"], ["dash", "-"], ["tilde", "~"], ["star", "*"], ["tick", "`"], ["dollar", "$"], ["bracket", "["], ["escape", "\\"]]) {
+  stress(`cut-one-${n}`, () => doc(`<p>${s.repeat(1e6)}</p>`), "md", ["--max-chars", "900000"]);
+}
 stress("many-links", doc('<a href="rel/path">l</a> '.repeat(1e5)), "md", ["--url", "https://example.com/a/b"]);
 stress("teaser-pictures", doc(P + '<div><ul><li><a href="x">' + '<img src="b.jpg">'.repeat(6e4) + "</a></li></ul>" + '<a href="x"><img width="9" src="a.jpg"></a><p>'.repeat(6e4) + "</div>"));
 // Two edit links in one heading used to crash default mode.

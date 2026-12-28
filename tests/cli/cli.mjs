@@ -406,6 +406,15 @@ try {
   check("existing manifest stops --no-clobber first", r.status === 1 && read("pre/m.json") === "old" && !exists("pre/out/story.md"), r.status + r.stderr);
   r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/fresh.json", "--no-clobber");
   check("the retry with a fresh manifest succeeds", r.status === 0 && JSON.parse(read("pre/fresh.json")).written.length === 1, r.status + r.stderr);
+  fs.mkdirSync(at_tmp("pre/folder"));
+  for (const [what, manifest] of [["its folder does not exist", "pre/none/m.json"], ["it is a folder", "pre/folder"]]) {
+    r = run("--dir", "pre/in", "--out", "pre/unmade", "--manifest", manifest);
+    check(`a manifest that cannot be written stops the run first: ${what}`, r.status === 1 && r.stderr.includes(`${what}; nothing written`) && fs.readdirSync(at_tmp("pre/unmade")).length === 0, r.status + r.stderr);
+  }
+  for (const [out, manifest] of [["pre/new1/a/b", "pre/new1/m.json"], ["pre/new2", "pre/new2/logs/m.json"], ["pre/new3/a", at_tmp("pre/new3/m.json")]]) {
+    r = run("--dir", "pre/in", "--out", out, "--manifest", manifest);
+    check(`a manifest may stand in a folder that --out makes: ${out}`, r.status === 0 && exists(manifest.startsWith("pre/") ? manifest : "pre/new3/m.json"), r.status + r.stderr);
+  }
   put("pre/list.html", "old list");
   r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/list.html");
   check("a manifest may be named .html", r.status === 0 && JSON.parse(read("pre/list.html")).written.length === 1, r.status + r.stderr);

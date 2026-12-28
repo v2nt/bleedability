@@ -408,18 +408,20 @@ priv fn part_of(s: str, from: u64, room: u64, md: bool) -> Part {
             i = end
             continue
         }
+        // Only a marker is measured as a run, and it is passed whole: a page can be one letter repeated.
+        if c != 42 && c != 126 {
+            i += 1
+            continue
+        }
         let run = i
         while run < s.len() && s.byte(run) == c { run += 1 }
         if c == 42 {
             if run - i >= 2 { marks = toggled(marks, "b") }
             if (run - i) % 2 == 1 { marks = toggled(marks, "i") }
-            i = run
-        } else if c == 126 && run - i == 2 {
+        } else if run - i == 2 {
             marks = toggled(marks, "s")
-            i = run
-        } else {
-            i += 1
         }
+        i = run
     }
     if table || (list && line > from) { return if line > from { Part { end: line, closers: "" } } else { none } }
     if word <= text { return none }

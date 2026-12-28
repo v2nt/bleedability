@@ -649,13 +649,8 @@ priv fn stdin_is(path: str) -> bool needs { std.sys.Fs } {
     st.kind is .File && !id.is_empty() && id == identity(path)
 }
 
-/// Writes `text` to `path`; returns why it could not, or "".
-/// Like `cp` and `>`, it writes to the file a symbolic link leads to and refuses a read-only file.
-/// Both writes below replace in one step through an exclusively created sibling file. `Fs.write` keeps
-/// the permissions of an existing file, but waits for the disk and makes new files private to the user;
-/// `Fs.write_atomic` gives new files the usual permissions. With `keep`,
-/// anything already at `path`, even a broken link, is left alone.
-priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sys.Stdio } {
+/// Why what stands at `path` cannot be replaced, or nothing.
+priv fn refusal(path: str, keep: bool) -> str needs { std.sys.Fs, std.sys.Stdio } {
     let target = real(path)
     // Replacing a FIFO or device would leave its reader, or everyone else, with a plain file.
     let found = try std.sys.Fs.stat(target)
@@ -671,6 +666,20 @@ priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sy
             return "cannot write $path: it is read-only or locked"
         }
     }
+    ""
+}
+
+/// Writes `text` to `path`; returns why it could not, or "".
+/// Like `cp` and `>`, it writes to the file a symbolic link leads to and refuses a read-only file.
+/// Both writes below replace in one step through an exclusively created sibling file. `Fs.write` keeps
+/// the permissions of an existing file, but waits for the disk and makes new files private to the user;
+/// `Fs.write_atomic` gives new files the usual permissions. With `keep`,
+/// anything already at `path`, even a broken link, is left alone.
+priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let target = real(path)
+    let found = try std.sys.Fs.stat(target)
+    let refused = refusal(path, keep)
+    if !refused.is_empty() { return refused }
     try {
         if keep {
             publish(path, text, [])?
@@ -1610,6 +1619,11 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             complain("not replacing existing ${c.manifest} (--no-clobber); nothing written")
             return 1
         }
+        let refused = manifest_refusal(c)
+        if !refused.is_empty() {
+            complain("$refused; nothing written")
+            return 1
+        }
     }
 
     // Outputs of this run by file identity: a file system may merge names that `lower` keeps apart.
@@ -1661,6 +1675,25 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     release(mut held, 0)
     status
+}
+
+/// Why the manifest could not be written after the pages, as far as that shows before them, or nothing.
+priv fn manifest_refusal(c: Config) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let found = try std.sys.Fs.stat(real(c.manifest))
+    if found is .Ok(st) {
+        if st.kind is .Dir { return "cannot write ${c.manifest}: it is a folder" }
+    }
+    // Below --out, missing folders are made and the rules for a page apply.
+    let out = std.path.normalize(c.out)
+    if std.path.normalize(c.manifest).starts_with("$out/") { return "" }
+    if found is .Ok(_) { return refusal(c.manifest, c.no_clobber) }
+    // --out exists by now, and with it every folder above it.
+    let whole = std.path.normalize(real(c.manifest))
+    let up = try std.path.parent(if std.os.windows() { whole.replace("\\", "/") } else { whole })
+    if up is .Ok(folder) && !folder.is_empty() && (try std.sys.Fs.stat(real(folder))) is .Err(_) {
+        return "cannot write ${c.manifest}: its folder does not exist"
+    }
+    ""
 }
 
 priv fn manifest(report: Report) -> str {
