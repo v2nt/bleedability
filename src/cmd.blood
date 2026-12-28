@@ -677,8 +677,8 @@ priv fn publish(path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.s
         .Ok(p) => p.clone(),
         .Err(_) => "",
     }
-    let (temp, id) = stage(folder, text, true)?
-    let placed = try place_new(temp, id, path, text, held)
+    let (temp, _) = stage(folder, text, true)?
+    let placed = try place_new(temp, path, text, held)
     std.sys.Fs.remove(temp) catch {
         std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
     }
@@ -688,8 +688,8 @@ priv fn publish(path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.s
 }
 
 /// Gives the finished file `temp` the name `path` as well, unless that name is taken.
-priv fn place_new(temp: str, id: str, path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    unmoved(held, temp, id)?
+priv fn place_new(temp: str, path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    unmoved(held, temp)?
     let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(temp), std.path.OsPath.from_str(path))
     let .Err(e) = linked else {
         return
@@ -698,7 +698,7 @@ priv fn place_new(temp: str, id: str, path: str, text: str, held: Vec<Step>) nee
         fail std.sys.IoError { kind: .Exists, path: path.clone() }
     }
     // Writes another temporary file and renames it exclusively.
-    unmoved(held, temp, id)?
+    unmoved(held, temp)?
     let copied = try std.sys.Fs.copy_file_with(temp, path, std.sys.CopyOptions { overwrite: .FailIfExists })
     let .Err(f) = copied else {
         return
@@ -708,7 +708,7 @@ priv fn place_new(temp: str, id: str, path: str, text: str, held: Vec<Step>) nee
     }
     // Neither exists here. Creating `path` itself still never replaces a file, but a crash
     // before the last byte would leave a partial one.
-    unmoved(held, temp, id)?
+    unmoved(held, temp)?
     let _ = create(path, text, true)?
 }
 
@@ -1357,16 +1357,14 @@ priv fn in_place(held: Vec<Step>) -> bool needs { std.sys.Fs } {
     true
 }
 
-/// Fails when a held folder was replaced or the finished file `temp` in the last one is gone.
-/// Handles need no such check. Without them, a folder swapped after this check makes the rename that
-/// follows fail, because `temp` is not in the other folder.
-priv fn unmoved(held: Vec<Step>, temp: str, id: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Fails when a held folder was replaced. Handles need no such check. Without them, a folder swapped
+/// after this check makes the rename that follows fail, because `temp` is not in the other folder.
+priv fn unmoved(held: Vec<Step>, temp: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if held.is_empty() || held[held.len() - 1].guard.is_empty() {
         return
     }
     let guarded = try std.sys.Fs.stat(held[held.len() - 1].guard)
-    let found = try std.sys.Fs.stat(temp)
-    if !(guarded is .Ok(_)) || !(found is .Ok(st) && file_identity(st) == id) || !in_place(held) {
+    if !(guarded is .Ok(_)) || !in_place(held) {
         fail std.sys.IoError { kind: .Denied, path: temp.clone() }
     }
 }
@@ -1412,18 +1410,19 @@ priv fn put(c: Config, mut held: Vec<Step>, rel: str, text: str, sources: Set<st
         }
     }
     let id = ""
+    let guarded = !held[held.len() - 1].guard.is_empty()
     try {
         if c.no_clobber {
             publish(target, text, held)?
-        } else if !held[held.len() - 1].guard.is_empty() {
-            replace(target, folder, text, !fresh, held)?
+        } else if guarded {
+            id = replace(target, folder, text, !fresh, held)?
         } else if fresh {
             std.sys.Fs.write_atomic(target, std.bytes.of_str(text).view_of())?
         } else {
             // Keeps the permissions of the old file.
             std.sys.Fs.write(target, std.bytes.of_str(text))?
         }
-        id = file_identity(std.sys.Fs.stat(target)?)
+        if id.is_empty() { id = file_identity(std.sys.Fs.stat(target)?) }
     } catch {
         std.sys.IoError { kind, .. } => {
             return if kind is .Exists { "not replacing existing $shown (--no-clobber)" } else { "cannot write $shown" }
@@ -1431,17 +1430,19 @@ priv fn put(c: Config, mut held: Vec<Step>, rel: str, text: str, sources: Set<st
     }
     if !id.is_empty() { outputs.insert(id) }
     // Through a handle the page is in the right folder, but the path no longer leads there.
-    if !in_place(held) {
+    // With a guard, the rename just found the temporary file under that path.
+    if !guarded && !in_place(held) {
         return "cannot confirm $shown: a folder above it was replaced during the run"
     }
     ""
 }
 
 /// Puts `text` at `target` in the last held folder in one step, for systems without folder handles.
-priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<Step>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+/// Returns the identity of the file, which the rename keeps.
+priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<Step>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let (temp, id) = stage(folder, text, durable)?
     try {
-        unmoved(held, temp, id)?
+        unmoved(held, temp)?
         std.sys.Fs.rename(temp, target)?
     } catch {
         std.sys.IoError { kind, path } => {
@@ -1451,6 +1452,7 @@ priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<St
             fail std.sys.IoError { kind: kind, path: path }
         },
     }
+    id
 }
 
 priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
