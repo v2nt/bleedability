@@ -13,7 +13,7 @@ pub struct Reply {
 pub fn answer(args: [u8], page: [u8]) -> Reply {
     let text = std.text.from_utf8_lossy(args)
     let words: Vec<str> = if text.is_empty() { [] } else { text.split("\0") }
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
         std.sys.Stdio.Capture.feed(page)
         let status = bleedability.cmd.run(words)
         Reply { status: status, out: std.sys.Stdio.Capture.stdout_bytes(), err: std.sys.Stdio.Capture.stderr_bytes() }
