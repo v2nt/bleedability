@@ -1,0 +1,273 @@
+/// Arena DOM operations. Every traversal is iterative, so hostile nesting cannot overflow the stack.
+namespace bleedability.arena
+
+pub fn new_doc() -> bleedability.types.Doc {
+    let nodes: Vec<bleedability.types.Node> = []
+    nodes.push(bleedability.types.Node { kind: .Document })
+    bleedability.types.Doc { nodes }
+}
+
+/// Appends a detached element and returns its id.
+pub fn new_element(mut d: bleedability.types.Doc, tag: str) -> u32 {
+    let id = d.nodes.len().to_u32()
+    d.nodes.push(bleedability.types.Node { kind: .Element, tag: tag.clone() })
+    id
+}
+
+/// Appends a detached text node and returns its id.
+pub fn new_text(mut d: bleedability.types.Doc, text: str) -> u32 {
+    let id = d.nodes.len().to_u32()
+    d.nodes.push(bleedability.types.Node { kind: .Text, text: text.clone() })
+    id
+}
+
+pub fn is_element(d: bleedability.types.Doc, n: u32) -> bool {
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element
+}
+
+pub fn is_text(d: bleedability.types.Doc, n: u32) -> bool {
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Text
+}
+
+/// Whether `n` is an element named `tag` (lowercase).
+pub fn is_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element && d.nodes[n.to_u64()].tag == tag
+}
+
+pub fn tag_of(d: bleedability.types.Doc, n: u32) -> view str {
+    d.nodes[n.to_u64()].tag
+}
+
+pub fn parent(d: bleedability.types.Doc, n: u32) -> u32 { d.nodes[n.to_u64()].parent }
+pub fn first_child(d: bleedability.types.Doc, n: u32) -> u32 { d.nodes[n.to_u64()].first }
+pub fn last_child(d: bleedability.types.Doc, n: u32) -> u32 { d.nodes[n.to_u64()].last }
+pub fn next_sibling(d: bleedability.types.Doc, n: u32) -> u32 { d.nodes[n.to_u64()].next }
+pub fn prev_sibling(d: bleedability.types.Doc, n: u32) -> u32 { d.nodes[n.to_u64()].prev }
+
+/// The first element at or after sibling `n`.
+priv fn element_from(d: bleedability.types.Doc, n: u32) -> u32 {
+    let c = n
+    while c != bleedability.types.NONE && !is_element(d, c) {
+        c = next_sibling(d, c)
+    }
+    c
+}
+
+pub fn first_element(d: bleedability.types.Doc, n: u32) -> u32 { element_from(d, first_child(d, n)) }
+pub fn next_element(d: bleedability.types.Doc, n: u32) -> u32 { element_from(d, next_sibling(d, n)) }
+
+pub fn prev_element(d: bleedability.types.Doc, n: u32) -> u32 {
+    let c = prev_sibling(d, n)
+    while c != bleedability.types.NONE && !is_element(d, c) {
+        c = prev_sibling(d, c)
+    }
+    c
+}
+
+/// Number of element children.
+pub fn element_count(d: bleedability.types.Doc, n: u32) -> u64 {
+    let c = first_element(d, n)
+    let k: u64 = 0
+    while c != bleedability.types.NONE {
+        k += 1
+        c = next_element(d, c)
+    }
+    k
+}
+
+/// The attribute value, or `""` when absent (use `has_attr` to tell apart).
+pub fn attr(d: bleedability.types.Doc, n: u32, name: str) -> view str {
+    let node: view bleedability.types.Node = d.nodes[n.to_u64()]
+    for i in 0..node.attrs.len() {
+        if node.attrs[i].name == name { return node.attrs[i].value }
+    }
+    ""
+}
+
+pub fn has_attr(d: bleedability.types.Doc, n: u32, name: str) -> bool {
+    let node: view bleedability.types.Node = d.nodes[n.to_u64()]
+    for i in 0..node.attrs.len() {
+        if node.attrs[i].name == name { return true }
+    }
+    false
+}
+
+/// Sets or adds an attribute.
+pub fn set_attr(mut d: bleedability.types.Doc, n: u32, name: str, value: str) {
+    let at = n.to_u64()
+    for i in 0..d.nodes[at].attrs.len() {
+        if d.nodes[at].attrs[i].name == name {
+            d.nodes[at].attrs[i].value = value.clone()
+            return
+        }
+    }
+    d.nodes[at].attrs.push(bleedability.types.Attr { name: name.clone(), value: value.clone() })
+}
+
+pub fn remove_attr(mut d: bleedability.types.Doc, n: u32, name: str) {
+    d.nodes[n.to_u64()].attrs.retain({ a => a.name != name })
+}
+
+pub fn set_tag(mut d: bleedability.types.Doc, n: u32, tag: str) {
+    d.nodes[n.to_u64()].tag = tag.clone()
+}
+
+/// Unlinks `n` (with its subtree) from its parent; a no-op when already detached.
+pub fn detach(mut d: bleedability.types.Doc, n: u32) {
+    let at = n.to_u64()
+    let p = d.nodes[at].parent
+    let a = d.nodes[at].prev
+    let b = d.nodes[at].next
+    if a != bleedability.types.NONE { d.nodes[a.to_u64()].next = b } else if p != bleedability.types.NONE { d.nodes[p.to_u64()].first = b }
+    if b != bleedability.types.NONE { d.nodes[b.to_u64()].prev = a } else if p != bleedability.types.NONE { d.nodes[p.to_u64()].last = a }
+    d.nodes[at].parent = bleedability.types.NONE
+    d.nodes[at].prev = bleedability.types.NONE
+    d.nodes[at].next = bleedability.types.NONE
+}
+
+/// Moves `n` to the end of `p`'s children. `n` must not be an ancestor of `p`.
+pub fn append(mut d: bleedability.types.Doc, p: u32, n: u32) {
+    insert_before(mut d, p, n, bleedability.types.NONE)
+}
+
+/// Moves `n` under `p`, before child `at` (or last when `at` is `NONE`).
+pub fn insert_before(mut d: bleedability.types.Doc, p: u32, n: u32, at: u32) {
+    if n == at { return }
+    detach(mut d, n)
+    let before = if at == bleedability.types.NONE { d.nodes[p.to_u64()].last } else { d.nodes[at.to_u64()].prev }
+    d.nodes[n.to_u64()].parent = p
+    d.nodes[n.to_u64()].prev = before
+    d.nodes[n.to_u64()].next = at
+    if before == bleedability.types.NONE { d.nodes[p.to_u64()].first = n } else { d.nodes[before.to_u64()].next = n }
+    if at == bleedability.types.NONE { d.nodes[p.to_u64()].last = n } else { d.nodes[at.to_u64()].prev = n }
+}
+
+/// Puts detached-or-attached `new` where `old` is, detaching `old`.
+pub fn replace(mut d: bleedability.types.Doc, old: u32, new: u32) {
+    let p = parent(d, old)
+    if p == bleedability.types.NONE || old == new { return }
+    insert_before(mut d, p, new, old)
+    detach(mut d, old)
+}
+
+/// Moves every child of `from` to the end of `to`.
+pub fn move_children(mut d: bleedability.types.Doc, from_id: u32, to_id: u32) {
+    let c = first_child(d, from_id)
+    while c != bleedability.types.NONE {
+        let nx = next_sibling(d, c)
+        append(mut d, to_id, c)
+        c = nx
+    }
+}
+
+/// Replaces `n` with its children.
+pub fn unwrap(mut d: bleedability.types.Doc, n: u32) {
+    let p = parent(d, n)
+    if p == bleedability.types.NONE { return }
+    let c = first_child(d, n)
+    while c != bleedability.types.NONE {
+        let nx = next_sibling(d, c)
+        insert_before(mut d, p, c, n)
+        c = nx
+    }
+    detach(mut d, n)
+}
+
+/// Next node in document order inside `root`'s subtree, or `NONE`. Start with `n == root`.
+pub fn next_in(d: bleedability.types.Doc, root: u32, n: u32) -> u32 {
+    let c = first_child(d, n)
+    if c != bleedability.types.NONE { return c }
+    next_skip(d, root, n)
+}
+
+/// Like `next_in`, but skips `n`'s descendants. Read it before detaching `n`.
+pub fn next_skip(d: bleedability.types.Doc, root: u32, n: u32) -> u32 {
+    let c = n
+    while c != root && c != bleedability.types.NONE {
+        let s = next_sibling(d, c)
+        if s != bleedability.types.NONE { return s }
+        c = parent(d, c)
+    }
+    bleedability.types.NONE
+}
+
+/// Descendant elements named `tag` in document order (`"*"` matches all), excluding `root`.
+pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let all = tag == "*"
+    let n = next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if is_element(d, n) && (all || d.nodes[n.to_u64()].tag == tag) { out.push(n) }
+        n = next_in(d, root, n)
+    }
+    out
+}
+
+/// Whether `n` is `root` or lies below it.
+pub fn is_inside(d: bleedability.types.Doc, n: u32, root: u32) -> bool {
+    let c = n
+    while c != bleedability.types.NONE {
+        if c == root { return true }
+        c = parent(d, c)
+    }
+    false
+}
+
+/// Raw DOM `textContent`.
+pub fn text_content(d: bleedability.types.Doc, root: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = root
+    while n != bleedability.types.NONE {
+        if is_text(d, n) { out.push_str(d.nodes[n.to_u64()].text) }
+        n = next_in(d, root, n)
+    }
+    out.to_str() ?? ""
+}
+
+/// Whether `c` matches JavaScript's `\s`.
+pub fn is_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == 32 || c == 160 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+/// Trims JavaScript whitespace, then collapses runs of two or more to one space (Readability `_getInnerText`).
+pub fn normalize(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let run: u64 = 0
+    let at: u64 = 0
+    let start: u64 = 0
+    for c in s.chars() {
+        let w: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        if is_space(c) {
+            if run == 0 { start = at }
+            run += 1
+        } else {
+            if run > 0 && !out.is_empty() {
+                if run == 1 {
+                    let gap: view str = s[start..at]
+                    out.push_str(gap)
+                } else {
+                    out.push_byte(' ')
+                }
+            }
+            run = 0
+            let piece: view str = s[at..at + w]
+            out.push_str(piece)
+        }
+        at += w
+    }
+    out.to_str() ?? ""
+}
+
+/// Readability `_getInnerText(e, true)`.
+pub fn inner_text(d: bleedability.types.Doc, root: u32) -> str { normalize(text_content(d, root)) }
+
+/// Length in UTF-16 code units, as JavaScript's `.length` counts.
+pub fn js_len(s: str) -> u64 {
+    let k: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 0x80 || b >= 0xc0 { k += 1 }
+        if b >= 0xf0 { k += 1 }
+    }
+    k
+}

@@ -1,0 +1,7 @@
+namespace bleedability.url
+
+/// Resolves `href` against `base` like the WHATWG URL parser; returns `href` unchanged when it cannot.
+pub fn resolve(base: str, href: str) -> str { href.clone() }
+
+/// Whether `s` parses as an absolute URL.
+pub fn is_absolute(s: str) -> bool { false }

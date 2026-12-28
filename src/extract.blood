@@ -1,0 +1,4 @@
+namespace bleedability.extract
+
+/// Runs the whole pipeline with Readability's retry flags.
+pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article { bleedability.types.Article {} }

@@ -1,0 +1,23 @@
+namespace bleedability.arena
+
+test "arena links, moves and text" {
+    let d = new_doc()
+    let a = new_element(mut d, "div")
+    append(mut d, 0, a)
+    let b = new_element(mut d, "p")
+    append(mut d, a, b)
+    let t = new_text(mut d, " hi \n\n there\u{a0}x ")
+    append(mut d, b, t)
+    let c = new_element(mut d, "b")
+    insert_before(mut d, a, c, b)
+    assert by_tag(d, 0, "*").len() == 3
+    assert first_child(d, a) == c && next_sibling(d, c) == b && last_child(d, a) == b
+    assert inner_text(d, a) == "hi there\u{a0}x"
+    set_attr(mut d, b, "class", "x")
+    assert attr(d, b, "class") == "x" && !has_attr(d, b, "id")
+    remove_attr(mut d, b, "class")
+    assert !has_attr(d, b, "class")
+    unwrap(mut d, b)
+    assert parent(d, t) == a && last_child(d, a) == t
+    assert js_len("a\u{e9}\u{1F600}") == 4
+}

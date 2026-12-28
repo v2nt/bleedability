@@ -1,0 +1,4 @@
+namespace bleedability.metadata
+
+/// Readability _getJSONLD + _getArticleMetadata + _getArticleTitle, plus html lang. Runs before scripts are removed.
+pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata { bleedability.types.Metadata {} }

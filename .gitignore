@@ -1,7 +1,6 @@
 dist/
 node_modules/
 tests/oracle/node_modules/
-tests/oracle/report.json
 .blood/
 *.exe
 *.pdb

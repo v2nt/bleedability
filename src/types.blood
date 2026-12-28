@@ -1,0 +1,90 @@
+/// Shared data shapes: the flat arena DOM, extraction options and the extracted article.
+namespace bleedability.types
+
+/// The null node id.
+pub const NONE: u32 = 4294967295
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Document
+    Element
+    Text
+}
+
+/// One attribute; `name` is ASCII-lowercase and `value` is entity-decoded.
+pub struct Attr {
+    pub name: str
+    pub value: str
+}
+
+/// One arena slot. Links are `NONE` when absent; detached nodes stay in the arena.
+pub struct Node {
+    pub kind: Kind
+    /// ASCII-lowercase element name, empty for text and the document.
+    pub tag: str = ""
+    /// Decoded character data, empty for elements.
+    pub text: str = ""
+    pub attrs: Vec<Attr> = []
+    pub parent: u32 = NONE
+    pub first: u32 = NONE
+    pub last: u32 = NONE
+    pub prev: u32 = NONE
+    pub next: u32 = NONE
+    /// Readability content score; meaningful only when `scored`.
+    pub score: f64 = 0.0
+    pub scored: bool = false
+    /// Readability `_readabilityDataTable` mark.
+    pub data_table: bool = false
+}
+
+/// A document: node 0 is always the `Document` node.
+pub struct Doc {
+    pub nodes: Vec<Node>
+}
+
+/// Readability's three retry flags.
+@derive(Copy, Eq)
+pub struct Flags {
+    pub strip_unlikely: bool = true
+    pub weight_classes: bool = true
+    pub clean_conditionally: bool = true
+}
+
+pub struct Options {
+    /// Base URL used to resolve relative links; empty leaves them unresolved.
+    pub url: str = ""
+    pub char_threshold: u64 = 500
+    pub keep_images: bool = true
+    pub metadata_only: bool = false
+}
+
+/// Page metadata; an empty string means "absent".
+pub struct Metadata {
+    pub title: str = ""
+    pub byline: str = ""
+    pub site_name: str = ""
+    pub published_time: str = ""
+    pub excerpt: str = ""
+    pub lang: str = ""
+    pub dir: str = ""
+}
+
+pub struct Article {
+    pub ok: bool = false
+    pub title: str = ""
+    pub byline: str = ""
+    pub site_name: str = ""
+    pub published_time: str = ""
+    pub excerpt: str = ""
+    pub lang: str = ""
+    pub dir: str = ""
+    /// UTF-16 length of `text_content`, as JavaScript counts it.
+    pub length: u64 = 0
+    pub reading_time_min: u64 = 0
+    /// Raw DOM `textContent` (what Mozilla Readability reports).
+    pub text_content: str = ""
+    /// Paragraph-formatted plain text for `--format text`.
+    pub text: str = ""
+    pub content: str = ""
+    pub markdown: str = ""
+}

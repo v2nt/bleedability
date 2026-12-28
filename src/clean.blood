@@ -1,0 +1,8 @@
+namespace bleedability.clean
+
+/// _unwrapNoscriptImages, _removeScripts, then _prepDocument.
+pub fn prep_document(mut d: bleedability.types.Doc) {}
+/// Readability _prepArticle.
+pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability.types.Flags, title: str) {}
+/// Readability _postProcessContent (URIs, nested elements, classes) plus unsafe markup removal.
+pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedability.types.Options) {}

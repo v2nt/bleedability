@@ -1,0 +1,32 @@
+namespace bleedability.heuristics
+
+/// REGEXPS.unlikelyCandidates over class+id text.
+pub fn is_unlikely(s: str) -> bool { false }
+/// REGEXPS.okMaybeItsACandidate.
+pub fn is_ok_maybe(s: str) -> bool { false }
+/// REGEXPS.byline.
+pub fn is_byline(s: str) -> bool { false }
+/// REGEXPS.shareElements.
+pub fn is_share(s: str) -> bool { false }
+/// REGEXPS.videos (the allowed-video matcher).
+pub fn is_video(s: str) -> bool { false }
+/// Readability _getClassWeight; 0 when `weight_classes` is off.
+pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 { 0.0 }
+/// Readability _getLinkDensity.
+pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 { 0.0 }
+/// Readability _isPhrasingContent.
+pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool { false }
+/// Readability _isWhitespace (blank text or br).
+pub fn is_whitespace(d: bleedability.types.Doc, n: u32) -> bool { false }
+/// Readability _hasSingleTagInsideElement.
+pub fn has_single_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool { false }
+/// Readability _hasChildBlockElement.
+pub fn has_child_block(d: bleedability.types.Doc, n: u32) -> bool { false }
+/// Readability _isElementWithoutContent.
+pub fn is_empty_element(d: bleedability.types.Doc, n: u32) -> bool { false }
+/// Readability _isProbablyVisible.
+pub fn is_visible(d: bleedability.types.Doc, n: u32) -> bool { true }
+/// Readability _hasAncestorTag without a filter; `max_depth` 0 means unlimited.
+pub fn has_ancestor(d: bleedability.types.Doc, n: u32, tag: str, max_depth: u64) -> bool { false }
+/// Readability _textSimilarity.
+pub fn text_similarity(a: str, b: str) -> f64 { 0.0 }

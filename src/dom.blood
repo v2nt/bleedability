@@ -1,0 +1,4 @@
+namespace bleedability.dom
+
+/// Parses HTML into an arena document (html/head/body always present).
+pub fn parse(src: str) -> bleedability.types.Doc { bleedability.arena.new_doc() }

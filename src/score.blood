@@ -1,0 +1,11 @@
+namespace bleedability.score
+
+/// The article container (`NONE` when nothing was found), byline and text direction.
+pub struct Grab {
+    pub article: u32 = bleedability.types.NONE
+    pub byline: str = ""
+    pub dir: str = ""
+}
+
+/// One attempt of Readability _grabArticle on a prepared document (no retry; calls clean.prep_article).
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str) -> Grab { Grab {} }
