@@ -332,6 +332,14 @@ test "comments under an article stay when asked for" {
     assert !bleedability.extract.extract(html, o).content.contains("Reply1 ")
 }
 
+test "an image attribute that starts with a letter of several bytes is read whole" {
+    let page = "<html><body><article><p>Openingpost ${sentence(8)}</p><img alt=\"é\" data-a=\"é.jpg\" data-b=\"日本\"><p>${sentence(8)}</p></article></body></html>"
+    let o = bleedability.types.Options { url: "https://site.test/post" }
+    assert bleedability.extract.extract(page, o).content.contains("Openingpost")
+    o.tune.compat = true
+    assert bleedability.extract.extract(page, o).content.contains("Openingpost")
+}
+
 test "posts marked as comments in schema.org terms are the replies of a thread" {
     let posts = ""
     for i in 0..12 {

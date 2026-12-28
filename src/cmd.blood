@@ -1,7 +1,7 @@
 //! Command line: argument parsing, input decoding, output and `--dir` batch mode.
 namespace bleedability.cmd
 
-priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --no-links              Markdown: keep the text of links, drop their addresses\n  --with-title            Markdown and text: start with the title\n  --outline               Markdown: list the headings and where they are, not the body\n  --max-chars <n>         Markdown and text: stop between blocks near n characters (default 0 = unlimited)\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if the input is not HTML, has no readable article or gives empty output\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --keep-comments         Keep the comments below an article (not with --compat)\n  --no-links              Markdown: keep the text of links and the alt text of images, drop their addresses\n  --with-title            Markdown and text: start with the title\n  --outline               Markdown: list the metadata and the headings with their character offsets, not the body\n  --max-chars <n>         Markdown and text: write at most n characters, cut between blocks or words, with a note when there is room (default 0 = unlimited)\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if the input is not HTML, has no readable article or gives empty output\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
   --check                 Print whether the page looks like an article (true or false); exit 1 if not
   --check-min-length <n>  Shortest paragraph --check counts (default 140)
   --check-min-score <x>   Score --check needs (default 20)
@@ -120,7 +120,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             value = arg[name.len() + 1..arg.len()].clone()
             inline = true
         }
-        if name == "--check" || name == "--stream" || name == "--compat" || name == "--keep-classes" || name == "--no-json-ld" || name == "--no-images" || name == "--no-links" || name == "--with-title" || name == "--outline" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
+        if name == "--check" || name == "--stream" || name == "--compat" || name == "--keep-classes" || name == "--keep-comments" || name == "--no-json-ld" || name == "--no-images" || name == "--no-links" || name == "--with-title" || name == "--outline" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
             if inline {
                 return "$name takes no value"
             }
@@ -132,6 +132,8 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
                 c.tune.compat = true
             } else if name == "--keep-classes" {
                 c.tune.keep_classes = true
+            } else if name == "--keep-comments" {
+                c.tune.keep_comments = true
             } else if name == "--no-json-ld" {
                 c.tune.json_ld = false
             } else if name == "--no-images" {
@@ -1082,6 +1084,8 @@ priv fn file_identity(st: std.sys.Stat) -> str {
 
 priv fn is_page(name: str) -> bool {
     let s = folded(name)
+    // macOS keeps file attributes in `._name` beside `name` on volumes without them; it is not HTML.
+    if s.starts_with("._") { return false }
     s.ends_with(".html") || s.ends_with(".htm") || s.ends_with(".xhtml")
 }
 

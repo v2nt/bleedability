@@ -319,8 +319,9 @@ priv fn looks_like_src(v: str) -> bool {
     for i in 0..t.len() {
         if is_ascii_space(t.byte(i)) { return false }
     }
-    let rest: view str = t[1..t.len()]
+    // The first character may take several bytes, and cannot begin an extension then.
     if t.byte(0) >= 0x80 { return bleedability.heuristics.has_any(t, ".jpg|.jpeg|.png|.webp") }
+    let rest: view str = t[1..t.len()]
     bleedability.heuristics.has_any(rest, ".jpg|.jpeg|.png|.webp")
 }
 

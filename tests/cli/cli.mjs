@@ -100,6 +100,15 @@ try {
   const kept = run(styled, "--format", "html", "--keep-class", "keep").stdout;
   check("--keep-class", kept.includes('class="keep"'), kept);
   check("--keep-classes", run(styled, "--format", "html", "--keep-classes").stdout.includes('class="keep drop"'));
+  const remark = i => `<li class="comment"><div class="comment-body"><p>Remark ${i}, which says, in one full sentence, what a reader thought of it.</p></div></li>`;
+  put("comments.html", page("<p>Body.</p>").replace("</body>", `<h3>3 Comments</h3><ol class="commentlist">${[0, 1, 2].map(remark).join("")}</ol></body>`));
+  check("comments below an article are left out", !run("comments.html").stdout.includes("Remark 1"));
+  check("--keep-comments", run("comments.html", "--keep-comments").stdout.includes("Remark 1"));
+  check("--keep-comments does not change --compat", run("comments.html", "--compat", "--keep-comments").stdout === run("comments.html", "--compat").stdout);
+  put("apple/a.html", page());
+  put("apple/._a.html", "\0\x05\x16\x07 attributes");
+  r = run("--dir", "apple", "--out", "apple-out");
+  check("--dir leaves out the attribute files of macOS", r.status === 0 && fs.readdirSync(at_tmp("apple-out")).filter(n => n.endsWith(".md")).join() === "a.md", r.status + r.stderr);
 
   const ld = JSON.stringify({ "@context": "https://schema.org", "@type": "Article", headline: "From the data", author: { name: "Data Author" } });
   put("ld.html", page("", `<script type="application/ld+json">${ld}</script><meta property="og:image" content="https://example.com/i.png">`));
@@ -240,7 +249,11 @@ try {
     const ended = new Promise(done => child.on("close", (status, signal) => done({ status, signal })));
     return { child, ready, ended };
   };
-  const expected = versions.map(input => spawnSync(bin, [], { input, encoding: "utf8", timeout: 60000 }).stdout);
+  const expected = versions.map((input, i) => {
+    // From a file: Node on macOS sometimes never closes a pipe given as `input`.
+    put(`io/race-${i}.html`, input);
+    return redirected(`io/race-${i}.html`).stdout;
+  });
   check("racing inputs differ", new Set(expected).size === racers && expected.every(text => text.length > 100000));
   fs.mkdirSync(at_tmp("race"));
   for (let round = 0; round < 5; round++) {
