@@ -1,7 +1,7 @@
 //! Command line: argument parsing, input decoding, output and `--dir` batch mode.
 namespace bleedability.cmd
 
-priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Minimum article length (default 500)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found\n  --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error or no article with --strict, 2 invalid arguments.\n"
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error, limit exceeded, skipped or colliding input, or no article with --strict, 2 invalid arguments.\n"
 
 priv const MAX_DEPTH: u64 = 64
 
@@ -18,10 +18,14 @@ priv struct Config {
     strict: bool = false
     help: bool = false
     version: bool = false
+    no_clobber: bool = false
+    manifest: str = ""
+    max_bytes: u64 = 0
+    max_nodes: u64 = 0
 }
 
 /// Runs the tool on `args` (without the program name) and returns the exit status.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let c = Config {}
     let problem = parse(args, mut c)
     if !problem.is_empty() {
@@ -90,7 +94,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             value = arg[name.len() + 1..arg.len()].clone()
             inline = true
         }
-        if name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--help" || name == "--version" {
+        if name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
             if inline {
                 return "$name takes no value"
             }
@@ -100,6 +104,8 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
                 c.metadata_only = true
             } else if name == "--strict" {
                 c.strict = true
+            } else if name == "--no-clobber" {
+                c.no_clobber = true
             } else if name == "--help" {
                 c.help = true
             } else {
@@ -107,7 +113,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             }
             continue(i + 1)
         }
-        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" {
+        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" {
             return "unknown option '$name'"
         }
         let next = i + 1
@@ -127,6 +133,8 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             c.out = value
         } else if name == "--dir" {
             c.dir = value
+        } else if name == "--manifest" {
+            c.manifest = value
         } else if name == "--format" {
             if value == "md" || value == "markdown" {
                 c.format = .Md
@@ -142,11 +150,20 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
         } else {
             let parsed = number(value)
             let .Some(threshold) = parsed else {
-                return "--char-threshold needs a non-negative integer, got '$value'"
+                return "$name needs a non-negative integer, got '$value'"
             }
-            c.char_threshold = threshold
+            if name == "--max-bytes" {
+                c.max_bytes = threshold
+            } else if name == "--max-nodes" {
+                c.max_nodes = threshold
+            } else {
+                c.char_threshold = threshold
+            }
         }
         continue(next)
+    }
+    if !c.manifest.is_empty() && c.dir.is_empty() {
+        return "--manifest needs --dir"
     }
     if !c.dir.is_empty() {
         if c.has_file {
@@ -174,133 +191,293 @@ priv fn options(c: Config) -> bleedability.types.Options {
         char_threshold: c.char_threshold,
         keep_images: !c.no_images,
         metadata_only: c.metadata_only,
+        outputs: match c.format {
+            .Md => bleedability.types.OUT_MARKDOWN,
+            .Html => bleedability.types.OUT_HTML,
+            .Text => bleedability.types.OUT_TEXT,
+            .Json => bleedability.types.OUT_HTML | bleedability.types.OUT_MARKDOWN,
+        },
+        max_nodes: c.max_nodes,
     }
 }
 
-priv fn read_stdin() -> Vec<u8> needs { std.sys.Stdio } fails { std.sys.IoError } {
+/// Reads `path`, or stdin when it is empty. Stops soon after passing `limit` bytes (0: none).
+priv fn read_input(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
-    loop {
-        if std.sys.Stdio.read_in(mut buf)? == 0 {
-            break
+    if path.is_empty() {
+        loop {
+            if std.sys.Stdio.read_in(mut buf)? == 0 || (limit > 0 && buf.len() > limit) {
+                break
+            }
         }
+    } else if limit == 0 {
+        std.sys.Fs.read_into(path, mut buf)?
+    } else {
+        let fd = std.sys.Fs.open(path, .Read)?
+        try {
+            loop {
+                if std.sys.Fs.read_some(fd, mut buf)? == 0 || buf.len() > limit {
+                    break
+                }
+            }
+        } catch {
+            std.sys.IoError { kind, path: at } => {
+                close_quietly(fd)
+                fail std.sys.IoError { kind: kind, path: at }
+            },
+        }
+        std.sys.Fs.close(fd)?
     }
     std.bytes.Bytes.into_vec(buf)
 }
 
-priv fn read_input(c: Config) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    if c.has_file && c.file != "-" {
-        std.sys.Fs.read(c.file)?
-    } else {
-        read_stdin()?
+priv fn close_quietly(move fd: std.os.Fd) needs { std.sys.Fs } {
+    std.sys.Fs.close(fd) catch {
+        std.sys.IoError { .. } => {},
     }
 }
 
-priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
-    let shown = if c.has_file && c.file != "-" { c.file.clone() } else { "stdin" }
-    let loaded = try read_input(c)
+/// The bytes to write for one input, or `failure` saying why there are none.
+priv struct Converted {
+    text: str = ""
+    failure: str = ""
+}
+
+/// Converts `path` (stdin when empty), printing warnings but not the failure.
+priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.Stdio } {
+    let shown = if path.is_empty() { "stdin" } else { path.clone() }
+    let loaded = try read_input(path, c.max_bytes)
     let .Ok(raw) = loaded else {
-        complain("cannot read $shown")
-        return 1
+        return Converted { failure: "cannot read $shown" }
     }
-    let article = bleedability.extract.extract(decode(raw.view_of()), options(c))
-    if c.strict && !article.ok {
-        complain("no readable article in $shown")
-        return 1
+    if c.max_bytes > 0 && raw.len() > c.max_bytes {
+        return Converted { failure: "$shown exceeds --max-bytes ${c.max_bytes}" }
+    }
+    let input = decode_with_warning(raw.view_of())
+    if !input.warning.is_empty() {
+        complain("warning: $shown: ${input.warning}")
+    }
+    let article = bleedability.extract.extract(input.text, options(c))
+    if (article.limits & bleedability.types.LIMIT_NODES) != 0 {
+        return Converted { failure: "$shown exceeds --max-nodes ${c.max_nodes}" }
+    }
+    if article.limits != 0 {
+        complain("warning: $shown: safety limits fired (${limit_names(article.limits)}); the result may be incomplete")
     }
     let text = bleedability.render.render(article, c.format, c.metadata_only)
-    if c.out.is_empty() {
-        return emit(text)
+    if c.strict && !article.ok {
+        return Converted { failure: "no readable article in $shown" }
     }
+    if c.strict && bleedability.score.js_trim(text).is_empty() {
+        return Converted { failure: "no readable article in $shown for this format (empty output)" }
+    }
+    Converted { text: text }
+}
+
+/// Names of the `LIMIT_*` bits set in `limits`.
+pub fn limit_names(limits: u32) -> str {
+    let out = ""
+    let known: Vec<(u32, str)> = [(bleedability.types.LIMIT_DEPTH, "depth"), (bleedability.types.LIMIT_FORMATTING, "formatting"), (bleedability.types.LIMIT_ATTRS, "attributes"), (bleedability.types.LIMIT_JSON, "json-depth"), (bleedability.types.LIMIT_CLEAN, "cleaning-work"), (bleedability.types.LIMIT_NODES, "nodes")]
+    for i in 0..known.len() {
+        let (bit, name) = known[i]
+        if (limits & bit) != 0 {
+            if !out.is_empty() {
+                out.push(", ")
+            }
+            out.push(name)
+        }
+    }
+    out
+}
+
+/// Whether both paths reach one existing file, through any spelling or link.
+priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    let ia = identity(a)
+    let ib = identity(b)
+    if !ia.is_empty() && !ib.is_empty() {
+        return ia == ib
+    }
+    let ra = try std.sys.Fs.resolve(a)
+    let rb = try std.sys.Fs.resolve(b)
+    let .Ok(x) = ra else {
+        return false
+    }
+    let .Ok(y) = rb else {
+        return false
+    }
+    // Without file identities, assume the filesystem may ignore case.
+    if x == y {
+        return true
+    }
+    let found = try std.sys.Fs.stat(b)
+    found is .Ok(_) && folded(x) == folded(y)
+}
+
+priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let path = if c.has_file && c.file != "-" { c.file.clone() } else { "" }
+    if !path.is_empty() && !c.out.is_empty() && same_file(path, c.out) {
+        complain("--out must not be the input file")
+        return 2
+    }
+    let done = convert(c, path)
+    if !done.failure.is_empty() {
+        complain(done.failure)
+        return 1
+    }
+    if c.out.is_empty() {
+        return emit(done.text)
+    }
+    let problem = save(c.out, done.text, c.no_clobber)
+    if !problem.is_empty() {
+        complain(problem)
+        return 1
+    }
+    0
+}
+
+/// Writes `text` to `path`; returns why it could not, or "".
+/// `Fs.write` replaces atomically through an exclusively created sibling file. With `keep`,
+/// the target itself is created exclusively, so an existing one is never touched.
+priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs } {
     try {
-        save(c.out, text)?
-        0
+        if keep {
+            create(path, text)?
+        } else {
+            std.sys.Fs.write(path, std.bytes.of_str(text))?
+        }
+        ""
     } catch {
-        std.sys.IoError { .. } => {
-            complain("cannot write ${c.out}")
-            1
+        std.sys.IoError { kind, .. } => match kind {
+            .Exists => "not replacing existing $path (--no-clobber)",
+            _ => "cannot write $path",
         },
     }
 }
 
-/// Writes through a sibling temporary file so a failure never leaves a partial target.
-/// Devices and pipes are written directly.
-priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
-    let kind = try std.sys.Fs.lstat(path)
-    if kind is .Ok(st) {
-        match st.kind {
-            .File => {},
-            _ => {
-                std.sys.Fs.write(path, std.bytes.of_str(text))?
-                return
-            },
-        }
-    }
-    let tmp = free_name(path)
+priv fn create(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
     try {
-        std.sys.Fs.write(tmp, std.bytes.of_str(text))?
-        std.sys.Fs.rename(tmp, path)?
+        std.sys.Fs.write_all(fd, std.bytes.of_str(text).view_of())?
     } catch {
         std.sys.IoError { kind, path: at } => {
-            std.sys.Fs.remove(tmp) catch {
-                std.sys.IoError { .. } => {
-                    let left = try std.sys.Fs.lstat(tmp)
-                    if left is .Ok(_) { complain("left a temporary file at $tmp") }
-                },
+            close_quietly(fd)
+            std.sys.Fs.remove(path) catch {
+                std.sys.IoError { .. } => {},
             }
             fail std.sys.IoError { kind: kind, path: at }
         },
     }
+    std.sys.Fs.close(fd)?
 }
 
-/// A sibling name that no file holds, seeded by the clock so concurrent runs differ.
-priv fn free_name(path: str) -> str needs { std.sys.Fs, std.sys.Clock } {
-    let stamp = std.sys.Clock.now()
+/// Decoded input and, when characters may have been lost, why.
+pub struct Decoded {
+    pub text: str
+    pub warning: str = ""
+}
+
+/// Decodes input bytes to UTF-8 and never fails: BOMs win, then valid UTF-8,
+/// then the declared charset, else lossy UTF-8.
+pub fn decode(b: [u8]) -> str {
+    decode_with_warning(b).text
+}
+
+/// `decode`, also saying when the result is lossy.
+pub fn decode_with_warning(b: [u8]) -> Decoded {
+    let n = b.len()
+    if n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+        return utf8(b[3..n])
+    }
+    if n >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
+        let text = decode_utf16(b, b[0] == 0xFE)
+        let warning = if text.contains("\u{FFFD}") { "UTF-16 input has invalid or replacement characters" } else { "" }
+        return Decoded { text: text, warning: warning }
+    }
+    let strict = try std.text.from_utf8_slice(b)
+    if strict is .Ok(s) {
+        return Decoded { text: s.clone() }
+    }
+    let label = declared_charset(b)
+    match label {
+        "ansi_x3.4-1968" | "ascii" | "cp1252" | "cp819" | "csisolatin1" | "ibm819" | "iso-8859-1" | "iso-ir-100" | "iso8859-1" | "iso88591" | "iso_8859-1" | "iso_8859-1:1987" | "l1" | "latin1" | "us-ascii" | "windows-1252" | "x-cp1252" => Decoded { text: decode_single(b, .Windows1252) },
+        "csisolatin9" | "iso-8859-15" | "iso8859-15" | "iso885915" | "iso_8859-15" | "l9" => Decoded { text: decode_single(b, .Iso885915) },
+        "cp1251" | "windows-1251" | "x-cp1251" => Decoded { text: decode_single(b, .Windows1251) },
+        "" | "utf-8" | "utf8" | "unicode-1-1-utf-8" | "unicode11utf8" | "unicode20utf8" | "x-unicode20utf8" => utf8(b),
+        _ => Decoded { text: std.text.from_utf8_lossy(b), warning: "unsupported charset '$label'; decoded as UTF-8 with replacement characters" },
+    }
+}
+
+priv fn utf8(b: [u8]) -> Decoded {
+    let strict = try std.text.from_utf8_slice(b)
+    if strict is .Ok(s) {
+        return Decoded { text: s.clone() }
+    }
+    Decoded { text: std.text.from_utf8_lossy(b), warning: "input is not valid UTF-8; invalid bytes were replaced" }
+}
+
+/// The whole, lower-cased charset label of the first `<meta>` in the first 1024 bytes that
+/// has one, or "". Comments are skipped.
+priv fn declared_charset(b: [u8]) -> str {
+    let limit = std.num.min(b.len(), 1024)
+    let head = std.bytes.Bytes.new()
+    for i in 0..limit {
+        let x = b[i]
+        head.push_byte(if x >= 65 && x <= 90 { x + 32 } else if x < 128 { x } else { 63 })
+    }
+    let s = std.text.from_utf8_lossy(head.view_of())
+    let n = s.len()
+    let in_meta = false
+    let in_comment = false
     loop (i: u64 = 0) {
-        let name = "$path.bleedability-tmp-${stamp}-$i"
-        let found = try std.sys.Fs.lstat(name)
-        if found is .Err(_) || i >= 1000 {
-            break name
+        if i >= n {
+            break ""
+        }
+        if in_comment {
+            if at(s, i, "-->") {
+                in_comment = false
+            }
+        } else if at(s, i, "<!--") {
+            in_comment = true
+        } else if at(s, i, "<meta") {
+            in_meta = true
+        } else if s.byte(i) == 62 {
+            in_meta = false
+        } else if in_meta && at(s, i, "charset") {
+            let j = skip_blank(s, i + 7)
+            if j < n && s.byte(j) == 61 {
+                let from = skip_blank(s, j + 1)
+                if from < n && (s.byte(from) == 34 || s.byte(from) == 39) {
+                    from += 1
+                }
+                let to = from
+                loop {
+                    if to >= n || ends_label(s.byte(to)) {
+                        break
+                    }
+                    to += 1
+                }
+                break s[from..to].clone()
+            }
         }
         continue(i + 1)
     }
 }
 
-/// Decodes input bytes to UTF-8 and never fails: BOMs win, then valid UTF-8,
-/// then a declared Latin-1 charset, else lossy UTF-8.
-pub fn decode(b: [u8]) -> str {
-    let n = b.len()
-    if n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
-        return std.text.from_utf8_lossy(b[3..n])
-    }
-    if n >= 2 && b[0] == 0xFF && b[1] == 0xFE {
-        return decode_utf16(b, false)
-    }
-    if n >= 2 && b[0] == 0xFE && b[1] == 0xFF {
-        return decode_utf16(b, true)
-    }
-    let strict = try std.text.from_utf8_slice(b)
-    if strict is .Ok(s) {
-        return s.clone()
-    }
-    if declares_latin1(b) {
-        return decode_1252(b)
-    }
-    std.text.from_utf8_lossy(b)
+priv fn at(s: str, i: u64, word: str) -> bool {
+    i + word.len() <= s.len() && s.byte(i) == word.byte(0) && s[i..i + word.len()] == word
 }
 
-priv fn declares_latin1(b: [u8]) -> bool {
-    let limit = std.num.min(b.len(), 1024)
-    let head = std.bytes.Bytes.new()
-    for i in 0..limit {
-        let x = b[i]
-        if x >= 65 && x <= 90 {
-            head.push_byte(x + 32)
-        } else if x < 128 && x != 34 && x != 39 && x != 32 {
-            head.push_byte(x)
+priv fn skip_blank(s: str, from: u64) -> u64 {
+    loop (i: u64 = from) {
+        if i >= s.len() || !(s.byte(i) == 32 || s.byte(i) >= 9 && s.byte(i) <= 13) {
+            break i
         }
+        continue(i + 1)
     }
-    let s = std.text.from_utf8_lossy(head.view_of())
-    s.contains("charset=windows-1252") || s.contains("charset=iso-8859-1") || s.contains("charset=latin1")
+}
+
+priv fn ends_label(c: u8) -> bool {
+    c <= 32 || c == 34 || c == 39 || c == 59 || c == 62 || c == 47
 }
 
 priv fn push_scalar(mut out: std.bytes.Bytes, c: u32) {
@@ -355,16 +532,36 @@ priv fn decode_utf16(b: [u8], big: bool) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-priv fn decode_1252(b: [u8]) -> str {
-    let high: Vec<u32> = [0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178]
+@derive(Copy)
+priv enum Single {
+    Windows1252
+    Iso885915
+    Windows1251
+}
+
+priv fn decode_single(b: [u8], charset: Single) -> str {
+    let w1252: Vec<u32> = [0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178]
+    // 0x80..0xC0; the rest of windows-1251 is the contiguous Cyrillic alphabet.
+    let w1251: Vec<u32> = [0x402, 0x403, 0x201A, 0x453, 0x201E, 0x2026, 0x2020, 0x2021, 0x20AC, 0x2030, 0x409, 0x2039, 0x40A, 0x40C, 0x40B, 0x40F, 0x452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x98, 0x2122, 0x459, 0x203A, 0x45A, 0x45C, 0x45B, 0x45F, 0xA0, 0x40E, 0x45E, 0x408, 0xA4, 0x490, 0xA6, 0xA7, 0x401, 0xA9, 0x404, 0xAB, 0xAC, 0xAD, 0xAE, 0x407, 0xB0, 0xB1, 0x406, 0x456, 0x491, 0xB5, 0xB6, 0xB7, 0x451, 0x2116, 0x454, 0xBB, 0x458, 0x405, 0x455, 0x457]
     let out = std.bytes.Bytes.new()
     for i in 0..b.len() {
         let x = b[i].to_u32()
-        if x >= 0x80 && x < 0xA0 {
-            push_scalar(mut out, high.get_cloned((x - 0x80).to_u64()).unwrap_or(0xFFFD))
-        } else {
-            push_scalar(mut out, x)
+        let c = match charset {
+            .Windows1252 => if x >= 0x80 && x < 0xA0 { w1252.get_cloned((x - 0x80).to_u64()).unwrap_or(0xFFFD) } else { x },
+            .Iso885915 => match x {
+                0xA4 => 0x20AC,
+                0xA6 => 0x160,
+                0xA8 => 0x161,
+                0xB4 => 0x17D,
+                0xB8 => 0x17E,
+                0xBC => 0x152,
+                0xBD => 0x153,
+                0xBE => 0x178,
+                _ => x,
+            },
+            .Windows1251 => if x >= 0xC0 { 0x410 + (x - 0xC0) } else if x >= 0x80 { w1251.get_cloned((x - 0x80).to_u64()).unwrap_or(0xFFFD) } else { x },
         }
+        push_scalar(mut out, c)
     }
     std.text.from_utf8_lossy(out.view_of())
 }
@@ -445,8 +642,20 @@ priv fn retarget(rel: str, ext: str) -> str {
     out
 }
 
+/// A path that was not converted, and why.
+priv struct Problem {
+    path: str
+    reason: str
+}
+
+priv struct Report {
+    written: Vec<str> = []
+    failed: Vec<Problem> = []
+    skipped: Vec<Problem> = []
+}
+
 /// Lists page files under `c.dir` (relative, sorted) without entering `c.out`.
-priv fn collect(c: Config, mut failed: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
+priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
     let files: Vec<str> = []
     let seen: Set<str> = Set.new()
     let out_id = identity(c.out)
@@ -465,7 +674,7 @@ priv fn collect(c: Config, mut failed: bool) -> Vec<str> needs { std.sys.Fs, std
         let listed = try std.sys.Fs.list(path)
         let .Ok(entries) = listed else {
             complain("cannot list $path")
-            failed = true
+            report.failed.push(Problem { path: path.clone(), reason: "cannot list" })
             continue
         }
         for e in entries {
@@ -479,8 +688,14 @@ priv fn collect(c: Config, mut failed: bool) -> Vec<str> needs { std.sys.Fs, std
                 .Dir => {
                     let child = under(c.dir, rel)
                     let is_out = std.path.normalize(child) == out_norm || (!out_id.is_empty() && identity(child) == out_id)
-                    if !is_out && next.depth < MAX_DEPTH {
+                    if is_out {
+                        continue
+                    }
+                    if next.depth < MAX_DEPTH {
                         stack.push(Pending { rel: rel, depth: next.depth + 1 })
+                    } else {
+                        complain("skipped $child: deeper than $MAX_DEPTH directories")
+                        report.skipped.push(Problem { path: child.clone(), reason: "too deep" })
                     }
                 },
                 _ => {},
@@ -491,9 +706,13 @@ priv fn collect(c: Config, mut failed: bool) -> Vec<str> needs { std.sys.Fs, std
     files
 }
 
-priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
-    let listed = try std.sys.Fs.list(c.dir)
-    if listed is .Err(_) {
+priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let root = try std.sys.Fs.stat(c.dir)
+    let is_dir = match root {
+        .Ok(st) => st.kind is .Dir,
+        .Err(_) => false,
+    }
+    if !is_dir {
         complain("cannot list ${c.dir}")
         return 1
     }
@@ -516,42 +735,118 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock 
         complain("--out must not contain or lie inside --dir when writing $ext files")
         return 2
     }
-    let failed = false
-    let files = collect(c, mut failed)
-    let written: Set<str> = Set.new()
+    let report = Report {}
+    let files = collect(c, mut report)
+
+    // Find colliding targets and protected files before writing anything.
+    let targets: Set<str> = Set.new()
+    let shared: Set<str> = Set.new()
+    let sources: Set<str> = Set.new()
+    for rel in files {
+        let key = std.text.lower(retarget(rel, ext))
+        if !targets.insert(key.clone()) {
+            shared.insert(key)
+        }
+        let id = identity(under(c.dir, rel))
+        if !id.is_empty() {
+            sources.insert(id)
+        }
+    }
+    if !c.manifest.is_empty() {
+        let id = identity(c.manifest)
+        let at = folded(std.path.normalize(c.manifest))
+        let clash = !id.is_empty() && sources.contains(id)
+        for rel in files {
+            if at == folded(std.path.normalize(under(c.out, retarget(rel, ext)))) {
+                clash = true
+            }
+        }
+        if clash {
+            complain("--manifest must not be an input or output file")
+            return 2
+        }
+    }
+
     for rel in files {
         let source = under(c.dir, rel)
         let target_rel = retarget(rel, ext)
-        if !written.insert(std.text.lower(target_rel)) {
-            complain("$source: another input already produced $target_rel")
-            failed = true
-            continue
-        }
-        let loaded = try std.sys.Fs.read(source)
-        let .Ok(raw) = loaded else {
-            complain("cannot read $source")
-            failed = true
-            continue
-        }
-        let article = bleedability.extract.extract(decode(raw.view_of()), options(c))
-        if c.strict && !article.ok {
-            complain("no readable article in $source")
-            failed = true
-            continue
-        }
         let target = under(c.out, target_rel)
-        try {
-            let parent = try std.path.parent(target)
-            if parent is .Ok(p) {
-                std.sys.Fs.make_dir_all(p)?
+        if shared.contains(std.text.lower(target_rel)) {
+            let reason = "several inputs would produce $target; none written"
+            complain("$source: $reason")
+            report.failed.push(Problem { path: source.clone(), reason: reason })
+            continue
+        }
+        let at = identity(target)
+        if !at.is_empty() && sources.contains(at) {
+            let reason = "output $target is an input file"
+            complain("$source: $reason")
+            report.failed.push(Problem { path: source.clone(), reason: reason })
+            continue
+        }
+        let done = convert(c, source)
+        let problem = done.failure.clone()
+        if problem.is_empty() {
+            try {
+                let parent = try std.path.parent(target)
+                if parent is .Ok(p) {
+                    std.sys.Fs.make_dir_all(p)?
+                }
+                problem = save(target, done.text, c.no_clobber)
+            } catch {
+                std.sys.IoError { .. } => {
+                    problem = "cannot write $target"
+                },
             }
-            save(target, bleedability.render.render(article, c.format, c.metadata_only))?
-        } catch {
-            std.sys.IoError { .. } => {
-                complain("cannot write $target")
-                failed = true
-            },
+        }
+        if problem.is_empty() {
+            report.written.push(target.clone())
+        } else {
+            complain(problem)
+            report.failed.push(Problem { path: source.clone(), reason: problem })
         }
     }
-    if failed { 1 } else { 0 }
+    let status: u8 = if report.failed.is_empty() && report.skipped.is_empty() { 0 } else { 1 }
+    if !report.skipped.is_empty() {
+        complain("skipped ${report.skipped.len()} directories")
+    }
+    if !c.manifest.is_empty() {
+        let problem = save(c.manifest, manifest(report), false)
+        if !problem.is_empty() {
+            complain(problem)
+            return 1
+        }
+    }
+    status
+}
+
+priv fn manifest(report: Report) -> str {
+    let out = "{\"written\":["
+    for i in 0..report.written.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(bleedability.render.json_string(report.written[i]))
+    }
+    out.push("],\"failed\":")
+    problems(mut out, report.failed)
+    out.push(",\"skipped\":")
+    problems(mut out, report.skipped)
+    out.push("}\n")
+    out
+}
+
+priv fn problems(mut out: str, list: Vec<Problem>) {
+    out.push("[")
+    for i in 0..list.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push("{\"path\":")
+        out.push(bleedability.render.json_string(list[i].path))
+        out.push(",\"reason\":")
+        out.push(bleedability.render.json_string(list[i].reason))
+        out.push("}")
+    }
+    out.push("]")
 }

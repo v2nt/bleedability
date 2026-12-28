@@ -270,19 +270,68 @@ pub fn is_empty_element(d: bleedability.types.Doc, n: u32) -> bool {
     children == breaks
 }
 
-/// Whether the inline style hides the element (last declaration of each property wins).
+/// Past a quoted run opening at `i`, honouring backslash escapes; `len + 1` when unterminated.
+priv fn past_quote(s: str, i: u64) -> u64 {
+    let q = s.byte(i)
+    let n = s.len()
+    loop (j: u64 = i + 1) {
+        if j >= n { break n + 1 }
+        if s.byte(j) == q { break j + 1 }
+        continue(if s.byte(j) == '\\' { j + 2 } else { j + 1 })
+    }
+}
+
+/// Whether the inline style hides the element, read as jsdom's `style.display` and
+/// `style.visibility` read it: comments vanish, names ignore case, values do not, the last
+/// declaration wins even over `!important`, a `;` met where a name is expected joins the name,
+/// and a stray brace, unterminated comment or unterminated quote spoils the declaration.
 priv fn style_hides(style: str) -> bool {
     let no_display = false
     let invisible = false
-    for decl in lower(style).split(";") {
-        let colon = decl.find(":") ?? decl.len()
-        if colon == decl.len() { continue }
-        let name: view str = decl[0..colon]
-        let value: view str = decl[colon + 1..decl.len()]
-        let bang = value.find("!") ?? value.len()
-        let v: view str = value[0..bang]
-        if name.trim() == "display" { no_display = v.trim() == "none" }
-        if name.trim() == "visibility" { invisible = v.trim() == "hidden" }
+    let buf = std.bytes.Bytes.new()
+    let name: str = ""
+    let in_value = false
+    let depth: u64 = 0
+    let n = style.len()
+    let i: u64 = 0
+    while i <= n {
+        let c: u8 = if i < n { style.byte(i) } else { ';' }
+        if c == '/' && i + 1 < n && style.byte(i + 1) == '*' {
+            let rest: view str = style[i + 2..n]
+            let end = rest.find("*/") ?? n
+            if end == n { return false }
+            i += end + 4
+            continue
+        }
+        if c == '"' || c == '\'' {
+            let next = past_quote(style, i)
+            if next > n { return false }
+            for j in i..next { buf.push_byte(style.byte(j)) }
+            i = next
+            continue
+        }
+        if depth > 0 && i < n {
+            if c == '(' { depth += 1 }
+            if c == ')' { depth -= 1 }
+            buf.push_byte(c)
+        } else if c == '{' || c == '}' {
+            return false
+        } else if !in_value && c == ':' {
+            name = lower(buf.to_str() ?? "")
+            buf = std.bytes.Bytes.new()
+            in_value = true
+        } else if in_value && c == ';' {
+            let text = buf.to_str() ?? ""
+            let value: str = if text.contains("!important") { text.replace("!important", "") } else { text }
+            if name.trim() == "display" { no_display = value.trim() == "none" }
+            if name.trim() == "visibility" { invisible = value.trim() == "hidden" }
+            buf = std.bytes.Bytes.new()
+            in_value = false
+        } else {
+            if in_value && c == '(' { depth = 1 }
+            buf.push_byte(c)
+        }
+        i += 1
     }
     no_display || invisible
 }

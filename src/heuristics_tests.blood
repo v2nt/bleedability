@@ -77,3 +77,16 @@ test "similarity and table size" {
     let size = row_column_count(d, t)
     assert size.columns == 4 && size.rows > 1000
 }
+
+test "inline style hiding follows jsdom" {
+    let d = bleedability.arena.new_doc()
+    let n = bleedability.arena.new_element(mut d, "p")
+    for s in ["display:none", "display:/**/none", "DISPLAY:none", "dis/**/play:none", "display:none !important", "display:block !important;display:none", "display:none;foo", "/* a */display:none", "visibility:hidden"] {
+        bleedability.arena.set_attr(mut d, n, "style", s)
+        assert(!bleedability.heuristics.is_visible(d, n))
+    }
+    for s in ["Display:NONE", "display:NONE", "/*display:none*/", "display:none!important;display:block", "foo;display:none", "color:red;;display:none", "content:\";display:none\"", "display:none !IMPORTANT", "display:none /*", "display:none}"] {
+        bleedability.arena.set_attr(mut d, n, "style", s)
+        assert(bleedability.heuristics.is_visible(d, n))
+    }
+}

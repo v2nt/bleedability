@@ -143,3 +143,11 @@ test "absolute detection" {
     assert !is_absolute("/a")
     assert !is_absolute("http://")
 }
+
+test "a prepared base resolves like the raw one" {
+    let base = "  https://news.example/a/b\n?q  "
+    let ready = bleedability.url.prepare(base)
+    for href in ["c", "#f", "?x", "//h/p", "https:z", "mailto:a@b.example"] {
+        assert(bleedability.url.resolve_prepared(ready, href) == bleedability.url.resolve(base, href))
+    }
+}

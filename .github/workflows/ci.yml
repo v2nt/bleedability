@@ -87,9 +87,20 @@ jobs:
       - name: Differential oracle
         run: |
           npm ci --prefix tests/oracle
-          node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90
+          node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text
       - name: Mutation differential
-        run: node tests/oracle/mutate.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --rounds 1 --min-exact 95
+        run: |
+          pids=()
+          for i in 0 1 2 3; do
+            node tests/oracle/mutate.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --rounds 3 --shard "$i/4" --min-exact 95 --min-changed 80 --out "$RUNNER_TEMP/mutate-$i.json" > "$RUNNER_TEMP/mutate-$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for i in 0 1 2 3; do
+            wait "${pids[$i]}" || status=1
+            cat "$RUNNER_TEMP/mutate-$i.log"
+          done
+          exit "$status"
       - name: Hostile input suite
         run: node tests/hostile/hostile.mjs --bin "dist/bleedability${{ matrix.exe }}"
       - name: Markdown round trip

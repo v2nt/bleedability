@@ -22,7 +22,10 @@ priv fn restore_scores(mut d: bleedability.types.Doc, kept: Vec<(u32, f64)>) {
 
 /// Runs the whole pipeline with Readability's retry flags.
 pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
-    let d = bleedability.dom.parse(src)
+    let d = bleedability.dom.parse_limited(src, opts.max_nodes)
+    if (d.limits & bleedability.types.LIMIT_NODES) != 0 {
+        return bleedability.types.Article { limits: d.limits }
+    }
     let meta = bleedability.metadata.read(d)
     let lang = html_lang(d)
     if lang.is_empty() { lang = meta.lang.clone() }
@@ -35,11 +38,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         lang,
         dir: meta.dir.clone(),
     }
-    if opts.metadata_only {
-        out.ok = true
-        return out
-    }
     bleedability.clean.prep_document(mut d)
+    let limits = d.limits | meta.limits
+    // As in Readability, a zero threshold means the default.
+    let threshold = if opts.char_threshold == 0 { 500 } else { opts.char_threshold }
 
     let flags = bleedability.types.Flags {}
     let byline = meta.byline.clone()
@@ -53,9 +55,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         byline = g.byline.clone()
         // Readability restores only body's children between attempts, so `html` and `body` keep their
         // scores and, being initialized already, never become candidates again.
+        limits = limits | d.limits
         let kept = root_scores(d)
         let len = bleedability.arena.js_len(bleedability.arena.inner_text(d, g.article))
-        let enough = len >= opts.char_threshold
+        let enough = len >= threshold
         dir = if enough { g.dir.clone() } else { g.detached_dir.clone() }
         if enough || len > best_len {
             best = d
@@ -74,27 +77,36 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             break
         }
         // Every attempt starts from an unmodified prepared document.
-        d = bleedability.dom.parse(src)
+        d = bleedability.dom.parse_limited(src, opts.max_nodes)
         bleedability.clean.prep_document(mut d)
         restore_scores(mut d, kept)
         continue(attempt + 1)
     }
+    out.limits = limits
     if best_article == bleedability.types.NONE { return out }
 
     bleedability.clean.post_process(mut best, best_article, opts)
+    out.limits = limits | best.limits
     if out.excerpt.is_empty() {
         let paragraphs = bleedability.arena.by_tag(best, best_article, "p")
         if !paragraphs.is_empty() { out.excerpt = bleedability.score.js_trim(bleedability.arena.text_content(best, paragraphs[0])) }
     }
     if out.byline.is_empty() { out.byline = byline }
     if !dir.is_empty() { out.dir = dir }
+    out.ok = true
+    if opts.metadata_only { return out }
     out.text_content = bleedability.arena.text_content(best, best_article)
     out.length = bleedability.arena.js_len(out.text_content)
-    out.reading_time_min = reading_time(out.text_content)
-    out.content = bleedability.serialize_html.render(best, best_article)
-    out.markdown = bleedability.serialize_md.render(best, best_article, opts)
-    out.text = bleedability.serialize_text.render(best, best_article)
-    out.ok = true
+    out.reading_time_min = reading_time(bleedability.arena.spaced_text(best, best_article))
+    if (opts.outputs & bleedability.types.OUT_HTML) != 0 {
+        out.content = bleedability.serialize_html.render(best, best_article)
+    }
+    if (opts.outputs & bleedability.types.OUT_MARKDOWN) != 0 {
+        out.markdown = bleedability.serialize_md.render(best, best_article, opts)
+    }
+    if (opts.outputs & bleedability.types.OUT_TEXT) != 0 {
+        out.text = bleedability.serialize_text.render(best, best_article)
+    }
     out
 }
 
@@ -111,6 +123,16 @@ priv fn is_cjk(c: u32) -> bool {
     (c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff)
 }
 
+/// Punctuation that ends a word in scripts written without spaces.
+priv fn is_wide_punct(c: u32) -> bool {
+    (c >= 0x3000 && c <= 0x303f) || (c >= 0xff01 && c <= 0xff0f) || (c >= 0xff1a && c <= 0xff20)
+}
+
+/// Punctuation that does not make a word on its own.
+priv fn is_punct(c: u32) -> bool {
+    (c >= 0x21 && c <= 0x2f) || (c >= 0x3a && c <= 0x40) || (c >= 0x5b && c <= 0x60) || (c >= 0x7b && c <= 0x7e) || (c >= 0x2010 && c <= 0x205e)
+}
+
 /// Minutes at 200 words (or 400 CJK characters) per minute, rounded up.
 pub fn reading_time(text: str) -> u64 {
     let words: u64 = 0
@@ -120,9 +142,9 @@ pub fn reading_time(text: str) -> u64 {
         if is_cjk(c) {
             cjk += 1
             in_word = false
-        } else if bleedability.arena.is_space(c) {
+        } else if bleedability.arena.is_space(c) || is_wide_punct(c) {
             in_word = false
-        } else if !in_word {
+        } else if !in_word && !is_punct(c) {
             words += 1
             in_word = true
         }

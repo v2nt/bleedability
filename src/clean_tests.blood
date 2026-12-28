@@ -172,3 +172,34 @@ test "post_process resolves against base href" {
     assert bleedability.arena.attr(d, a, "href") == "https://e.com/dir/p.html"
     assert bleedability.arena.attr(d, img, "srcset") == "https://e.com/dir/a.png 1x, https://e.com/dir/b.png 2x"
 }
+
+priv fn post(src: str, url: str, images: bool) -> str {
+    let d = bleedability.dom.parse("<body><div id=a>${src}</div>")
+    let body = bleedability.arena.by_tag(d, 0, "body").get_cloned(0) ?? 0
+    bleedability.clean.post_process(mut d, body, bleedability.types.Options { url: url.clone(), keep_images: images })
+    bleedability.serialize_html.render(d, body)
+}
+
+test "an absolute base applies without a document url and a malformed one falls back" {
+    assert(post("<base href='https://news.example/posts/'><a href=older>o</a>", "", true).contains("https://news.example/posts/older"))
+    assert(post("<base href='/posts/'><a href=older>o</a>", "", true).contains("href=\"older\""))
+    assert(post("<base href='http://bad host/'><a href=older>o</a>", "https://e.example/d/p", true).contains("https://e.example/d/older"))
+    assert(post("<base href='https://%65xample.com/data/'><a href=older>o</a>", "https://e.example/", true).contains("https://example.com/data/older"))
+}
+
+test "filtering unsafe sources keeps the fallbacks" {
+    let out = post("<img src='data:image/svg+xml,x' alt=chart><video><source src='file:///x'><source src='/ok.mp4'>no video</video><a href='about:blank'>read</a>", "https://e.example/", true)
+    assert(out.contains("alt=\"chart\""))
+    assert(out.contains("https://e.example/ok.mp4"))
+    assert(out.contains("no video"))
+    assert(out.contains(">read</a>"))
+    assert(!out.contains("file:"))
+}
+
+test "no images removes every image carrier and what it leaves empty" {
+    let out = post("<svg><image href=x></image></svg><video poster='/p.jpg' src='/v.mp4'></video><figure><picture><source srcset=a.webp><img src=a.jpg></picture><figcaption>cap</figcaption></figure><p><img src=b.jpg> </p><p></p><p>text<svg></svg></p>", "https://e.example/", false)
+    for gone in "<svg|<img|<picture|<source|poster|<figure|cap".split("|") { assert(!out.contains(gone)) }
+    assert(out.contains("v.mp4"))
+    assert(out.contains("<p></p>"))
+    assert(out.contains("<p>text</p>"))
+}

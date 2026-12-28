@@ -127,3 +127,35 @@ test "title colons and headings" {
     assert title_of("Tiny", "The only heading of this page", "h1") == "The only heading of this page"
     assert title_of("", "", "h1") == ""
 }
+
+test "a too-deep unrelated json-ld value keeps the headline and reports the limit" {
+    let open = ""
+    let close = ""
+    for i in 0..135 {
+        open.push("[")
+        close.push("]")
+    }
+    let d = bleedability.arena.new_doc()
+    script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"x\":${open}\"]{\"${close},\"headline\":\"Title\"}")
+    let m = bleedability.metadata.read(d)
+    assert(m.title == "Title")
+    assert(m.limits == bleedability.types.LIMIT_JSON)
+}
+
+test "json-ld nesting at the limit and truncated deep input" {
+    let open = ""
+    let close = ""
+    for i in 0..127 {
+        open.push("[")
+        close.push("]")
+    }
+    let head = "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Title\",\"x\":"
+    let d = bleedability.arena.new_doc()
+    script(mut d, "${head}${open}${close}}")
+    let m = bleedability.metadata.read(d)
+    assert(m.title == "Title")
+    assert(m.limits == 0)
+    let cut = bleedability.arena.new_doc()
+    script(mut cut, "${head}${open}[[")
+    assert(bleedability.metadata.read(cut).title == "")
+}

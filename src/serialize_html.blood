@@ -33,7 +33,7 @@ priv fn open(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) -> boo
     out.push_byte(60)
     out.push_str(tag)
     for k in 0..d.nodes[i].attrs.len() {
-        if !keep_attr(d.nodes[i].attrs[k].name, d.nodes[i].attrs[k].value) { continue }
+        if !keep_attr(tag, d.nodes[i].attrs[k].name, d.nodes[i].attrs[k].value) { continue }
         out.push_byte(32)
         out.push_str(d.nodes[i].attrs[k].name)
         out.push_str("=\"")
@@ -84,18 +84,33 @@ priv fn is_void(tag: str) -> bool {
     }
 }
 
-priv fn keep_attr(name: str, value: str) -> bool {
+priv fn keep_attr(tag: view str, name: str, value: str) -> bool {
     if !html.is_valid_attr_name(name) || name.contains("<") { return false }
     if name.len() >= 2 && (name.byte(0) | 32) == 111 && (name.byte(1) | 32) == 110 { return false }
     if name == "srcdoc" { return false }
+    let framed = tag == "iframe" || tag == "embed" || tag == "object" || tag == "frame"
     match name {
-        "href" | "src" | "action" | "formaction" | "xlink:href" | "data" => !script_url(value),
+        // Navigable: no `data:` document may be reached from these.
+        "href" | "action" | "formaction" | "xlink:href" => !script_url(value) && !data_url(value),
+        "src" | "data" => !script_url(value) && !(framed && data_url(value)),
+        // SVG animation can write these into an `href`.
+        "values" | "to" | "from" | "by" => !any_script(value),
         _ => true,
     }
 }
 
-/// Whether a URL runs script once a browser drops its controls and spaces.
-pub fn script_url(url: str) -> bool {
+priv fn any_script(list: str) -> bool {
+    let from: u64 = 0
+    for i in 0..=list.len() {
+        if i < list.len() && list.byte(i) != 59 { continue }
+        if script_url(list[from..i].clone()) { return true }
+        from = i + 1
+    }
+    false
+}
+
+/// The first bytes of a URL, lowercased, without the controls and spaces a browser drops.
+pub fn scheme_head(url: str) -> str {
     let head = std.bytes.Bytes.new()
     for i in 0..url.len() {
         let c = url.byte(i)
@@ -103,7 +118,14 @@ pub fn script_url(url: str) -> bool {
         if c >= 65 && c <= 90 { head.push_byte(c + 32) } else { head.push_byte(c) }
         if head.len() >= 14 { break }
     }
-    let h: str = head.to_str() ?? ""
+    head.to_str() ?? ""
+}
+
+pub fn data_url(url: str) -> bool { scheme_head(url).starts_with("data:") }
+
+/// Whether a URL runs script once a browser drops its controls and spaces.
+pub fn script_url(url: str) -> bool {
+    let h = scheme_head(url)
     h.starts_with("javascript:") || h.starts_with("vbscript:") || h.starts_with("data:text/html")
 }
 

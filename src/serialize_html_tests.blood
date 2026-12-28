@@ -44,3 +44,7 @@ test "html unwraps applet and keeps its text" {
     let out = roundtrip("<applet code=x>hi</applet>")
     assert out.contains(">hi</div>") && !out.contains("applet")
 }
+
+test "html drops live data and animated script URLs" {
+    assert roundtrip("<a href=data:image/svg+xml,x>a</a><iframe src=' DATA:image/svg+xml,x'></iframe><img src=data:image/gif;base64,R0><set to=javascript:x></set>") == "<div id=\"r\"><a>a</a><iframe></iframe><img src=\"data:image/gif;base64,R0\"><set></set></div>"
+}

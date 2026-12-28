@@ -106,3 +106,85 @@ test "dir mode refuses page output into its own tree and case-only collisions" {
         assert run(["--dir", "in", "--out", "out"]) == 1
     }
 }
+
+test "out refuses to replace its own input" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("d")?
+        seed("d/a.html", "<p>text</p>")?
+        assert run(["d/a.html", "--out", "d/a.html"]) == 2
+        assert run(["d/a.html", "--out", "d/./a.html"]) == 2
+        assert std.sys.Fs.read_text("d/a.html")? == "<p>text</p>"
+    }
+}
+
+test "no-clobber keeps an existing file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed("a.html", "<p>text</p>")?
+        seed("o.md", "old")?
+        assert run(["a.html", "--out", "o.md", "--no-clobber"]) == 1
+        assert std.sys.Fs.read_text("o.md")? == "old"
+        assert run(["a.html", "--out", "new.md", "--no-clobber"]) == 0
+        assert std.sys.Fs.read_text("new.md")?.contains("text")
+    }
+}
+
+test "colliding inputs write nothing and the manifest lists them" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("in")?
+        seed("in/s.htm", "")?
+        seed("in/s.html", "<p>text</p>")?
+        seed("in/t.html", "<p>text</p>")?
+        assert run(["--dir", "in", "--out", "o", "--manifest", "m.json"]) == 1
+        assert !std.sys.Fs.exists("o/s.md")?
+        assert std.sys.Fs.exists("o/t.md")?
+        let m = std.sys.Fs.read_text("m.json")?
+        assert m.starts_with("{\"written\":[\"")
+        assert m.contains("s.htm\"") && m.contains("s.html\"") && m.contains("\"skipped\":[]")
+        assert run(["a", "--manifest", "m"]) == 2
+    }
+}
+
+test "directories below the depth limit are reported" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let at = "in"
+        for _ in 0..64 {
+            at.push("/d")
+        }
+        std.sys.Fs.make_dir_all(at)?
+        seed("$at/a.html", "<p>kept</p>")?
+        assert run(["--dir", "in", "--out", "o"]) == 0
+        std.sys.Fs.make_dir_all("$at/e")?
+        seed("$at/e/b.html", "<p>lost</p>")?
+        assert run(["--dir", "in", "--out", "p"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("skipped")
+    }
+}
+
+test "byte and node budgets fail with their own message" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed("a.html", "<p>one</p><p>two</p>")?
+        assert run(["a.html", "--max-bytes", "5"]) == 1
+        assert run(["a.html", "--max-nodes", "2"]) == 1
+        assert run(["a.html", "--max-bytes", "20"]) == 0
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("exceeds --max-bytes") && err.contains("exceeds --max-nodes")
+    }
+}
+
+test "charset labels are matched whole and lossy input is reported" {
+    let cases: Vec<(str, u8, str)> = [("iso-8859-15", 0xA4, "€"), ("ISO-8859-1", 0xA4, "¤"), ("windows-1251", 0xCC, "М")]
+    for i in 0..cases.len() {
+        let (label, byte, want) = cases[i]
+        let b = std.bytes.of_str("<meta charset=\"$label\">")
+        b.push(byte)
+        let got = decode_with_warning(b.view_of())
+        assert got.text.ends_with(want) && got.warning.is_empty()
+    }
+    let sjis = std.bytes.of_str("<meta http-equiv=content-type content='text/html; charset=Shift_JIS'>")
+    sjis.push(0x93)
+    assert decode_with_warning(sjis.view_of()).warning.contains("shift_jis")
+    let near = std.bytes.of_str("<meta charset=latin1x>")
+    near.push(0xE9)
+    assert decode_with_warning(near.view_of()).warning.contains("latin1x")
+    assert !decode_with_warning([0x61, 0xFF]).warning.is_empty()
+}

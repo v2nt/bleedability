@@ -151,7 +151,10 @@ priv fn leaf(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>) -> u32 {
 }
 
 priv fn push(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>, ns: u32) -> u32 {
-    if p.open.len() >= MAX_DEPTH { pop(mut p) }
+    if p.open.len() >= MAX_DEPTH {
+        pop(mut p)
+        p.d.limits |= bleedability.types.LIMIT_DEPTH
+    }
     let n = leaf(mut p, name, attrs)
     p.open.push(n)
     p.ns.push(ns)
@@ -250,7 +253,10 @@ priv fn remember(mut p: P, n: u32) {
         }
     }
     if count >= 3 { fmt_remove(mut p, oldest) }
-    if p.fmt.len() >= MAX_FMT { fmt_remove(mut p, 0) }
+    if p.fmt.len() >= MAX_FMT {
+        fmt_remove(mut p, 0)
+        p.d.limits |= bleedability.types.LIMIT_FORMATTING
+    }
     p.fmt.push(n)
 }
 
@@ -267,6 +273,7 @@ priv fn charge(mut p: P, n: u32) -> bool {
     for i in 0..p.d.nodes[at].attrs.len() { cost += 48 + p.d.nodes[at].attrs[i].name.len() + p.d.nodes[at].attrs[i].value.len() }
     if cost > p.budget {
         p.budget = 0
+        p.d.limits |= bleedability.types.LIMIT_FORMATTING
         return false
     }
     p.budget -= cost
@@ -453,8 +460,11 @@ priv fn head_tag(mut p: P, t: bleedability.tokenizer.Token) -> bool {
 priv fn merge_attrs(mut p: P, n: u32, attrs: Vec<bleedability.types.Attr>) {
     let at = n.to_u64()
     for i in 0..attrs.len() {
-        if p.d.nodes[at].attrs.len() >= 256 { break }
         if !bleedability.arena.has_attr(p.d, n, attrs[i].name) {
+            if p.d.nodes[at].attrs.len() >= 256 {
+                p.d.limits |= bleedability.types.LIMIT_ATTRS
+                break
+            }
             p.d.nodes[at].attrs.push(bleedability.types.Attr { name: attrs[i].name.clone(), value: attrs[i].value.clone() })
         }
     }
@@ -1181,7 +1191,10 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
 }
 
 /// Parses HTML into an arena document (html/head/body always present).
-pub fn parse(src: str) -> bleedability.types.Doc {
+pub fn parse(src: str) -> bleedability.types.Doc { parse_limited(src, 0) }
+
+/// Parses `src`, giving up with `LIMIT_NODES` once the arena holds more than `max_nodes` nodes (0 is unlimited).
+pub fn parse_limited(src: str, max_nodes: u64) -> bleedability.types.Doc {
     let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len() }
     loop {
         let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)
@@ -1192,6 +1205,10 @@ pub fn parse(src: str) -> bleedability.types.Doc {
         if !foreign(mut p, t) {
             let rounds: u32 = 0
             while step(mut p, mut t) && rounds < 16 { rounds += 1 }
+        }
+        if max_nodes != 0 && p.d.nodes.len() > max_nodes {
+            p.d.limits |= bleedability.types.LIMIT_NODES
+            break
         }
         if t.kind == 0 { break }
     }

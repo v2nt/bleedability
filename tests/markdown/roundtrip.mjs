@@ -1,116 +1,206 @@
 // node tests/markdown/roundtrip.mjs --bin EXE [--min-text-f1 N] [--show NAME]
+// Renders the Markdown output with markdown-it and checks, page by page, that nothing a reader
+// of the source DOM would see is lost. Expectations come from the DOM of the Readability oracle
+// snapshots and of our own HTML. Needs `npm ci` in tests/oracle too (jsdom).
 import { execFile } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
 
+const here = dirname(fileURLToPath(import.meta.url));
+const { JSDOM } = createRequire(join(here, '..', 'oracle', 'package.json'))('jsdom');
 const arg = (k) => { const i = process.argv.indexOf(k); return i < 0 ? undefined : process.argv[i + 1]; };
 const bin = resolve(arg('--bin') ?? 'dist/markdown.exe');
-const pages = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'test-pages');
-const names = readdirSync(pages);
-const safe = new MarkdownIt({ html: false }), raw = new MarkdownIt({ html: true });
-for (const m of [safe, raw]) m.validateLink = () => true;
+const pages = join(here, '..', 'fixtures', 'test-pages');
+const snapshots = join(here, '..', 'oracle', 'snapshots');
+// The URL the oracle resolved each page against.
+const baseOf = (name) => {
+  const f = join(pages, name, 'url.txt');
+  return existsSync(f) ? readFileSync(f, 'utf8').trim() : 'https://example.com/';
+};
+
+// Every page must reach these. `text` is the share of source words still present.
+const FLOORS = { text: 0.99, img: 1, alt: 1, link: 1, code: 1, cell: 1, row: 1 };
+// page -> { metric: lower floor }. Every entry needs a comment saying why the loss is expected.
+const EXCEPTIONS = {
+};
+
+// `any` shows everything we emit; `def` keeps markdown-it's production link validation.
+const any = new MarkdownIt({ html: false }), raw = new MarkdownIt({ html: true });
+for (const m of [any, raw]) m.validateLink = () => true;
+const def = new MarkdownIt({ html: false });
 
 const run = (name) => new Promise((done) => execFile(bin,
-  [join(pages, name, 'source.html'), '--format', 'json', '--url', 'https://example.com/'],
+  [join(pages, name, 'source.html'), '--format', 'json', '--url', baseOf(name)],
   { maxBuffer: 1 << 28, timeout: 30000 }, (err, out) => {
     try { done(JSON.parse(out)); } catch { done({ error: String(err) }); }
   }));
 
-const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const decode = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => e[0] !== '#' ? ENT[e] ?? m
-  : String.fromCodePoint(Math.min(0x10ffff, e[1] === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1))));
-const url = (u) => { u = u.trim().replace(/[\t\r\n]/g, ''); try { return decodeURI(new URL(u, 'https://example.com/').href); } catch { return u; } };
-const BLOCK = /^(p|div|h\d|li|ul|ol|table|tr|td|th|br|pre|blockquote|section|article|figure|figcaption|hr|dd|dt|dl|header|footer|aside|nav|caption|img)$/;
-const squash = (s) => s.replace(/\s+/g, ' ').trim();
+const window = new JSDOM('').window;
+const parse = (html) => { const d = window.document.implementation.createHTMLDocument(); d.body.innerHTML = html; return d.body; };
+const HIDDEN = 'script,style,template,noscript,head,rp';
+const BLOCK = /^(address|article|aside|blockquote|br|caption|center|dd|details|div|dl|dt|fieldset|figcaption|figure|footer|form|h\d|header|hr|img|li|main|nav|ol|p|pre|section|summary|svg|table|tbody|td|text|tfoot|th|thead|title|tr|ul)$/;
+const all = (root, sel) => [...root.querySelectorAll(sel)].filter((e) => !e.closest(HIDDEN));
+function textOf(node) {
+  if (node.nodeType === 3) return node.data;
+  if (node.nodeType !== 1 || node.matches(HIDDEN)) return '';
+  const tag = node.localName;
+  if (tag === 'svg') return [...node.querySelectorAll('text,title')].map((e) => ` ${e.textContent} `).join('');
+  const inner = [...node.childNodes].map(textOf).join('');
+  return BLOCK.test(tag) ? ` ${inner} ` : inner;
+}
+const words = (s) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
+// Whitespace and the annotation marks the serializer adds do not count.
+const bare = (s) => s.replace(/[\s^_()]+/g, '');
+const absolute = (u, base) => {
+  u = (u ?? '').trim().replace(/[\t\r\n]/g, '');
+  if (!u) return '';
+  try { u = new URL(u, base).href; } catch { return u; }
+  try { return decodeURI(u); } catch { return u; }
+};
+// The extractor's URL sanitiser removes these before any serializer sees them.
+const SANITISED = /^(about|file):/i;
+// Alt text is compared by letters and digits: markdown-it drops backslash-escaped characters from alt.
+const letters = (s) => words(s).join('');
+const RASTER = /^data:image\/(png|gif|jpe?g|webp)/i;
+const usable = (u) => u && !SANITISED.test(u) && !/^(javascript|vbscript):/i.test(u) && (!/^data:/i.test(u) || RASTER.test(u));
+// URL part of each srcset candidate; a comma ends a URL only at its end.
+const srcset = (s) => [...(s ?? '').matchAll(/[\s,]*(\S*[^\s,])(?:(,)|\s*(?:\([^)]*\)|[^,(])*)?/g)].map((m) => m[1]);
 
-function facts(html) {
-  const f = { text: '', h: [], a: [], img: [], li: 0, pre: [], cell: 0, quote: 0, strong: '', em: '' };
-  const depth = { strong: 0, em: 0 };
-  let pre = null, skip = null;
-  for (const [t] of html.matchAll(/<!--[\s\S]*?-->|<\/?[a-zA-Z](?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+|</g)) {
-    if (t.startsWith('<!--')) continue;
-    const m = t.length > 1 && t.match(/^<(\/?)([a-zA-Z0-9]+)/);
-    if (!m) {
-      if (skip) continue;
-      const s = decode(t);
-      f.text += s; if (pre !== null) pre += s;
-      for (const k in depth) if (depth[k]) f[k] += s;
-      continue;
-    }
-    const end = m[1] === '/', tag = m[2].toLowerCase();
-    if (skip) { if (end && tag === skip) skip = null; continue; }
-    if (/^(script|style|template|noscript|svg)$/.test(tag)) { if (!end && !t.endsWith('/>')) skip = tag; continue; }
-    if (BLOCK.test(tag)) f.text += ' ';
-    const attr = (n) => { const v = t.match(new RegExp(`\\s${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')); return v ? decode(v[1] ?? v[2] ?? v[3]) : ''; };
-    const k = tag === 'b' || tag === 'strong' ? 'strong' : tag === 'i' || tag === 'em' ? 'em' : null;
-    if (k) { depth[k] = Math.max(0, depth[k] + (end ? -1 : 1)); continue; }
-    if (tag === 'pre') {
-      if (!end) pre = ''; else if (pre !== null) { const s = pre.replace(/\r/g, '').replace(/\n+$/, ''); if (s) f.pre.push(s); pre = null; }
-      continue;
-    }
-    if (tag === 'br' && pre !== null) pre += '\n';
-    if (end) continue;
-    if (/^h[1-6]$/.test(tag)) f.h.push(tag);
-    else if (tag === 'a' && pre === null && attr('href') && !/^\s*(javascript|data|vbscript):/i.test(attr('href'))) { const u = url(attr('href')); if (f.a.at(-1) !== u) f.a.push(u); }
-    else if (tag === 'img' && attr('src')) f.img.push(url(attr('src')));
-    else if (/^(video|iframe|embed|audio)$/.test(tag) && attr('src')) f.a.push(url(attr('src')));
-    else if (tag === 'li') f.li++;
-    else if (tag === 'td' || tag === 'th') f.cell++;
-    else if (tag === 'blockquote') f.quote++;
+/** What the Markdown of this HTML must still contain. */
+function expect(html, base) {
+  const body = parse(html);
+  const images = [], links = new Set(), code = [], cells = [], rows = [];
+  for (const e of all(body, 'img, picture:not(:has(img))')) {
+    if (e.closest('pre,code,svg')) continue; // Code keeps its text only.
+    const sources = e.closest('picture') ? [...e.closest('picture').querySelectorAll('source')] : [];
+    const urls = [e.getAttribute('src'), ...[e, ...sources].flatMap((x) => srcset(x.getAttribute('srcset')))].map((u) => absolute(u, base)).filter(usable);
+    // An image with only sanitised URLs loses them in extraction, not here.
+    images.push({ urls, alt: letters(e.getAttribute('alt') ?? '') });
   }
-  f.words = f.text.match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? [];
-  return f;
+  for (const a of all(body, 'a[href]')) {
+    const href = a.getAttribute('href').trim();
+    // A fragment names no target in Markdown; an empty anchor shows nothing to click.
+    if (href.startsWith('#') || a.closest('svg') || (!a.textContent.trim() && !a.querySelector('img'))) continue;
+    const u = absolute(href, base);
+    if (u && !/^(javascript|vbscript|data):/i.test(u) && !SANITISED.test(u)) links.add(u);
+  }
+  for (const p of all(body, 'pre')) {
+    if (p.closest('h1,h2,h3,h4,h5,h6')) continue; // A heading is one line.
+    const c = p.cloneNode(true);
+    for (const br of c.querySelectorAll('br')) br.replaceWith('\n');
+    for (const x of c.querySelectorAll('script,style')) x.remove();
+    const s = c.textContent.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    if (s) code.push(s);
+  }
+  for (const c of all(body, 'td,th')) {
+    if (c.querySelector('table,pre,a code, code a')) continue; // Checked through their own contents.
+    const s = bare(textOf(c));
+    if (s) cells.push(s);
+  }
+  for (const t of all(body, 'table')) {
+    // Layout tables may flatten.
+    if (/^(presentation|none)$/.test(t.getAttribute('role')) || t.querySelector('table,h1,h2,h3,h4,h5,h6,hr') || t.closest('h1,h2,h3,h4,h5,h6')) continue;
+    const trs = [...t.querySelectorAll('tr')];
+    if (trs.length < 2) continue;
+    for (const tr of trs) {
+      const r = [...tr.children].filter((c) => !c.querySelector('pre,code a, a code')).map((c) => bare(textOf(c))).filter(Boolean);
+      if (r.length > 1) rows.push(r);
+    }
+  }
+  return { words: words(textOf(body)), images, links: [...links], code, cells, rows };
 }
 
-function f1(a, b) {
-  if (!a.length && !b.length) return 1;
-  const c = new Map(); let hit = 0;
-  for (const x of a) c.set(x, (c.get(x) ?? 0) + 1);
-  for (const x of b) if (c.get(x) > 0) { c.set(x, c.get(x) - 1); hit++; }
-  return 2 * hit / (a.length + b.length);
+/** What a renderer made of the Markdown. */
+function rendered(html, base) {
+  const body = parse(html);
+  const text = bare(textOf(body));
+  return {
+    words: words(`${textOf(body)} ${all(body, 'img').map((e) => e.alt).join(' ')}`),
+    img: all(body, 'img').map((e) => ({ url: absolute(e.getAttribute('src'), base), alt: letters(e.alt) })),
+    href: all(body, 'a[href]').map((e) => e.getAttribute('href')),
+    code: all(body, 'pre').map((e) => e.textContent.replace(/\n+$/, '')),
+    // A row is a table row, or a list item holding one nested item per cell.
+    rows: all(body, 'tr, li').map((e) => bare(textOf(e))),
+    text,
+  };
 }
-const chars = (s) => squash(s).replace(/ /g, '').split('');
-const count = (a, b) => a === b ? 1 : Math.min(a, b) / Math.max(a, b);
-const score = (a, b) => ({
-  text: f1(a.words, b.words), h: f1(a.h, b.h), hOrder: +(a.h.join() === b.h.join()),
-  a: f1(a.a, b.a), aOrder: +(a.a.join(' ') === b.a.join(' ')), img: f1(a.img, b.img), imgOrder: +(a.img.join(' ') === b.img.join(' ')),
-  li: count(a.li, b.li), pre: f1(a.pre, b.pre), cell: count(a.cell, b.cell), quote: count(a.quote, b.quote),
-  strong: f1(chars(a.strong), chars(b.strong)), em: f1(chars(a.em), chars(b.em)),
-});
+
+const bag = (list) => list.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map());
+const take = (m, x) => m.get(x) > 0 && (m.set(x, m.get(x) - 1), true);
+
+/** Per metric: how many expectations there are and which were missed. */
+function compare(want, got, base) {
+  const miss = {}, total = {};
+  const check = (k, list, ok) => { total[k] = list.length; miss[k] = list.filter((x) => !ok(x)); };
+  const w = bag(got.words);
+  check('text', want.words, (x) => take(w, x));
+  const free = [...got.img];
+  check('img', want.images.filter((i) => i.urls.length), (i) => {
+    const at = free.findIndex((g) => i.urls.includes(g.url));
+    return at >= 0 && !!free.splice(at, 1);
+  });
+  check('alt', want.images.filter((i) => i.alt), (i) => got.img.some((g) => g.alt === i.alt) || letters(got.words.join(' ')).includes(i.alt));
+  const hrefs = new Set(got.href.map((u) => absolute(u, base)));
+  check('link', want.links, (u) => hrefs.has(u));
+  const c = bag(got.code);
+  check('code', want.code, (s) => take(c, s));
+  check('cell', want.cells, (s) => got.text.includes(s));
+  check('row', want.rows, (r) => got.rows.some((line) => r.every((s) => line.includes(s))));
+  return { miss, total };
+}
+
+const unsafe = (r) => r.href.some((u) => u.startsWith('#') || /^\s*(javascript|vbscript|data):/i.test(u))
+  || r.img.some((i) => /^(javascript|vbscript):/i.test(i.url) || (/^data:/i.test(i.url) && !RASTER.test(i.url)));
+
+async function check(name) {
+  const r = await run(name);
+  if (r.error || typeof r.markdown !== 'string') return { name, errors: [r.error ?? 'no markdown'], score: {} };
+  const md = r.markdown, out = any.render(md), errors = [];
+  // With html on, any difference from html off means raw HTML (or a comment) survived.
+  if (raw.render(md) !== out) errors.push('raw HTML survived');
+  const base = baseOf(name), loose = rendered(out, base), strict = rendered(def.render(md), base);
+  if (unsafe(loose)) errors.push('dead fragment or script/data URL');
+  const oracle = JSON.parse(readFileSync(join(snapshots, `${name}.json`), 'utf8')).content ?? '';
+  const score = {}, details = {};
+  for (const [source, html] of [['oracle', oracle], ['own', r.content ?? '']]) {
+    const want = expect(html, base);
+    for (const [pass, got] of [['any', loose], ['default', strict]]) {
+      const { miss, total } = compare(want, got, base);
+      for (const k in FLOORS) {
+        const s = total[k] ? 1 - miss[k].length / total[k] : 1;
+        if (s < (score[k] ?? 2)) { score[k] = s; details[k] = { source, pass, missed: miss[k].length, of: total[k], first: miss[k].slice(0, 3) }; }
+      }
+    }
+  }
+  return { name, errors, score, details };
+}
 
 const show = arg('--show');
 if (show) {
-  const r = await run(show), x = facts(r.content), y = facts(safe.render(r.markdown));
-  for (const k of ['a', 'words', 'pre']) {
-    let i = 0; while (i < x[k].length && x[k][i] === y[k][i]) i++;
-    if (i < Math.max(x[k].length, y[k].length)) console.log(k, x[k].length, y[k].length, JSON.stringify(x[k].slice(i, i + 3)).slice(0, 200), 'GOT', JSON.stringify(y[k].slice(i, i + 3)).slice(0, 200));
-  }
+  const r = await check(show);
+  console.log(JSON.stringify({ errors: r.errors, below: Object.fromEntries(Object.entries(r.details ?? {}).filter(([k]) => r.score[k] < 1)) }, null, 1).slice(0, 4000));
   process.exit(0);
 }
-const results = [];
-let next = 0, leaks = 0;
+const names = readdirSync(pages), results = [];
+let next = 0;
 await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, async () => {
-  while (next < names.length) {
-    const name = names[next++], r = await run(name);
-    if (r.error || typeof r.markdown !== 'string') { results.push({ name, fail: r.error ?? 'no markdown', s: { text: 0 } }); continue; }
-    const md = r.markdown, out = safe.render(md);
-    // With html on, any difference from html off means raw HTML (or a comment) survived.
-    const leak = raw.render(md) !== out;
-    leaks += leak;
-    results.push({ name, leak, s: score(facts(r.content ?? ''), facts(out)) });
-  }
+  while (next < names.length) results.push(await check(names[next++]));
 }));
-const keys = Object.keys(results.find((r) => !r.fail)?.s ?? { text: 0 });
-const mean = Object.fromEntries(keys.map((k) => [k, results.reduce((n, r) => n + (r.s[k] ?? 0), 0) / results.length]));
-console.log(`pages ${results.length} failed ${results.filter((r) => r.fail).length} rawHtmlPages ${leaks}`);
-console.log('mean ' + keys.map((k) => `${k}=${mean[k].toFixed(4)}`).join(' '));
-for (const k of keys) {
-  const bad = results.filter((r) => !((r.s[k] ?? 0) > 0.9999)).sort((x, y) => (x.s[k] ?? 0) - (y.s[k] ?? 0));
-  if (bad.length) console.log(`${k} (${bad.length}): ` + bad.slice(0, 3).map((r) => `${r.name}=${(r.s[k] ?? 0).toFixed(3)}`).join(' '));
+const minText = +(arg('--min-text-f1') ?? 0);
+const failures = [];
+for (const r of results.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const e of r.errors) failures.push(`${r.name}: ${e}`);
+  for (const [k, floor] of Object.entries(FLOORS)) {
+    const limit = EXCEPTIONS[r.name]?.[k] ?? floor;
+    if (r.score[k] < limit) failures.push(`${r.name}: ${k} ${r.score[k].toFixed(4)} < ${limit} (${r.details[k].missed}/${r.details[k].of}, ${r.details[k].source}, ${r.details[k].pass} validation)`);
+  }
 }
-if (leaks) console.log('raw html: ' + results.filter((r) => r.leak).slice(0, 5).map((r) => r.name).join(' '));
-const min = arg('--min-text-f1');
-if (min !== undefined && (mean.text < +min || leaks || results.some((r) => r.fail))) process.exit(1);
+const mean = Object.fromEntries(Object.keys(FLOORS).map((k) => [k, results.reduce((n, r) => n + (r.score[k] ?? 0), 0) / results.length]));
+console.log(`pages ${results.length} failures ${failures.length}`);
+console.log('mean ' + Object.entries(mean).map(([k, v]) => `${k}=${v.toFixed(4)}`).join(' '));
+for (const f of failures.slice(0, 40)) console.log(f);
+if (failures.length || mean.text < minText) process.exit(1);

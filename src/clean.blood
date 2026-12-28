@@ -1,6 +1,7 @@
 namespace bleedability.clean
 
-/// Node visits _cleanConditionally may spend per call, so hostile nesting stays bounded.
+/// Per _cleanConditionally call, the summed subtree sizes of the non-negative-weight candidates
+/// that may be examined. It does not count every node visit or cap the call's total work.
 priv const WORK_BUDGET: u64 = 2000000
 
 /// An owned copy, so a value outlives later arena edits.
@@ -454,7 +455,10 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
         if holds.get_cloned(at) ?? false { continue }
         if bleedability.heuristics.class_weight(d, node, f) >= 0.0 {
             work += size.get_cloned(at) ?? 1
-            if work > WORK_BUDGET { continue }
+            if work > WORK_BUDGET {
+                d.limits |= bleedability.types.LIMIT_CLEAN
+                continue
+            }
         }
         if should_remove(d, node, tag, f) { bleedability.arena.detach(mut d, node) }
     }
@@ -544,9 +548,29 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
 }
 
 /// Appends `url` resolved against `base`; `#fragment` stays when the base is the document itself.
+priv fn is_web(u: str) -> bool {
+    let l = bleedability.heuristics.lower(u)
+    (l.starts_with("http:") || l.starts_with("https:")) && bleedability.url.is_absolute(u)
+}
+
+/// What relative links resolve against: the first `<base href>` when usable, else the document
+/// URL. Without a document URL only an absolute http(s) base counts; empty means leave links be.
+priv fn base_url(d: bleedability.types.Doc, doc_url: str) -> str {
+    for b in elements(d, 0, "|base|") {
+        if !bleedability.arena.has_attr(d, b, "href") { continue }
+        let found = own(bleedability.arena.attr(d, b, "href"))
+        if doc_url == "" {
+            return if is_web(found) { own(bleedability.url.resolve(found, found)) } else { "" }
+        }
+        let joined = own(bleedability.url.resolve(doc_url, found))
+        return if bleedability.url.is_absolute(joined) { joined } else { own(doc_url) }
+    }
+    own(doc_url)
+}
+
 priv fn absolute(base: str, doc_url: str, href: str) -> str {
     if base == doc_url && href.starts_with("#") { return own(href) }
-    own(bleedability.url.resolve(base, href))
+    own(bleedability.url.resolve_prepared(base, href))
 }
 
 /// The srcset rewrite done with REGEXPS.srcsetUrl.
@@ -604,16 +628,10 @@ priv fn srcset_tail(v: str, at: u64) -> u64 {
 
 /// Readability _fixRelativeUris. Without a document URL only the javascript: links are rewritten.
 priv fn fix_relative_uris(mut d: bleedability.types.Doc, article: u32, doc_url: str) {
-    let base = own(doc_url)
-    if doc_url != "" {
-        for b in elements(d, 0, "|base|") {
-            if bleedability.arena.has_attr(d, b, "href") {
-                let found = own(bleedability.arena.attr(d, b, "href"))
-                base = own(bleedability.url.resolve(doc_url, found))
-                break
-            }
-        }
-    }
+    let found = base_url(d, doc_url)
+    let base = bleedability.url.prepare(found)
+    // `#fragment` links stay as written when the document itself is the base.
+    let doc_url: str = if found == doc_url { base.clone() } else { doc_url.clone() }
     for link in elements(d, article, "|a|") {
         let href = own(bleedability.arena.attr(d, link, "href"))
         if href == "" { continue }
@@ -626,11 +644,11 @@ priv fn fix_relative_uris(mut d: bleedability.types.Doc, article: u32, doc_url: 
                 bleedability.arena.move_children(mut d, link, span)
                 bleedability.arena.replace(mut d, link, span)
             }
-        } else if doc_url != "" {
+        } else if base != "" {
             bleedability.arena.set_attr(mut d, link, "href", absolute(base, doc_url, href))
         }
     }
-    if doc_url == "" { return }
+    if base == "" { return }
     for media in elements(d, article, "|img|picture|figure|video|audio|source|") {
         for name in "src|poster|srcset".split("|") {
             let value = own(bleedability.arena.attr(d, media, name))
@@ -660,7 +678,11 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) {
                 for i in 0..d.nodes[node.to_u64()].attrs.len() {
                     let name = d.nodes[node.to_u64()].attrs[i].name.clone()
                     let value = d.nodes[node.to_u64()].attrs[i].value.clone()
-                    if d.nodes[child.to_u64()].attrs.len() < MAX_MERGED_ATTRS { bleedability.arena.set_attr(mut d, child, name, value) }
+                    if d.nodes[child.to_u64()].attrs.len() < MAX_MERGED_ATTRS || bleedability.arena.has_attr(d, child, name) {
+                        bleedability.arena.set_attr(mut d, child, name, value)
+                    } else {
+                        d.limits |= bleedability.types.LIMIT_ATTRS
+                    }
                 }
                 bleedability.arena.replace(mut d, node, child)
                 node = child
@@ -750,18 +772,42 @@ priv fn sanitize(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// Removes images, then the figures (captions included) and paragraphs that held nothing else.
 priv fn drop_images(mut d: bleedability.types.Doc, article: u32) {
-    remove_all(mut d, article, "|img|picture|")
-    let figures = elements(d, article, "|figure|")
-    let i = figures.len()
+    let holders: Vec<u32> = []
+    for n in elements(d, article, "|figure|p|") {
+        if has_any_descendant(d, n, "|img|picture|svg|") { holders.push(n) }
+    }
+    remove_all(mut d, article, "|img|picture|svg|")
+    for video in elements(d, article, "|video|") {
+        bleedability.arena.remove_attr(mut d, video, "poster")
+    }
+    let i = holders.len()
     while i > 0 {
         i -= 1
-        let figure = figures.get_cloned(i) ?? bleedability.types.NONE
-        if bleedability.heuristics.is_blank_tree(d, figure) && !has_any_descendant(d, figure, "|video|audio|iframe|embed|object|svg|math|canvas|table|") { bleedability.arena.detach(mut d, figure) }
+        let holder = holders.get_cloned(i) ?? bleedability.types.NONE
+        if is_bare(d, holder) { bleedability.arena.detach(mut d, holder) }
     }
 }
 
+/// No text outside `figcaption` and no other media.
+priv fn is_bare(d: bleedability.types.Doc, root: u32) -> bool {
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "figcaption") {
+            n = bleedability.arena.next_skip(d, root, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim() != "" { return false }
+        if bleedability.arena.is_element(d, n) && "|video|audio|iframe|embed|object|math|canvas|table|".contains("|${bleedability.arena.tag_of(d, n)}|") { return false }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    true
+}
+
 /// Readability _postProcessContent (URIs, nested elements, classes) plus unsafe markup removal.
+/// Serialise only documents that went through here: the video allowance in cleaning is an
+/// extraction heuristic, and URL safety is decided by `sanitize`, after it.
 pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedability.types.Options) {
     fix_relative_uris(mut d, article, opts.url)
     simplify_nested(mut d, article)

@@ -1,14 +1,22 @@
 /// A WHATWG-style URL resolver covering what `new URL(href, base).href` does for web links.
 ///
-/// Gaps: non-ASCII hosts are left as written (no IDNA/punycode), hosts are not percent-decoded,
-/// and IPv4 and IPv6 literals are not canonicalised.
+/// Gaps: non-ASCII hosts are left as written (no IDNA/punycode), percent escapes in a host are
+/// decoded only when they yield ASCII, and IPv4 and IPv6 literals are not canonicalised.
 namespace bleedability.url
 
 /// Resolves `href` against `base` like the WHATWG URL parser; returns `href` unchanged when it cannot.
 pub fn resolve(base: str, href: str) -> str {
+    let b = clean(base)
+    resolve_prepared(b, href)
+}
+
+/// The base as `resolve_prepared` wants it, so that many links can share one cleaning pass.
+pub fn prepare(base: str) -> str { clean(base) }
+
+/// `resolve` against a base that already went through `prepare`.
+pub fn resolve_prepared(b: str, href: str) -> str {
     let r = clean(href)
     let k = scheme_len(r)
-    let b = clean(base)
     let bk = scheme_len(b)
     let base_scheme: str = if bk > 0 { lower(b[0..bk]) } else { "" }
     if k > 0 {
@@ -153,6 +161,36 @@ priv fn absolute(scheme: str, rest: str) -> str {
     out.to_str() ?? ""
 }
 
+priv fn hex_of(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 87 } else if c >= 'A' && c <= 'F' { c - 55 } else { 255 }
+}
+
+/// Decodes ASCII percent escapes; any other `%` stays, and so fails host validation.
+priv fn decode_host(host: str) -> str {
+    if !host.contains("%") { return host.clone() }
+    let out = std.bytes.Bytes.new()
+    let n = host.len()
+    let i: u64 = 0
+    while i < n {
+        let c = host.byte(i)
+        if c == '%' && i + 2 < n {
+            let hi = hex_of(host.byte(i + 1))
+            let lo = hex_of(host.byte(i + 2))
+            if hi < 8 && lo < 16 {
+                let b = hi * 16 + lo
+                // A decoded delimiter must not turn into URL structure.
+                if b == '%' || b == '/' || b == '?' || b == '#' || b == '@' || b == '\\' { return "%" }
+                out.push_byte(b)
+                i += 3
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.to_str() ?? "%"
+}
+
 /// Serialises `scheme://[user[:password]@]host[:port]`; empty when invalid.
 priv fn authority(scheme: str, auth: str) -> str {
     let n = auth.len()
@@ -173,7 +211,7 @@ priv fn authority(scheme: str, auth: str) -> str {
         }
         i += 1
     }
-    let host = lower(auth[start..host_end])
+    let host = lower(decode_host(auth[start..host_end].clone()))
     if host.is_empty() && scheme != "file" { return "" }
     let v6 = host.starts_with("[")
     if v6 && !host.ends_with("]") { return "" }

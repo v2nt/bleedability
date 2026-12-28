@@ -65,3 +65,25 @@ test "truncated and non-ascii markup declarations" {
     for _i in 0..3000 { s.push("<p>x</p>") }
     assert(bleedability.dom.parse(s).nodes.len() > 3000)
 }
+
+test "parse_limited stops at the node limit" {
+    let src = ""
+    for i in 0..100 { src.push("<p>x</p>") }
+    let d = bleedability.dom.parse_limited(src, 10)
+    assert(d.limits == bleedability.types.LIMIT_NODES)
+    assert(d.nodes.len() < 20)
+    assert(bleedability.dom.parse_limited(src, 0).limits == 0)
+    assert(bleedability.dom.parse(src).limits == 0)
+}
+
+test "depth, attribute and formatting caps are reported" {
+    let deep = ""
+    for i in 0..600 { deep.push("<div>") }
+    assert(bleedability.dom.parse(deep).limits == bleedability.types.LIMIT_DEPTH)
+    let fmt = ""
+    for i in 0..30 { fmt.push("<b id=${i}>") }
+    assert(bleedability.dom.parse(fmt).limits == bleedability.types.LIMIT_FORMATTING)
+    let tags = "<body>"
+    for i in 0..300 { tags.push("<body a${i}=1>") }
+    assert(bleedability.dom.parse(tags).limits == bleedability.types.LIMIT_ATTRS)
+}

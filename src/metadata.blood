@@ -4,7 +4,7 @@
 /// article node (`_articleDir`), which only the scorer knows.
 namespace bleedability.metadata
 
-/// Deepest JSON nesting accepted; anything deeper is ignored like invalid JSON.
+/// Deepest JSON nesting decoded; containers below it are read as `null`.
 priv const JSON_DEPTH: u64 = 128
 
 priv struct Ld {
@@ -13,6 +13,7 @@ priv struct Ld {
     excerpt: str = ""
     site_name: str = ""
     date: str = ""
+    limits: u32 = 0
 }
 
 /// Readability _getJSONLD + _getArticleMetadata + _getArticleTitle, plus html lang. Runs before scripts are removed.
@@ -51,6 +52,7 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
         published_time: unescape(published),
         excerpt: unescape(excerpt),
         lang: lang,
+        limits: ld.limits,
     }
 }
 
@@ -532,11 +534,55 @@ priv fn find_article(list: std.json.Value) -> Option<std.json.Value> {
     .None
 }
 
+/// Past the string opening at `i`, or the end.
+priv fn past_string(b: str, i: u64) -> u64 {
+    let n = b.len()
+    loop (j: u64 = i + 1) {
+        if j >= n { break n }
+        if b.byte(j) == '"' { break j + 1 }
+        continue(if b.byte(j) == '\\' { j + 2 } else { j + 1 })
+    }
+}
+
+/// Replaces every container nested deeper than JSON_DEPTH with `null`, without recursing.
+/// The flag says whether anything was dropped.
+priv fn prune(text: str) -> (str, bool) {
+    let out = std.bytes.Bytes.new()
+    let n = text.len()
+    let kept: u64 = 0
+    let depth: u64 = 0
+    let i: u64 = 0
+    let cut = false
+    while i < n {
+        let c = text.byte(i)
+        if c == '"' {
+            i = past_string(text, i)
+            continue
+        }
+        if c == '{' || c == '[' {
+            if depth == JSON_DEPTH {
+                out.push_str(text[kept..i])
+                out.push_str("null")
+                cut = true
+            }
+            depth += 1
+        } else if (c == '}' || c == ']') && depth > 0 {
+            depth -= 1
+            if depth == JSON_DEPTH { kept = i + 1 }
+        }
+        i += 1
+    }
+    if !cut { return (text.clone(), false) }
+    // An unclosed dropped value leaves the document truncated, so it still fails to decode.
+    if depth <= JSON_DEPTH { out.push_str(text[kept..n]) }
+    (out.to_str() ?? "", true)
+}
+
 /// The article object of one JSON-LD script, if it has one.
 priv fn article_of(text: str) -> Option<std.json.Value> {
     let parsed = std.json.Value.Null
     try {
-        parsed = std.json.decode_value_bytes(std.bytes.of_str(strip_cdata(text)), JSON_DEPTH)?
+        parsed = std.json.decode_value_bytes(std.bytes.of_str(text), JSON_DEPTH)?
     } catch {
         std.json.Bad {..} => { return .None }
     }
@@ -611,16 +657,21 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value) -> Ld {
 /// Readability _getJSONLD: the first `application/ld+json` script describing an article.
 priv fn json_ld(d: bleedability.types.Doc) -> Ld {
     let n: u32 = 0
+    let limits: u32 = 0
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "script") && bleedability.arena.attr(d, n, "type") == "application/ld+json" {
-            let found = article_of(bleedability.arena.text_content(d, n))
+            let (text, cut) = prune(strip_cdata(bleedability.arena.text_content(d, n)))
+            if cut { limits |= bleedability.types.LIMIT_JSON }
+            let found = article_of(text)
             let .Some(article) = found else {
                 n = bleedability.arena.next_in(d, 0, n)
                 continue
             }
-            return fields_of(d, article)
+            let ld = fields_of(d, article)
+            ld.limits = limits
+            return ld
         }
         n = bleedability.arena.next_in(d, 0, n)
     }
-    Ld {}
+    Ld { limits: limits }
 }

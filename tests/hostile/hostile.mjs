@@ -196,7 +196,32 @@ cli("cli-dir-overlap", async () => {
 cli("cli-dir-collide", async () => {
   file("c/in/a.html"); file("c/in/a.htm"); file("c/in/B.html"); file("c/in/b.htm");
   const r = await expect(["--dir", "c/in", "--out", "c/out"], 1);
-  check((r.err.match(/already produced/g) ?? []).length === 2, "collision not reported: " + r.err.slice(0, 200));
+  check((r.err.match(/would produce/g) ?? []).length === 4, "collision not reported: " + r.err.slice(0, 200));
+  check(!fs.existsSync(path.join(TMP, "c/out/a.md")) && !fs.existsSync(path.join(TMP, "c/out/B.md")), "colliding output written");
+});
+cli("cli-out-is-input", async () => {
+  const f = file("s/in.html"), body = fs.readFileSync(f, "utf8");
+  for (const o of ["s/in.html", "s/./in.html", f]) await expect(["s/in.html", "--out", o], 2);
+  if (process.platform === "win32") await expect(["s/in.html", "--out", "S/IN.HTML"], 2);
+  fs.linkSync(f, path.join(TMP, "s/hard.md"));
+  await expect(["s/in.html", "--out", "s/hard.md"], 2);
+  check(fs.readFileSync(f, "utf8") === body, "input overwritten");
+});
+cli("cli-no-clobber-manifest", async () => {
+  file("n/in/a.html"); file("n/in/b.html"); file("n/out/a.md", "keep");
+  await expect(["--dir", "n/in", "--out", "n/out", "--no-clobber", "--manifest", "n/m.json"], 1);
+  const m = JSON.parse(fs.readFileSync(path.join(TMP, "n/m.json"), "utf8"));
+  check(m.written.length === 1 && m.failed.length === 1 && m.skipped.length === 0, "manifest: " + JSON.stringify(m));
+  check(fs.readFileSync(path.join(TMP, "n/out/a.md"), "utf8") === "keep", "clobbered");
+});
+cli("cli-budgets-charset", async () => {
+  check((await expect(["--max-bytes", "10"], 1, doc(""))).err.includes("--max-bytes"), "byte budget");
+  check((await expect([file("m/a.html"), "--max-bytes", "10"], 1)).err.includes("--max-bytes"), "file byte budget");
+  check((await expect(["--max-nodes", "5"], 1, doc(""))).err.includes("--max-nodes"), "node budget");
+  const sjis = Buffer.concat([Buffer.from("<meta charset=Shift_JIS><p>"), Buffer.from([0x93, 0xfa]), Buffer.from("</p>")]);
+  check((await expect([], 0, sjis)).err.includes("unsupported charset"), "no charset warning");
+  await expect(["--strict", "--metadata-only"], 1, "");
+  await expect(["--strict", "--char-threshold", "0"], 1, "");
 });
 
 const t0 = Date.now(), failed = [], times = [];

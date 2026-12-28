@@ -73,6 +73,13 @@ priv fn field(mut out: std.bytes.Bytes, key: str, value: str) {
     }
 }
 
+/// `s` as a JSON string literal.
+pub fn json_string(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    quoted(mut out, s)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
 /// Appends `s` as a JSON string literal.
 priv fn quoted(mut out: std.bytes.Bytes, s: str) {
     out.push_byte(34)

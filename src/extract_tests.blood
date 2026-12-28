@@ -13,7 +13,7 @@ test "empty document is not ok" {
 test "metadata only keeps metadata" {
     let o = bleedability.types.Options { metadata_only: true }
     let a = bleedability.extract.extract("<html lang=\"fr\"><head><title>A page title for testing</title></head><body></body></html>", o)
-    assert a.ok
+    assert !a.ok
     assert a.lang == "fr"
     assert a.title == "A page title for testing"
 }
@@ -97,4 +97,59 @@ test "soup never crashes or leaves active markup" (seed: u64, mut t: std.Tape) {
     let one = bleedability.serialize_html.render(again, 0)
     assert !one.contains("<script")
     assert bleedability.render.json(a, false).len() > 0
+}
+
+test "zero threshold means the default and no text is not ok" {
+    let zero = bleedability.types.Options { char_threshold: 0 }
+    assert !bleedability.extract.extract("", zero).ok
+    let meta = bleedability.types.Options { char_threshold: 0, metadata_only: true }
+    assert !bleedability.extract.extract("<title>Only a title here</title>", meta).ok
+}
+
+test "metadata only matches the full selection" {
+    let html = "<body><div dir=\"rtl\"><p class=\"byline\">By Someone</p><p>A paragraph long enough to be the excerpt of this page.</p></div></body>"
+    let full = run(html)
+    let meta = bleedability.extract.extract(html, bleedability.types.Options { metadata_only: true })
+    assert meta.ok == full.ok
+    assert meta.byline == full.byline
+    assert meta.excerpt == full.excerpt
+    assert meta.dir == full.dir
+    assert meta.content.is_empty() && meta.text_content.is_empty()
+}
+
+test "only requested outputs are built" {
+    let o = bleedability.types.Options { outputs: bleedability.types.OUT_TEXT }
+    let a = bleedability.extract.extract("<p>Some words in a paragraph.</p>", o)
+    assert a.ok && !a.text.is_empty()
+    assert a.content.is_empty() && a.markdown.is_empty()
+}
+
+test "node budget yields a limit, not an article" {
+    let a = bleedability.extract.extract("<p>a</p><p>b</p><p>c</p>", bleedability.types.Options { max_nodes: 2 })
+    assert !a.ok
+    assert (a.limits & bleedability.types.LIMIT_NODES) != 0
+}
+
+test "reading time counts words at block boundaries" {
+    let html = ""
+    for _ in 0..201 {
+        html.push("<p>word</p>")
+    }
+    assert run(html).reading_time_min == 2
+}
+
+test "reading time ignores punctuation and splits on wide punctuation" {
+    assert bleedability.extract.reading_time("— ... !") == 0
+    let dashes = ""
+    for _ in 0..200 {
+        dashes.push("word - ")
+    }
+    assert bleedability.extract.reading_time(dashes) == 1
+    let mixed = ""
+    for _ in 0..100 {
+        mixed.push("one。two ")
+    }
+    assert bleedability.extract.reading_time(mixed) == 1
+    mixed.push("日本")
+    assert bleedability.extract.reading_time(mixed) == 2
 }

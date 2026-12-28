@@ -19,3 +19,9 @@ test "arena links, moves and text" {
     assert !has_attr(d, b, "class")
     assert js_len("a\u{e9}\u{1F600}") == 4
 }
+
+test "spaced text separates blocks but not inline elements" {
+    let d = bleedability.dom.parse("<div><p>a<b>b</b></p>c<br>d<p>e</p></div>")
+    let words = bleedability.arena.normalize(bleedability.arena.spaced_text(d, bleedability.arena.by_tag(d, 0, "div")[0]))
+    assert words == "ab c d e"
+}

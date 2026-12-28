@@ -269,3 +269,33 @@ pub fn js_len(s: str) -> u64 {
     }
     k
 }
+
+priv fn breaks_words(tag: str) -> bool {
+    match tag {
+        "address" | "article" | "aside" | "blockquote" | "body" | "br" | "caption" | "dd" | "details" | "dialog" | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hr" | "img" | "li" | "main" | "nav" | "ol" | "p" | "pre" | "section" | "summary" | "table" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "ul" => true,
+        _ => false,
+    }
+}
+
+/// `text_content` with a space at each block boundary, for counting words.
+pub fn spaced_text(d: bleedability.types.Doc, root: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = root
+    loop {
+        let i = n.to_u64()
+        if breaks_words(d.nodes[i].tag) { out.push_byte(32) }
+        if is_text(d, n) { out.push_str(d.nodes[i].text) }
+        if d.nodes[i].first != bleedability.types.NONE {
+            n = d.nodes[i].first
+            continue
+        }
+        loop {
+            if breaks_words(d.nodes[n.to_u64()].tag) { out.push_byte(32) }
+            if n == root || d.nodes[n.to_u64()].next != bleedability.types.NONE { break }
+            n = d.nodes[n.to_u64()].parent
+        }
+        if n == root { break }
+        n = d.nodes[n.to_u64()].next
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
