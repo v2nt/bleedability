@@ -542,12 +542,20 @@ priv struct Feed {
     at: u64 = 0
 }
 
+priv const KEEP_BYTES: u64 = 4194304
+
 /// Reads up to `most` more bytes; false at the end of input.
 priv fn more(mut f: Feed, most: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
     if f.at > 0 {
         let rest = std.bytes.Bytes.new()
         rest.push_bytes(f.buf.view_of()[f.at..f.buf.len()])
-        f.buf = rest
+        // The buffer serves every page; only one grown by a huge page is given back.
+        if f.buf.len() > KEEP_BYTES {
+            f.buf = rest
+        } else {
+            f.buf.clear()
+            f.buf.push_bytes(rest.view_of())
+        }
         f.at = 0
     }
     std.sys.Stdio.read_in_max(mut f.buf, most)? > 0

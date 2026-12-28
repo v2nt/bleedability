@@ -15,6 +15,13 @@ pub fn new_element(mut d: bleedability.types.Doc, tag: str) -> u32 {
 }
 
 /// Appends a detached text node and returns its id.
+/// `new_text` for a text the caller gives up.
+pub fn new_text_of(mut d: bleedability.types.Doc, move text: str) -> u32 {
+    let id = d.nodes.len().to_u32()
+    d.nodes.push(bleedability.types.Node { kind: .Text, text: move text })
+    id
+}
+
 pub fn new_text(mut d: bleedability.types.Doc, text: str) -> u32 {
     let id = d.nodes.len().to_u32()
     d.nodes.push(bleedability.types.Node { kind: .Text, text: text.clone() })
