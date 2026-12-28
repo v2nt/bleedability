@@ -1230,22 +1230,48 @@ test "a section or article for screen readers only is left out" {
     }
 }
 
-test "a short invitation to a newsletter inside the article is left out" {
-    let block = "<div class=\"box\"><h3>Harbour letters</h3><p>Get the harbour newsletter every Friday.</p><p>PROMISE of fresh news.</p></div>"
-    let text = "${prose("Main")}${prose("More")}$block${prose("Next")}"
-    let a = run("<html><head><title>The harbour at dawn</title></head><body><article>$text</article></body></html>")
-    assert !a.text_content.contains("PROMISE")
-    assert a.text_content.contains("Main paragraph number 4")
-    assert a.text_content.contains("Next paragraph number 0")
-    assert run_compat("<html><head><title>The harbour at dawn</title></head><body><article>$text</article></body></html>").text_content.contains("PROMISE")
+/// An article of sixteen paragraphs with `block` in the middle.
+priv fn around(block: str) -> str {
+    let half = "${prose("Main")}${prose("More")}"
+    run("<html><head><title>The harbour at dawn</title></head><body><article>$half$block${prose("Next")}<p>The last words of the page.</p></article></body></html>").text_content.clone()
 }
 
-test "text about newsletters is not an invitation" {
-    let block = "<div class=\"box\"><p>Get the harbour newsletter every Friday.</p><p>PROMISE of fresh news.</p></div>"
-    let titled = run("<html><head><title>How to write a newsletter people read</title></head><body><article>${prose("Main")}${prose("More")}$block${prose("Next")}</article></body></html>")
-    assert titled.text_content.contains("PROMISE")
-    for line in ["Get a newsletter going before the shop opens, because the first readers are the ones who will tell their friends.", "Join the mailing list?", "The harbour newsletter began in 1950."] {
-        let a = run("<html><head><title>The harbour at dawn</title></head><body><article>${prose("Main")}${prose("More")}<div><p>$line</p><p>KEPT with it.</p></div>${prose("Next")}</article></body></html>")
-        assert a.text_content.contains("KEPT with it")
+test "article text that mentions a mailing list or newsletter stays" {
+    let help = around("<section><h2>Getting help</h2><p>Report bugs in the tracker. For questions, <a href=/list>join the mailing list</a> or visit the chat room.</p></section>")
+    assert help.contains("Getting help") && help.contains("Report bugs in the tracker") && help.contains("join the mailing list")
+    assert around("<div><p>The pier closed in 1950 after the great storm took its roof.</p><p>Subscribe to our newsletter.</p></div>").contains("The pier closed in 1950")
+    assert around("<div><figure><img src=/pier.jpg width=600 height=400><figcaption>The pier in winter</figcaption></figure><p>Sign up for our newsletter</p></div>").contains("The pier in winter")
+    let steps = around("<div><ol><li>Open the shop</li><li>Get people on your mailing list</li><li>Write to them</li></ol></div>")
+    assert steps.contains("Get people on your mailing list") && steps.contains("Open the shop")
+    let cells = around("<div><table><tr><th>Plan</th><th>What you can do</th></tr><tr><td>Free</td><td>Receive email updates</td></tr><tr><td>Paid</td><td>Call the harbour office</td></tr></table></div>")
+    assert cells.contains("Receive email updates") && cells.contains("Call the harbour office")
+}
+
+test "compat: literal text inside a drawing or formula is written as text when read again" {
+    for tag in ["xmp", "noembed", "noframes"] {
+        let a = run_compat("<title>Rivers and towns here</title><div class=sidebar><p>a<svg><${tag}>one &lt;/svg&gt;&lt;i&gt; two</${tag}></svg> tail text</p>")
+        assert a.text_content == "aone </svg><i> two tail text"
     }
+    assert run_compat("<title>Rivers and towns here</title><div class=sidebar><p>a<math><xmp>one &lt;/math&gt;&lt;i&gt; two</xmp></math> tail text</p>").text_content == "aone </math><i> two tail text"
+    // An HTML element inside `foreignObject` keeps its literal text.
+    assert run_compat("<title>Rivers and towns here</title><div class=sidebar><p>a<svg><foreignObject><xmp>one &lt; two</xmp></foreignObject></svg> tail text</p>").text_content == "aone &lt; two tail text"
+}
+
+test "compat: a line break in HTML inside a drawing or formula stays one when read again" {
+    let html = reread("<svg><foreignObject>one<br>two</foreignObject></svg>text")
+    assert html.split("<br>").len() == 2
+    for page in ["<svg><desc>one<br>two</desc></svg>text", "<svg><title>one<br>two</title></svg>text", "<math><mtext>one<br>two</mtext></math>text", "<math><annotation-xml encoding=\"text/html\">one<br>two</annotation-xml></math>text"] {
+        assert reread(page).split("<br>").len() == 2
+    }
+}
+
+test "compat: a second reading that passes the node limit is reported" {
+    let body = "<p>w<b><i><u><br><br>one<br><br>two<br><br>three<br><br>four</u></i></b></p>".repeat(3)
+    let page = "<title>Rivers and towns here</title><div class=sidebar>$body"
+    for most in [58u64, 70, 82] {
+        let o = bleedability.types.Options { max_nodes: most, tune: bleedability.types.Tune { compat: true } }
+        assert (bleedability.extract.extract(page, o).limits & bleedability.types.LIMIT_NODES) != 0
+    }
+    let o = bleedability.types.Options { max_nodes: 5000, tune: bleedability.types.Tune { compat: true } }
+    assert (bleedability.extract.extract(page, o).limits & bleedability.types.LIMIT_NODES) == 0
 }

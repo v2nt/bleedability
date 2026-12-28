@@ -1115,44 +1115,6 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
-/// Words an invitation to get mail starts with, and those that name the mail.
-priv const INVITES: str = "subscribe|sign up|sign-up|signup|join |get |receive |straight to |delivered |abonnieren|abonnez|inscrivez|suscr|iscriviti"
-priv const MAILS: str = "newsletter|your inbox|email updates|mailing list|news briefing"
-
-/// Whether `text` is a short invitation to get mail. A question or a sentence that goes on is prose.
-priv fn invites_to_mail(text: str) -> bool {
-    let t: view str = text.trim()
-    if t.len() < 10 || t.len() > 90 || t.ends_with("?") || t.ends_with(":") || t.ends_with(",") { return false }
-    let l = bleedability.heuristics.lower(t)
-    let starts = false
-    for w in INVITES.split("|") { if l.starts_with(w) { starts = true } }
-    starts && bleedability.heuristics.has_any(l, MAILS)
-}
-
-/// Drops a small block that invites to a newsletter, also when its form is elsewhere or gone already. A page
-/// about newsletters keeps its text, and so does one that is hardly longer than the block.
-priv fn drop_mail_invites(mut d: bleedability.types.Doc, article: u32, title: str) {
-    if bleedability.heuristics.contains_any_case(title, "newsletter") || bleedability.heuristics.contains_any_case(title, "subscri") { return }
-    let found: Vec<u32> = []
-    let n = article
-    while n != bleedability.types.NONE && found.len() < SMALL {
-        if bleedability.arena.is_text(d, n) && invites_to_mail(d.nodes[n.to_u64()].text) { found.push(n) }
-        n = bleedability.arena.next_in(d, article, n)
-    }
-    if found.is_empty() || text_shorter_than(d, article, 1600) { return }
-    for text in found {
-        let block = bleedability.types.NONE
-        let p = bleedability.arena.parent(d, text)
-        let up: u64 = 0
-        while p != article && p != bleedability.types.NONE && up < 8 && text_shorter_than(d, p, 400) {
-            if bleedability.arena.is_any(d, p, "|div|form|section|aside|") && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
-            up += 1
-            p = bleedability.arena.parent(d, p)
-        }
-        if block != bleedability.types.NONE { bleedability.arena.detach(mut d, block) }
-    }
-}
-
 /// A small subtree made only of figures and their captions, with no more links than images.
 priv fn is_figure_only(d: bleedability.types.Doc, root: u32, max_links: u64) -> bool {
     let figures: u64 = 0
@@ -1309,7 +1271,6 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         cards = teaser_cards(d, article)
         promote_lazy_sources(mut d, article)
         drop_signup_blocks(mut d, article)
-        drop_mail_invites(mut d, article, title)
         drop_named_furniture(mut d, article)
         drop_orphan_labels(mut d, article)
     }
