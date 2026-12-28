@@ -84,6 +84,47 @@ priv struct Replies {
     count: u64 = 0
     total: u64 = 0
     until: u64 = 0
+    /// Place of the first block, and the block with the most text.
+    first: u64 = 0
+    longest: u32 = 0
+}
+
+/// The child block (or custom element) that holds most of the text of `n`, or NONE.
+priv fn main_child(d: bleedability.types.Doc, text: Vec<u64>, n: u32) -> u32 {
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if text[c.to_u64()] * 2 > text[n.to_u64()] && (bleedability.arena.is_any(d, c, "|div|section|article|li|ol|ul|td|tr|tbody|table|") || bleedability.arena.tag_of(d, c).contains("-")) { return c }
+        c = bleedability.arena.next_element(d, c)
+    }
+    bleedability.types.NONE
+}
+
+/// What the replies of `kind` answer: a block ahead of them of the same tag and classes as the ones around
+/// their own text. An article is not written in the blocks of its comments. Together they hold a third of the
+/// text of the page or more. NONE without one.
+priv fn opening_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>, size: Vec<u64>, kind: Replies) -> u32 {
+    // The blocks around the text of the longest reply, of which the innermost 8 are tried.
+    let around: Vec<u32> = []
+    let at = main_child(d, text, kind.longest)
+    while at != bleedability.types.NONE {
+        if !bleedability.heuristics.is_blank(bleedability.arena.attr(d, at, "class")) { around.push(at) }
+        at = main_child(d, text, at)
+    }
+    let k = around.len()
+    let last: u64 = if k > 8 { k - 8 } else { 0 }
+    while k > last {
+        k -= 1
+        let tag: view str = bleedability.arena.tag_of(d, around[k])
+        let class: view str = bleedability.arena.attr(d, around[k], "class")
+        for i in 1..kind.first {
+            let c = order[i]
+            if text[c.to_u64()] >= 20 && bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == tag && bleedability.arena.attr(d, c, "class") == class && i + size[c.to_u64()] <= kind.first {
+                if (text[c.to_u64()] + kind.total) * 3 >= text[order[0].to_u64()] { return c }
+                break
+            }
+        }
+    }
+    bleedability.types.NONE
 }
 
 /// Marked as a comment or an answer in schema.org terms.
@@ -131,23 +172,32 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
         while at < kinds.len() && !(kinds[at].tag == tag && kinds[at].class == class) { at += 1 }
         if at == kinds.len() {
             if at == 32 { continue }
-            kinds.push(Replies { tag: tag, class: class })
+            kinds.push(Replies { tag: tag, class: class, first: i, longest: c })
         }
         if i < kinds[at].until { continue }
         kinds[at].until = i + size[c.to_u64()]
         kinds[at].count += 1
         kinds[at].total += text[c.to_u64()]
+        if text[c.to_u64()] > text[kinds[at].longest.to_u64()] { kinds[at].longest = c }
     }
     let best = kinds.len()
     let least: u64 = if d.tune.keep_comments { 1 } else { 4 }
     for i in 0..kinds.len() {
         if kinds[i].count >= least && (best == kinds.len() || kinds[i].total > kinds[best].total) { best = i }
     }
+    let opening = bleedability.types.NONE
+    if best < kinds.len() { opening = opening_post(d, order, text, size, kinds[best]) }
+    for i in 0..kinds.len() {
+        if opening == bleedability.types.NONE {
+            opening = opening_post(d, order, text, size, kinds[i])
+            if opening != bleedability.types.NONE { best = i }
+        }
+    }
     if best == kinds.len() { return bleedability.types.NONE }
     let total = kinds[best].total
     // A long text beside the replies is an article with comments unless they dwarf it.
     let rest = text[page.to_u64()] - total
-    if !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
+    if opening == bleedability.types.NONE && !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
     let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let until: u64 = 0
     let story: u64 = 0
@@ -176,14 +226,39 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     // Asked to keep comments, the article is most of what is beside them.
     let beside: u64 = if d.tune.keep_comments && rest / 2 > 80 { rest / 2 } else { 80 }
     let a = root
-    while a != page && bleedability.arena.parent(d, a) != page {
+    while a != page && bleedability.arena.parent(d, a) != page && !(opening != bleedability.types.NONE && within(d, opening, root)) {
         a = bleedability.arena.parent(d, a)
-        if text[a.to_u64()] - text[root.to_u64()] >= beside {
+        if if opening != bleedability.types.NONE { within(d, opening, a) } else { text[a.to_u64()] - text[root.to_u64()] >= beside } {
             root = a
             break
         }
     }
     if root == page { return bleedability.types.NONE }
+    if opening != bleedability.types.NONE {
+        a = opening
+        while a != page {
+            // More than one, so that no name on the way takes the protection away.
+            held[a.to_u64()] += 2
+            a = bleedability.arena.parent(d, a)
+        }
+        // The wrappers inside a post, whose links would count against them.
+        for i in 0..order.len() {
+            let c = order[i]
+            let post = bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == bleedability.arena.tag_of(d, opening) && bleedability.arena.attr(d, c, "class") == bleedability.arena.attr(d, opening, "class")
+            if !post && !(held[c.to_u64()] == 1 && is_reply_block(d, c)) { continue }
+            // Up to the reply it stands in, when that says little else.
+            a = c
+            while post && a != page && held[a.to_u64()] == 0 {
+                held[a.to_u64()] = 2
+                a = bleedability.arena.parent(d, a)
+            }
+            a = main_child(d, text, c)
+            while a != bleedability.types.NONE && held[a.to_u64()] == 0 {
+                held[a.to_u64()] = 2
+                a = main_child(d, text, a)
+            }
+        }
+    }
     for i in 1..order.len() {
         let c = order[i]
         // Who wrote a reply is told in a block of its own, which gets no protection.
@@ -272,12 +347,23 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
             if !within(d, behind[i], article) { bleedability.arena.append(mut d, article, behind[i]) }
         }
     }
-    if !d.tune.compat {
-        // An article that holds the page's `main` took in the menus around it.
-        let main = only_main(d, article)
-        if main != bleedability.types.NONE { drop_menus(mut d, article, main) }
+    // An article that holds the page's `main` took in the menus around it.
+    let main = if d.tune.compat { bleedability.types.NONE } else { only_main(d, article) }
+    let whole: u64 = 0
+    if main != bleedability.types.NONE {
+        drop_menus(mut d, article, main)
+        whole = bleedability.heuristics.inner_len(d, main)
     }
     bleedability.clean.prep_article(mut d, article, f, title)
+    // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
+    if whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500) {
+        let c = bleedability.arena.first_child(d, article)
+        while c != bleedability.types.NONE {
+            let next = bleedability.arena.next_sibling(d, c)
+            bleedability.arena.detach(mut d, c)
+            c = next
+        }
+    }
 
     if synthetic {
         bleedability.arena.set_attr(mut d, top, "id", "readability-page-1")
@@ -1144,7 +1230,7 @@ priv fn drop_frame(mut d: bleedability.types.Doc, wide: u32, top: u32) {
         }
         let tag: view str = bleedability.arena.tag_of(d, n)
         let framed = tag == "header" || tag == "nav" || ((tag == "div" || tag == "section" || tag == "ul") && named(d, n, "header|navbar|navigation|menu|breadcrumb|masthead|topbar|top-bar|toolbar"))
-        if framed && !within(d, top, n) && bleedability.heuristics.link_density(d, n) >= 0.4 {
+        if framed && !bleedability.heuristics.is_thread(d, n) && !within(d, top, n) && bleedability.heuristics.link_density(d, n) >= 0.4 {
             let next = bleedability.arena.next_skip(d, wide, n)
             bleedability.arena.detach(mut d, n)
             n = next
