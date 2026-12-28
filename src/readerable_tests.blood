@@ -124,3 +124,19 @@ test "issue 887: articles that are not teaser cards still count" {
     // A link left open around the article is not a teaser.
     assert page("<div><a href=\"/x\"><p>${filler(60)}</p><p>${filler(60)}</p></div>", false)
 }
+
+test "an essay parted by double breaks in a font or a cell is readerable, not in compat" {
+    let part = "${filler(12)} <a href=\"/note\">[1]</a> ${filler(12)}<br><br>\n"
+    let essay = "<table><tr><td><font size=\"2\">$part$part$part$part$part</font></td></tr></table>"
+    assert page(essay, false) && !page(essay, true)
+    assert page("<table><tr><td>$part$part$part$part$part</td></tr></table>", false)
+}
+
+test "an index in a font or a cell is not readerable" {
+    let links = ""
+    for i in 0..80 {
+        links = "${links}<a href=\"/${i}.html\">An essay about subject number ${i}</a> with a line on it.<br><br>\n"
+    }
+    assert !page("<table><tr><td><font size=\"2\">$links</font></td></tr></table>", false)
+    assert !page("<table><tr><td>$links</td></tr></table>", false)
+}
