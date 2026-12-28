@@ -107,6 +107,40 @@ test "dir mode refuses page output into its own tree and case-only collisions" {
     }
 }
 
+/// Another process swaps `o/sub` for a link to `ext` once the temporary file in it is finished.
+priv layer std.sys.Fs.Swapped: std.sys.Fs needs { std.sys.Fs } {
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        std.sys.Fs.close(fd)?
+        let staged = try std.sys.Fs.list("o/sub")
+        if staged is .Ok(names) && names.len() > 1 && !std.sys.Fs.exists("o/aside")? {
+            std.sys.Fs.rename("o/sub", "o/aside")?
+            std.sys.Fs.symlink("../ext", "o/sub")?
+        }
+    }
+    ..
+}
+
+test "dir mode refuses links below --out, also ones put there during the run" {
+    for extra in ["--strict", "--no-clobber"] {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+            for d in ["in/sub", "ext", "o"] { std.sys.Fs.make_dir_all(d)? }
+            seed("in/sub/a.html", "<p>text</p>")?
+            seed("ext/a.md", "theirs")?
+            std.sys.Fs.symlink("../ext", "o/sub")?
+            assert run(["--dir", "in", "--out", "o", extra.clone()]) == 1
+            assert std.sys.Fs.read_text("ext/a.md")? == "theirs" && std.sys.Fs.list("ext")?.len() == 1
+        }
+        provide { std.sys.MemFs, std.sys.Fs.Swapped, std.sys.Stdio.Capture } {
+            for d in ["in/sub", "ext", "o"] { std.sys.Fs.make_dir_all(d)? }
+            seed("in/sub/a.html", "<p>text</p>")?
+            seed("ext/kept.md", "theirs")?
+            assert run(["--dir", "in", "--out", "o", extra.clone()]) == 1
+            assert std.sys.Fs.stat("o/sub")?.kind is .Symlink
+            assert std.sys.Fs.list("ext")?.len() == 1
+        }
+    }
+}
+
 test "out refuses to replace its own input" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("d")?

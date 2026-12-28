@@ -322,6 +322,70 @@ try {
     check("link to the output directory is not reported", r.status === 0, r.stderr);
   } else skip("links inside --dir", "cannot create symbolic links");
 
+  // --dir follows no link below --out. Junctions need no privileges on Windows.
+  const outside = () => fs.readdirSync(at_tmp("esc/archive")).join() + read("esc/archive/survey.md");
+  const kind = process.platform === "win32" ? "junction" : "dir";
+  put("esc/in/reports/survey.html", page());
+  put("esc/in/plain.html", page());
+  put("esc/archive/survey.md", "sentinel");
+  fs.mkdirSync(at_tmp("esc/out"));
+  fs.symlinkSync(at_tmp("esc/archive"), at_tmp("esc/out/reports"), kind);
+  for (const extra of [[], ["--no-clobber"]]) {
+    fs.rmSync(at_tmp("esc/out/plain.md"), { force: true });
+    r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", "esc/run.json", ...extra);
+    const report = JSON.parse(read("esc/run.json"));
+    check(`linked folder inside --out is refused ${extra}`, r.status === 1 && outside() === "survey.mdsentinel" && report.failed.length === 1 && report.failed[0].reason.includes("link or junction") && r.stderr.includes("reports") && report.written.length === 1 && exists("esc/out/plain.md"), r.status + r.stderr);
+    fs.rmSync(at_tmp("esc/run.json"));
+  }
+  put("esc/deep/reports/new/survey.html", page());
+  r = run("--dir", "esc/deep", "--out", "esc/out");
+  check("no folder is made behind a link", r.status === 1 && outside() === "survey.mdsentinel", r.status + r.stderr);
+  for (const [name, status] of [["run.json", 1], ["survey.md", 2]]) {
+    r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", `esc/out/reports/${name}`);
+    check(`manifest ${name} behind a link inside --out is refused`, r.status === status && outside() === "survey.mdsentinel", r.status + r.stderr);
+  }
+  fs.mkdirSync(at_tmp("esc/real"));
+  fs.symlinkSync(at_tmp("esc/real"), at_tmp("esc/named"), kind);
+  r = run("--dir", "esc/in", "--out", "esc/named", "--manifest", "esc/named/run.json");
+  check("--out itself may be a link", r.status === 0 && exists("esc/real/reports/survey.md") && exists("esc/real/run.json"), r.status + r.stderr);
+  check("no guard or temporary file is left", ["esc/real", "esc/real/reports", "esc/out"].every(rel => temps(rel).length === 0));
+  fs.mkdirSync(at_tmp("esc/file"));
+  if (link("../archive/survey.md", "esc/file/plain.md", "file")) {
+    r = run("--dir", "esc/in", "--out", "esc/file");
+    check("linked file inside --out is refused", r.status === 1 && outside() === "survey.mdsentinel" && exists("esc/file/reports/survey.md"), r.status + r.stderr);
+  } else skip("linked file inside --out", "cannot create symbolic links");
+
+  // Swaps an output folder for a link and back every few milliseconds, while pages are written to it.
+  const pages = 150;
+  for (let i = 0; i < pages; i++) put(`swap/in/sub/${i}.html`, page());
+  for (let i = 0; i < pages; i++) put(`swap/ext/${i}.md`, "sentinel");
+  const swapper = `const fs = require("fs"); const kind = ${JSON.stringify(kind)}; let n = 0, stop = false;
+    process.stdin.on("data", () => { stop = true; });
+    const go = () => { for (let i = 0; i < 5; i++) { try { fs.renameSync("out/sub", "out/aside"); try { fs.symlinkSync(process.cwd() + "/ext", "out/sub", kind); n++; for (const end = performance.now() + 2; performance.now() < end;); fs.unlinkSync("out/sub"); } finally { fs.renameSync("out/aside", "out/sub"); } } catch {} } if (stop) { console.log(n); process.exit(); } setImmediate(go); }; go();`;
+  let swaps = 0;
+  let unreported = 0;
+  for (let round = 0; round < 6; round++) {
+    fs.rmSync(at_tmp("swap/out"), { recursive: true, force: true });
+    fs.mkdirSync(at_tmp("swap/out/sub"), { recursive: true });
+    const child = spawn(process.execPath, ["-e", swapper], { cwd: at_tmp("swap") });
+    const count = new Promise(done => { let text = ""; child.stdout.on("data", x => { text += x; }); child.on("close", () => done(Number(text))); });
+    await new Promise(done => setTimeout(done, 100));
+    const ended = await new Promise(done => {
+      const p = spawn(bin, ["--dir", "swap/in", "--out", "swap/out", "--manifest", `swap/${round}.json`, ...(round % 2 ? ["--no-clobber"] : [])], { cwd: tmp, timeout: 60000 });
+      p.stderr.resume();
+      p.on("close", done);
+    });
+    child.stdin.write("x");
+    swaps += await count;
+    const report = JSON.parse(read(`swap/${round}.json`));
+    if (report.written.length + report.failed.length !== pages || (report.failed.length > 0) !== (ended === 1)) unreported += 1;
+  }
+  console.log(`swapped a folder for a link ${swaps} times`);
+  check("the swap test swapped", swaps > 0);
+  const hit = fs.readdirSync(at_tmp("swap/ext")).filter(name => !/^\d+\.md$/.test(name) || read(`swap/ext/${name}`) !== "sentinel");
+  check("a folder swapped for a link never redirects a write", hit.length === 0, `${hit.length}: ${hit.slice(0, 5)}`);
+  check("every page of a swapped folder is reported", unreported === 0, unreported);
+
   // Whether two spellings are one file is up to the file system, so ask it.
   for (const [label, first, second] of [["sharp s", "stra\u00dfe", "STRASSE"], ["normalisation", "caf\u00e9", "cafe\u0301"], ["final sigma", "\u03c3", "\u03c2"]]) {
     const base = `merge/${label.replace(" ", "-")}`;
