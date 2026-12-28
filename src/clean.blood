@@ -640,6 +640,8 @@ priv fn strip_heading_links(mut d: bleedability.types.Doc, article: u32) {
                 cur = p
                 p = bleedability.arena.parent(d, p)
             }
+            // An earlier edit link may have taken the wrapper of both with it.
+            if p == bleedability.types.NONE { continue }
             if is_heading(d, p) || has_heading_child(d, p) { bleedability.arena.detach(mut d, cur) }
         } else if href.starts_with("#") && text_shorter_than(d, a, 3) {
             let t = bleedability.arena.inner_text(d, a)
@@ -773,6 +775,42 @@ priv fn drop_mobile_headings(mut d: bleedability.types.Doc, article: u32) {
             if !text_shorter_than(d, h, 200) || !text_shorter_than(d, twin, 200) { continue }
             if !says_the_same(bleedability.arena.inner_text(d, h), bleedability.arena.inner_text(d, twin)) { continue }
             bleedability.arena.detach(mut d, h)
+            break
+        }
+    }
+}
+
+/// What a "... more" or "less" link says, without dots and spaces, or "" for any other link.
+priv fn toggle_word(d: bleedability.types.Doc, a: u32) -> str {
+    if !text_shorter_than(d, a, 24) { return "" }
+    let said = bleedability.heuristics.lower(bleedability.score.js_trim(bleedability.arena.inner_text(d, a))).replace(".", "").replace("…", "")
+    let word = bleedability.score.js_trim(said)
+    if word == "more" || word == "read more" || word == "show more" || word == "see more" { return "more" }
+    if word == "less" || word == "read less" || word == "show less" || word == "see less" { return "less" }
+    ""
+}
+
+/// A caption given twice, cut short with a "... more" link and in full with a "less" link: a page shows
+/// one at a time, so the full one stays, without its link.
+priv fn drop_cut_twins(mut d: bleedability.types.Doc, article: u32) {
+    for a in elements(d, article, "|a|button|") {
+        let block = bleedability.arena.parent(d, a)
+        // Only the last element of its parent, so each block is read once.
+        if block == bleedability.types.NONE || block == article || bleedability.arena.next_element(d, a) != bleedability.types.NONE { continue }
+        if toggle_word(d, a) != "more" || !text_shorter_than(d, block, 2000) { continue }
+        let cut = bleedability.score.js_trim(bleedability.arena.inner_text(d, block))
+        let link = bleedability.score.js_trim(bleedability.arena.inner_text(d, a))
+        if !cut.ends_with(link) { continue }
+        let stem = bleedability.score.js_trim(cut[0..cut.len() - link.len()])
+        if stem.len() < 20 { continue }
+        for twin in [bleedability.arena.prev_element(d, block), bleedability.arena.next_element(d, block)] {
+            if twin == bleedability.types.NONE || !text_shorter_than(d, twin, 8000) { continue }
+            let whole = bleedability.score.js_trim(bleedability.arena.inner_text(d, twin))
+            if whole.len() <= stem.len() || !whole.starts_with(stem) { continue }
+            for b in elements(d, twin, "|a|button|") {
+                if toggle_word(d, b) == "less" { bleedability.arena.detach(mut d, b) }
+            }
+            bleedability.arena.detach(mut d, block)
             break
         }
     }
@@ -1026,6 +1064,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         drop_comment_links(mut d, article)
         drop_title_paragraph(mut d, article, title)
         drop_mobile_headings(mut d, article)
+        drop_cut_twins(mut d, article)
     }
     fix_lazy_images(mut d, article)
     let cards: Vec<(u32, u32)> = []

@@ -599,3 +599,43 @@ test "a closing promotion that opens with a paragraph is dropped" {
     assert !a.content.contains("JOIN")
     assert !a.content.contains("headline number 3")
 }
+
+priv fn filler(topic: str, times: u64) -> str {
+    let s = ""
+    for i in 0..times {
+        s = "${s}<p>The ${topic} report number ${i} explains, in plain words, what happened at the harbour, who was there and why it mattered to the town.</p>"
+    }
+    s
+}
+
+test "two edit links in one heading are both dropped" {
+    let edit = "<span>[<a href=\"/w?action=edit\">change</a> | <a href=\"/w?action=edit&amp;s=1\">change source</a>]</span>"
+    let a = run(page("<div id=\"content\">${filler("first", 5)}<h2>Harbour history${edit}</h2>${filler("second", 5)}</div>"))
+    assert a.content.contains("Harbour history") && !a.content.contains("change")
+}
+
+test "a caption cut short beside its full text is dropped" {
+    let words = "The mayor opens the rebuilt harbour wall on Tuesday morning"
+    let pair = "<div><div class=\"caption-full\"> ${words}, watched by a crowd.<a> less</a></div><div class=\"caption-truncated\"> ${words}<a> ... more</a></div></div>"
+    let a = run(page("<div id=\"content\">${filler("first", 5)}<figure><img src=\"a.jpg\"><figcaption>${pair}</figcaption></figure>${filler("second", 5)}</div>"))
+    assert a.content.contains("watched by a crowd.") && !a.content.contains("more") && !a.content.contains("less")
+}
+
+/// A page without an `article`, so that the scoring alone has to find the text.
+priv fn loose(body: str) -> str { "<html><head><title>Harbour news of the week</title></head><body><div class=\"outer\">${body}</div></body></html>" }
+
+test "a short article does not take in the lists and scraps around it" {
+    let scraps = ""
+    for i in 0..30 {
+        scraps = "${scraps}<li>Section ${i} scores and stats, updated daily</li>"
+    }
+    let teaser = "<ol><li>Our weekly guide to the best walks, gardens and places to eat near the coast, picked by readers and tested by our own staff.</li></ol>"
+    let a = run(loose("<div class=\"wrap\"><div class=\"left\">${teaser}${teaser}<ol>${scraps}</ol></div><div class=\"text\">${filler("only", 4)}</div><div class=\"right\">${teaser}${teaser}</div></div>"))
+    assert a.content.contains("The only report number 3") && !a.content.contains("scores and stats")
+}
+
+test "an author profile above a short post is left out" {
+    let bio = "<li>Born by the sea, the writer has covered harbours, ferries and fishing for twenty years, and lives in the old customs house.</li>"
+    let a = run(loose("<div class=\"single\"><div id=\"profile\"><ol>${bio}${bio}${bio}${bio}${bio}</ol></div><div class=\"text\">${filler("only", 4)}</div></div>"))
+    assert a.content.contains("The only report number 3") && !a.content.contains("customs house")
+}

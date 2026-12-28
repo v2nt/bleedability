@@ -712,6 +712,7 @@ priv fn prefer_titled(mut d: bleedability.types.Doc, f: bleedability.types.Flags
 priv struct Prose {
     long: Vec<u64>
     plain: Vec<u64>
+    text: Vec<u64>
 }
 
 /// Moves up to the smallest ancestor holding nearly all of the page's prose when the winner holds less
@@ -720,7 +721,7 @@ priv struct Prose {
 priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, top: u32) -> u32 {
     // A winner that is a whole story has only other stories beside it.
     if is_story(d, top) { return top }
-    let Prose { long: prose, plain } = measure_prose(d, f, page)
+    let Prose { long: prose, plain, text } = measure_prose(d, f, page)
     let all = prose[page.to_u64()]
     if all < 500 || prose[top.to_u64()] * 3 >= all * 2 || (all - prose[top.to_u64()]) * 4 < plain[top.to_u64()] { return top }
     let a = bleedability.arena.parent(d, top)
@@ -729,6 +730,7 @@ priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: 
         a = bleedability.arena.parent(d, a)
     }
     if !below_body(d, a) || holds_stories(d, a) { return top }
+    if prose[top.to_u64()] * 5 >= all && (prose[a.to_u64()] - prose[top.to_u64()]) * 4 < (text[a.to_u64()] - text[top.to_u64()]) * 3 { return top }
     drop_furniture(mut d, f, a, top)
     if !d.nodes[a.to_u64()].scored { initialize(mut d, a, f) }
     a
@@ -816,7 +818,7 @@ priv fn measure_prose(d: bleedability.types.Doc, f: bleedability.types.Flags, pa
     for i in 0..text.len() {
         plain.push(text[i] - linked[i])
     }
-    Prose { long: prose, plain }
+    Prose { long: prose, plain, text }
 }
 
 /// The characters of `s` with each run of white space counted once.
@@ -835,7 +837,7 @@ pub fn is_furniture(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u
     let tag: view str = bleedability.arena.tag_of(d, n)
     if tag == "nav" || tag == "aside" || tag == "footer" || tag == "form" || tag == "dialog" || tag == "pre" || tag == "script" || tag == "style" || tag == "noscript" { return true }
     if tag != "div" && tag != "section" && tag != "ul" && tag != "ol" { return false }
-    named(d, n, "comment|disqus|reply|related|recirc|promo|share|social|newsletter|subscri|sidebar|teaser|footer|author|bio|advert|sponsor|recommend|popular|trending|cookie|consent|modal|popup")
+    named(d, n, "comment|disqus|reply|related|recirc|promo|share|social|newsletter|subscri|sidebar|teaser|footer|author|bio|advert|sponsor|recommend|popular|trending|cookie|consent|modal|popup|profile")
 }
 
 priv const BOILERPLATE: str = "comment|disqus|related|footer|sidebar|menu"
@@ -1034,7 +1036,7 @@ priv fn merge_split(mut d: bleedability.types.Doc, f: bleedability.types.Flags, 
 /// A substantial prose `div` or `section` ahead of the winner, such as an abstract before the body.
 priv fn is_intro(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u32) -> bool {
     let tag: view str = bleedability.arena.tag_of(d, n)
-    !d.tune.compat && (tag == "div" || tag == "section") && bleedability.heuristics.inner_len(d, n) >= 500 && is_prose_block(d, f, n) && !holds_portrait(d, n)
+    !d.tune.compat && (tag == "div" || tag == "section") && bleedability.heuristics.inner_len(d, n) >= 500 && is_prose_block(d, f, n) && !named(d, n, "profile|masthead") && !holds_portrait(d, n)
 }
 
 /// Whether `n` shows an author's picture, which marks a byline box rather than an introduction.
