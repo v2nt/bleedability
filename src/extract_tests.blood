@@ -1055,3 +1055,96 @@ test "compat: a table in a paragraph ends it when the page is read again" {
     assert a.text_content.contains("Number of pictures: 12")
     assert a.excerpt == "add a new case"
 }
+
+priv fn run_at(html: str, url: str, compat: bool) -> bleedability.types.Article {
+    bleedability.extract.extract(html, bleedability.types.Options { url: url.clone(), tune: bleedability.types.Tune { compat: compat } })
+}
+
+test "a footnote is found by its decoded address and by its role" {
+    let page = "<html><body><article>${prose("Main")}<p>A claim, with support<a role=\"doc-noteref\" href=\"#REF\">1</a>, stands here.</p>${prose("Next")}DEF</article></body></html>"
+    let list = "<section role=\"doc-endnotes\"><ol><li id=\"fn:one\"><p>The source says so, plainly.</p></li></ol></section>"
+    for to in ["fn:one", "fn%3Aone"] {
+        assert run(page.replace("REF", to).replace("DEF", list)).markdown.contains("[^1]: The source says so")
+    }
+    for tag in ["aside", "div", "section", "p"] {
+        let def = "<$tag id=\"item7\" role=\"doc-footnote\">The source says so, plainly.</$tag>"
+        assert run(page.replace("REF", "item7").replace("DEF", def)).markdown.contains("[^1]: The source says so")
+    }
+}
+
+test "streamed text named a commentary is kept, related articles are not" {
+    let page = "<html><body><article>${prose("Main")}<template id=\"B:0\"></template>${prose("Next")}</article><div hidden id=\"S:0\"><div class=\"NAME\">${prose("Streamed")}</div></div></body></html>"
+    for name in ["analysis", "editorial-commentary", "weather-unrelated-to-fiction"] {
+        assert run(page.replace("NAME", name)).text_content.contains("Streamed paragraph number 0")
+    }
+    for name in ["related-articles", "relatedPosts", "post-comments", "newsletter-signup"] {
+        assert !run(page.replace("NAME", name)).text_content.contains("Streamed")
+    }
+}
+
+test "a block named a commentary is not taken for comments" {
+    let page = "<html><body><article>${prose("Main")}<div class=\"editorial-commentary\">${prose("Said")}</div>${prose("Next")}</article></body></html>"
+    assert run(page).text_content.contains("Said paragraph number 0")
+    assert !run_compat(page).text_content.contains("Said")
+}
+
+test "each shadow host fills its own slots" {
+    let inner = "<x-inner><template shadowrootmode=\"open\"><blockquote><slot name=\"details\"></slot></blockquote></template><p slot=\"details\">INNER words, said in full.</p></x-inner>"
+    let outer = "<x-outer><template shadowrootmode=\"open\"><div>$inner</div><h2>Below</h2><slot name=\"details\"></slot></template><p slot=\"details\">OUTER words, said in full.</p></x-outer>"
+    let html = run("<html><body><article>${prose("Main")}$outer</article></body></html>").content
+    let quote = html.find("<blockquote>") ?? 0
+    let below = html.find("Below") ?? 0
+    assert quote > 0
+    assert (html.find("INNER") ?? 0) > quote
+    assert (html.find("INNER") ?? 0) < below
+    assert (html.find("OUTER") ?? 0) > below
+    // A slot can itself stand in the slot of another host.
+    let pass = "<x-outer><template shadowrootmode=\"open\"><x-inner><template shadowrootmode=\"open\"><blockquote><slot name=\"b\"></slot></blockquote><h2>Below</h2></template><slot name=\"a\" slot=\"b\"></slot></x-inner></template><p slot=\"a\">HANDED on, said in full.</p></x-outer>"
+    let handed = run("<html><body><article>${prose("Main")}$pass</article></body></html>").content
+    assert (handed.find("HANDED") ?? 9999999) < (handed.find("Below") ?? 0)
+}
+
+test "a base in a shadow tree is not the page's" {
+    let root = "<x-a><template shadowrootmode=\"open\"><base href=\"https://example.test/shadow/\"><p>x</p></template></x-a>"
+    let html = "<html><head><title>T</title><meta property=\"og:image\" content=\"gauge.jpg\"></head><body>$root<article>${prose("Main")}<p><a href=\"notes.html\">Notes</a></p></article></body></html>"
+    let a = run_at(html, "https://example.test/edition/today.html", false)
+    assert a.image == "https://example.test/edition/gauge.jpg"
+    assert a.content.contains("https://example.test/edition/notes.html")
+}
+
+test "json-ld authors are found through references" {
+    let page = "<html><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"NewsArticle\",\"headline\":\"T\",\"author\":AUTHOR},{\"@type\":\"Person\",\"@id\":\"#anne\",\"name\":\"Anne Example\"}]}</script></head><body><article>${prose("Main")}</article></body></html>"
+    for author in ["{\"@id\":\"#anne\"}", "{\"@id\":\"#anne\",\"url\":\"https://example.test/anne\"}", "[{\"@id\":\"#gone\"},{\"@id\":\"#anne\"}]"] {
+        assert run(page.replace("AUTHOR", author)).byline == "Anne Example"
+    }
+}
+
+test "srcset addresses are found whatever the descriptor" {
+    let page = "<html><body><article>${prose("Main")}<p>See<img src=\"q.jpg\" srcset=\"SET\"></p>${prose("Next")}</article></body></html>"
+    let at = "https://example.test/edition/today.html"
+    let to = "https://example.test/edition/"
+    assert run_at(page.replace("SET", "close.jpg 1e0x, wide,1.jpg 100w 50h, d.jpg"), at, false).content.contains("srcset=\"${to}close.jpg 1e0x, ${to}wide,1.jpg 100w 50h, ${to}d.jpg\"")
+    // Readability's pattern takes the exponent and a capital width for addresses.
+    assert run_at(page.replace("SET", "close.jpg 1e0x, wide.jpg 2x"), at, true).content.contains("srcset=\"close.jpg ${to}1e0x, ${to}wide.jpg 2x\"")
+    assert run_at(page.replace("SET", "close.jpg 100W, wide.jpg 2x"), at, true).content.contains("srcset=\"close.jpg ${to}100W, ${to}wide.jpg 2x\"")
+    assert run_at(page.replace("SET", "close.jpg\u{a0}2x"), at, true).content.contains("srcset=\"${to}close.jpg&nbsp;2x\"")
+}
+
+test "comments in an aside are kept when asked for" {
+    let block = "<aside class=\"comments\"><h2>Comments</h2>${remarks(3)}</aside>"
+    for page in ["<article>${prose("Main")}$block</article>", "<article>${prose("Main")}</article>$block"] {
+        let a = run_keeping("<html><body>$page</body></html>")
+        assert a.text_content.contains("Main paragraph number 0")
+        assert a.text_content.contains("Remark number 2")
+        assert !run("<html><body>$page</body></html>").text_content.contains("Remark number 2")
+    }
+}
+
+test "a section or article for screen readers only is left out" {
+    for tag in ["div", "section", "article"] {
+        let label = "<$tag class=\"sr-only\"><h3>For listeners</h3><p>HIDDEN words that only a screen reader speaks.</p></$tag>"
+        let a = run("<html><body><article>${prose("Main")}$label${prose("Next")}</article></body></html>")
+        assert !a.text_content.contains("HIDDEN words")
+        assert a.text_content.contains("Next paragraph number 4")
+    }
+}

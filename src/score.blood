@@ -34,7 +34,7 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
         let said = bleedability.heuristics.lower(js_trim(bleedability.arena.inner_text(d, n)))
         return said.starts_with("skip to ") || said.starts_with("skip navigation")
     }
-    if !bleedability.arena.is_any(d, n, "|div|span|p|ul|details-menu|") { return false }
+    if !bleedability.arena.is_any(d, n, "|div|span|p|ul|details-menu|section|article|") { return false }
     let hint = role == "tooltip"
     let hidden = false
     for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
@@ -46,7 +46,7 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     let seen: u64 = 0
     while c != bleedability.types.NONE {
         seen += 1
-        if seen > 64 || bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|img|table|pre|math|") { return false }
+        if seen > 64 || bleedability.arena.is_any(d, c, if hidden { "|img|table|pre|math|" } else { "|h1|h2|h3|h4|h5|h6|img|table|pre|math|" }) { return false }
         c = bleedability.arena.next_in(d, n, c)
     }
     // A hint is short; a tooltip with a whole paragraph describes something, as in a calendar of events.
@@ -343,6 +343,8 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
             let name = "readability-thread ${bleedability.arena.attr(d, c, "class")}"
             bleedability.arena.set_attr(mut d, c, "class", name)
+            // Comments that were asked for are no aside, which cleaning removes.
+            if d.tune.keep_comments && bleedability.arena.is_tag(d, c, "aside") { bleedability.arena.set_tag(mut d, c, "section") }
         }
     }
     root
@@ -896,7 +898,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
         let class_name: view str = bleedability.arena.attr(d, node, "class")
-        let match_string = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
+        let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
+        let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
             node = remove_and_next(mut d, node)
             continue
@@ -1945,7 +1948,8 @@ priv fn names_notes(d: bleedability.types.Doc, n: u32) -> bool {
     for t in class_name.split(" ") {
         if t == "footnote" || t == "footnotes" { return true }
     }
-    false
+    // `notes.mark` found it to be one, by its role perhaps.
+    bleedability.arena.has_attr(d, n, bleedability.notes.DEF)
 }
 
 /// A block named as the article's reference list that holds one.

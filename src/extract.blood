@@ -72,11 +72,13 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
     if !opts.url.is_empty() {
         let page = bleedability.url.resolve(opts.url, opts.url)
         d.page = page[0..page.find("#") ?? page.len()].clone()
-        d.base = base_of(d, opts.url)
     }
     if !opts.tune.compat {
         if src.contains("S:") { splice_streamed(mut d) }
         flatten_shadow(mut d)
+    }
+    if !opts.url.is_empty() { d.base = base_of(d, opts.url) }
+    if !opts.tune.compat {
         if mode == UNHIDE { unhide(mut d) }
         if mode == NOSCRIPT { open_noscript(mut d) }
         bleedability.codeblocks.mark(mut d)
@@ -461,21 +463,72 @@ priv fn splice_streamed(mut d: bleedability.types.Doc) {
 priv fn is_streamed_extra(d: bleedability.types.Doc, s: u32) -> bool {
     let c = bleedability.arena.first_element(d, s)
     if c == bleedability.types.NONE { return false }
-    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}")
-    bleedability.heuristics.has_any(names, "comment|pingback|recommend|related|sponsor|newsletter")
+    let names = "${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}"
+    let bytes = std.bytes.Bytes.new()
+    // Word by word, `relatedPosts` as two: a commentary is no comment, and "unrelated" is not related.
+    for i in 0..names.len() {
+        let b = names.byte(i)
+        if b >= 'A' && b <= 'Z' && i > 0 && names.byte(i - 1) >= 'a' && names.byte(i - 1) <= 'z' { bytes.push_byte(32) }
+        bytes.push_byte(if b == '-' || b == '_' || b == ':' || b == '/' { 32 } else { b })
+    }
+    for word in bleedability.heuristics.lower(bytes.to_str() ?? "").split_whitespace() {
+        for start in ["pingback", "recommend", "related", "sponsor", "newsletter"] {
+            if word.starts_with(start) { return true }
+        }
+        if word.starts_with("comment") && !word.starts_with("commentar") && !word.starts_with("commentat") { return true }
+    }
+    false
+}
+
+/// The slots of the shadow tree `shadow`, without those of the shadow trees inside it.
+priv fn own_slots(d: bleedability.types.Doc, shadow: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, shadow, shadow)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, bleedability.dom.SHADOW) {
+            n = bleedability.arena.next_skip(d, shadow, n)
+        } else {
+            if bleedability.arena.is_tag(d, n, "slot") { out.push(n) }
+            n = bleedability.arena.next_in(d, shadow, n)
+        }
+    }
+    out
+}
+
+/// Gives a slotted node the slot that its new place asks for: the slot it filled may itself stand in another host.
+priv fn hand_on(mut d: bleedability.types.Doc, n: u32, to: str) -> u32 {
+    if bleedability.arena.is_element(d, n) {
+        if to.is_empty() { bleedability.arena.remove_attr(mut d, n, "slot") } else { bleedability.arena.set_attr(mut d, n, "slot", to) }
+        return n
+    }
+    if to.is_empty() || !bleedability.arena.is_text(d, n) { return n }
+    let span = bleedability.arena.new_element(mut d, "span")
+    bleedability.arena.set_attr(mut d, span, "slot", to)
+    bleedability.arena.append(mut d, span, n)
+    span
 }
 
 /// Declarative shadow DOM: the shadow tree stays in its host and slots take the host's own children.
 /// Children no slot asks for are kept, so no text is lost.
 priv fn flatten_shadow(mut d: bleedability.types.Doc) {
     let roots = bleedability.arena.by_tag(d, 0, bleedability.dom.SHADOW)
-    for i in 0..roots.len() { bleedability.arena.set_tag(mut d, roots[i], "div") }
+    if roots.is_empty() { return }
+    // A `<base>` in a shadow tree is not the page's.
+    let at: u32 = 0
+    while at != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, at, bleedability.dom.SHADOW) {
+            for b in bleedability.arena.by_tag(d, at, "base") { bleedability.arena.detach(mut d, b) }
+            at = bleedability.arena.next_skip(d, 0, at)
+        } else {
+            at = bleedability.arena.next_in(d, 0, at)
+        }
+    }
     let count = if roots.len() < 256 { roots.len() } else { 256 }
     for i in 0..count {
         let shadow = roots[i]
         let host = bleedability.arena.parent(d, shadow)
         if host == bleedability.types.NONE { continue }
-        let slots = bleedability.arena.by_tag(d, shadow, "slot")
+        let slots = own_slots(d, shadow)
         if slots.is_empty() || slots.len() > 32 { continue }
         let light: Vec<u32> = []
         let c = bleedability.arena.first_child(d, host)
@@ -485,6 +538,7 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
         }
         for slot in slots {
             let name = bleedability.arena.attr(d, slot, "name").to_owned()
+            let to = bleedability.arena.attr(d, slot, "slot").to_owned()
             let panel = closed_panel(d, shadow, slot)
             let at = if panel == bleedability.types.NONE { slot } else { panel }
             let p = bleedability.arena.parent(d, at)
@@ -497,11 +551,12 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
                 if wanted != name { continue }
                 if element || !bleedability.score.js_trim(bleedability.arena.text_content(d, n)).is_empty() { filled = true }
                 bleedability.arena.detach(mut d, n)
-                bleedability.arena.insert_before(mut d, p, n, at)
+                bleedability.arena.insert_before(mut d, p, hand_on(mut d, n, to), at)
             }
             if filled { bleedability.arena.detach(mut d, slot) }
         }
     }
+    for i in 0..roots.len() { bleedability.arena.set_tag(mut d, roots[i], "div") }
     // Inline components would otherwise break their sentence, losing its linked words.
     for i in 0..count {
         let host = bleedability.arena.parent(d, roots[i])

@@ -43,6 +43,15 @@ priv fn fragment(d: bleedability.types.Doc, a: u32, page: str) -> str {
     ""
 }
 
+/// The element a fragment names: browsers look for it as written, then percent-decoded.
+priv fn find_id(ids: std.BTreeMap<str, u32>, id: str) -> u32 {
+    let raw = ids.get_cloned(id) ?? bleedability.types.NONE
+    if raw != bleedability.types.NONE || !id.contains("%") { return raw }
+    ids.get_cloned(bleedability.clean.percent_decoded(id)) ?? bleedability.types.NONE
+}
+
+priv fn holds(names: std.BTreeMap<str, ()>, id: str) -> bool { names.contains(id) || (id.contains("%") && names.contains(bleedability.clean.percent_decoded(id))) }
+
 /// 2 for a link marked up as a note reference, 1 for one that is merely superscript, else 0.
 priv fn ref_kind(d: bleedability.types.Doc, a: u32) -> u64 {
     // Word: `#_ftn1`, answered by `#_ftnref1`.
@@ -67,11 +76,24 @@ priv fn is_back(d: bleedability.types.Doc, n: u32) -> bool {
     bleedability.arena.attr(d, n, "role") == "doc-backlink" || bleedability.arena.has_attr(d, n, "data-footnote-backref") || any_word(bleedability.arena.attr(d, n, "class").to_owned(), "|footnote-backref|reversefootnote|footnote-back|footnote-return|mw-cite-backlink|")
 }
 
+/// Whether the page says that `n` is one note, whatever its id is.
+priv fn is_stated_note(d: bleedability.types.Doc, n: u32) -> bool {
+    let kinds = "${bleedability.arena.attr(d, n, "role")} ${bleedability.arena.attr(d, n, "epub:type")}"
+    any_word(kinds, "|doc-footnote|doc-endnote|footnote|endnote|rearnote|")
+}
+
 /// The block that holds the note whose anchor is `target`, or NONE.
 priv fn note_block(d: bleedability.types.Doc, target: u32, id: str, marked: bool) -> u32 {
     let low = id.lower()
     let named = low.contains("note") || low.starts_with("fn") || low.starts_with("_ftn") || low.starts_with("_edn") || low.starts_with("ftn")
     let c = target
+    for _ in 0..CLIMB {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) || bleedability.arena.is_tag(d, c, "body") { break }
+        if is_stated_note(d, c) && !bleedability.arena.is_any(d, c, "|a|span|sup|td|") { return c }
+        if bleedability.arena.is_tag(d, c, "li") { break }
+        c = bleedability.arena.parent(d, c)
+    }
+    c = target
     for _ in 0..CLIMB {
         if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { return bleedability.types.NONE }
         let item = bleedability.arena.is_tag(d, c, "li")
@@ -204,8 +226,8 @@ pub fn mark(mut d: bleedability.types.Doc) {
     for a in links {
         let id = fragment(d, a, page)
         // A link to a reference is the way back from its note.
-        if id.is_empty() || sources.contains(id) { continue }
-        let target = ids.get_cloned(id) ?? bleedability.types.NONE
+        if id.is_empty() || holds(sources, id) { continue }
+        let target = find_id(ids, id)
         if target == bleedability.types.NONE { continue }
         let text = label(bleedability.arena.text_content(d, a))
         let def = note_block(d, target, id, ref_kind(d, a) == 2 || !text.is_empty())
@@ -248,7 +270,7 @@ pub fn mark(mut d: bleedability.types.Doc) {
         if first != bleedability.types.NONE && !bleedability.arena.is_tag(d, def, "li") && label(bleedability.arena.text_content(d, first).trim().replace(".", "")) == key { bleedability.arena.set_attr(mut d, first, BACK, "1") }
         let n = bleedability.arena.next_in(d, def, def)
         while n != bleedability.types.NONE {
-            if is_back(d, n) || (bleedability.arena.is_tag(d, n, "a") && sources.contains(fragment(d, n, page))) {
+            if is_back(d, n) || (bleedability.arena.is_tag(d, n, "a") && holds(sources, fragment(d, n, page))) {
                 bleedability.arena.set_attr(mut d, n, BACK, "1")
                 n = bleedability.arena.next_skip(d, def, n)
             } else {

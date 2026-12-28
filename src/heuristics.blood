@@ -74,6 +74,15 @@ priv fn holds(t: [u8], word: [u8]) -> bool {
     false
 }
 
+/// `names` without the words that only contain the name of page furniture: a commentary is no comment, and
+/// "unrelated" is not related.
+pub fn whole_words(names: str) -> str {
+    if !has_any(names, "ommentar|ommentat|nrelated") { return names.clone() }
+    let low = lower(names)
+    for word in ["commentary", "commentaries", "commentator", "unrelated"] { low = low.replace(word, "words") }
+    low
+}
+
 /// REGEXPS.unlikelyCandidates over class+id text.
 pub fn is_unlikely(s: str) -> bool {
     has_one_case(s, UNLIKELY)
@@ -246,7 +255,7 @@ priv fn name_weight(s: str) -> f64 {
 pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 {
     if !f.weight_classes { return 0.0 }
     let cls: view str = bleedability.arena.attr(d, n, "class")
-    let cw = if d.tune.compat { name_weight(cls) } else { name_weight(scrub_class(cls)) }
+    let cw = if d.tune.compat { name_weight(cls) } else { name_weight(whole_words(scrub_class(cls))) }
     cw + name_weight(bleedability.arena.attr(d, n, "id"))
 }
 
