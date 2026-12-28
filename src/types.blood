@@ -4,6 +4,20 @@ namespace bleedability.types
 /// The null node id.
 pub const NONE: u32 = 4294967295
 
+/// Safety limits that fired, as bits of `limits`.
+pub const LIMIT_DEPTH: u32 = 1
+pub const LIMIT_FORMATTING: u32 = 2
+pub const LIMIT_ATTRS: u32 = 4
+pub const LIMIT_JSON: u32 = 8
+pub const LIMIT_CLEAN: u32 = 16
+pub const LIMIT_NODES: u32 = 32
+
+/// Representations to build, as bits of `Options.outputs`.
+pub const OUT_HTML: u32 = 1
+pub const OUT_MARKDOWN: u32 = 2
+pub const OUT_TEXT: u32 = 4
+pub const OUT_ALL: u32 = 7
+
 @derive(Copy, Eq)
 pub enum Kind {
     Document
@@ -40,6 +54,8 @@ pub struct Node {
 /// A document: node 0 is always the `Document` node.
 pub struct Doc {
     pub nodes: Vec<Node>
+    /// `LIMIT_*` bits hit while building or cleaning this document.
+    pub limits: u32 = 0
 }
 
 /// Readability's three retry flags.
@@ -56,6 +72,10 @@ pub struct Options {
     pub char_threshold: u64 = 500
     pub keep_images: bool = true
     pub metadata_only: bool = false
+    /// `OUT_*` bits; representations left out stay empty in the article.
+    pub outputs: u32 = OUT_ALL
+    /// Most DOM nodes to build; 0 means no limit. Going over it yields no article and `LIMIT_NODES`.
+    pub max_nodes: u64 = 0
 }
 
 /// Page metadata; an empty string means "absent".
@@ -67,6 +87,7 @@ pub struct Metadata {
     pub excerpt: str = ""
     pub lang: str = ""
     pub dir: str = ""
+    pub limits: u32 = 0
 }
 
 pub struct Article {
@@ -87,4 +108,6 @@ pub struct Article {
     pub text: str = ""
     pub content: str = ""
     pub markdown: str = ""
+    /// `LIMIT_*` bits that may have changed the result.
+    pub limits: u32 = 0
 }
