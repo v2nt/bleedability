@@ -68,7 +68,12 @@ priv fn is_childless(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
         if up == bleedability.types.NONE || left == 0 { return true }
         match bleedability.arena.tag_of(d, up) {
             "svg" | "math" => return false,
-            "foreignobject" | "foreignObject" => return true,
+            "foreignobject" | "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext" => return true,
+            "annotation-xml" => {
+                // Its content is HTML with one of these encodings only.
+                let encoding = bleedability.heuristics.lower(bleedability.arena.attr(d, up, "encoding"))
+                if encoding == "text/html" || encoding == "application/xhtml+xml" { return true }
+            },
             _ => {},
         }
         continue(d.nodes[up.to_u64()].parent, left - 1)

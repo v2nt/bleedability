@@ -1275,3 +1275,13 @@ test "compat: a second reading that passes the node limit is reported" {
     let o = bleedability.types.Options { max_nodes: 5000, tune: bleedability.types.Tune { compat: true } }
     assert (bleedability.extract.extract(page, o).limits & bleedability.types.LIMIT_NODES) == 0
 }
+
+test "compat: a line break in a drawing's text is written without an end tag" {
+    for tag in ["desc", "title", "mtext"] {
+        let shell = if tag == "mtext" { "math" } else { "svg" }
+        let page = "<title>Rivers and towns here</title><div class=sidebar><p>a<$shell><$tag>one<br>two</$tag></$shell> tail text</p>"
+        assert run_compat(page).content.contains("<$tag>one<br>two</$tag>")
+    }
+    let math = "<title>Rivers and towns here</title><div class=sidebar><p>a<math><annotation-xml encoding=\"text/html\">one<br>two</annotation-xml></math> tail text</p>"
+    assert run_compat(math).content.contains("one<br>two</annotation-xml>")
+}
