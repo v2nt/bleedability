@@ -120,7 +120,63 @@ test "md listing languages from wrappers, prefixes and known names" {
     assert page("<pre class=\"rust item-decl\">e</pre>", compat()).markdown.contains("\n```\ne\n")
 }
 
+test "md headings drop links to themselves" {
+    let opts = bleedability.types.Options { url: "https://e.example/p?a=1" }
+    let src = "<h2><a href=\"#one\">One</a></h2><p>k</p><h2><a href=\"https://e.example/p?a=1#two\"><code>f()</code></a> <a href=\"https://e.example/p#two\">Else</a></h2><p>See <a href=\"#one\">one</a>.</p>"
+    let a = page(src, opts)
+    assert a.markdown.contains("\n## One\n")
+    assert a.markdown.contains("\n## `f()` [Else](https://e.example/p#two)\n")
+    assert a.markdown.contains("See [one](https://e.example/p?a=1#one).")
+    let c = bleedability.types.Options { url: "https://e.example/p?a=1", tune: bleedability.types.Tune { compat: true } }
+    assert page(src, c).markdown.contains("## [One](https://e.example/p?a=1#one)")
+}
+
+test "md headings keep a closing hash" {
+    assert plain_page("<h2>Learn C #</h2><p>k</p><h3>F#</h3>").contains("## Learn C \\#\n")
+    assert plain_page("<h3>F#</h3>").contains("### F#\n")
+}
+
 test "md without links names an embed" {
     let src = "<p>Watch <iframe src=\"https://www.youtube.com/embed/abc\"></iframe> now.</p>"
     assert page(src, bleedability.types.Options { keep_links: false }).markdown.contains("Watch (iframe) now.")
+}
+
+test "a title is one line of text in both modes" {
+    let p = "<p>The river rose again in the night, and by morning, when the keeper came down, the lower field was gone, the fence with it, and the road.</p>".repeat(6)
+    let cases = [
+        ("[b](javascript:x)", "\\[b\\](javascript:x)", "[b](javascript:x)"),
+        ("&lt;img src=x onerror=y&gt; z", "\\<img src=x onerror=y> z", "<img src=x onerror=y> z"),
+        ("![a](http://t/p.png)", "!\\[a\\](http://t/p.png)", "![a](http://t/p.png)"),
+        ("Learn C #", "Learn C \\#", "Learn C #"),
+        ("One&#10;# two&#13;&#9;*x* `y`\u{85}\u{7f}z", "One # two \\*x\\* \\`y\\` z", "One # two *x* `y` z"),
+    ]
+    for i in 0..cases.len() {
+        let (title, md, plain) = cases[i].clone()
+        titled_as(p, title, md, plain, bleedability.types.Tune {})
+        titled_as(p, title, md, plain, bleedability.types.Tune { compat: true })
+    }
+}
+
+priv fn titled_as(p: str, title: str, md: str, plain: str, tune: bleedability.types.Tune) {
+    let a = bleedability.extract.extract("<html><head><meta property=\"og:title\" content=\"$title\"></head><body><article>$p</article></body></html>", bleedability.types.Options { tune: tune.clone() })
+    assert render(a, .Md, false, Shape { title: true }).starts_with("# $md\n\nThe river")
+    assert render(a, .Text, false, Shape { title: true }).starts_with("$plain\n\nThe river")
+    let out = render(a, .Md, false, Shape { title: true, outline: true })
+    assert out.starts_with("Title: $md\n") && out.contains("\n0: # $md\n")
+}
+
+test "a hostile page title stays text on one line" {
+    for compat in [false, true] {
+        for t in [("[click](javascript:alert(1)) *em* # hash", "[click](javascript:alert(1)) *em* # hash"), ("<script>alert(1)</script><img src=x onerror=alert(2)>", "<script>alert(1)</script><img src=x onerror=alert(2)>"), ("one&#10;two&#13;&#9;three&#7;&#27;[31m", "one two three")] {
+            let (title, plain) = t
+            let a = bleedability.extract.extract("<html><head><title>$title</title></head><body><article>${"<p>The river runs south, past the mill, and turns east again before the bridge near town.</p>".repeat(6)}</article></body></html>", bleedability.types.Options { tune: bleedability.types.Tune { compat } })
+            let text = render(a, .Text, false, Shape { title: true })
+            assert text.starts_with(plain)
+            let md = render(a, .Md, false, Shape { title: true })
+            let line = md[0..md.find("\n") ?? 0]
+            assert line.starts_with("# ") && md[line.len()..line.len() + 5] == "\n\nThe"
+            assert !line.contains(" <") && !line.contains("# <") && !line.contains("><") && !line.contains("# [") && !line.contains(" *")
+            for i in 0..line.len() { assert line.byte(i) >= 32 }
+        }
+    }
 }

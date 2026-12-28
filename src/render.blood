@@ -22,11 +22,11 @@ pub fn render(a: bleedability.types.Article, format: Format, metadata_only: bool
     match format {
         .Json => json(a, false),
         .Md => {
-            let full = titled(a, body(a.ok, a.markdown), "# ", shape)
+            let full = titled(a, body(a.ok, a.markdown), true, shape)
             cut(if shape.outline && a.ok { outline(a, full) } else { full }, shape.max_chars, true)
         },
         .Html => body(a.ok, a.content),
-        .Text => cut(titled(a, body(a.ok, a.text), "", shape), shape.max_chars, false),
+        .Text => cut(titled(a, body(a.ok, a.text), false, shape), shape.max_chars, false),
     }
 }
 
@@ -43,8 +43,10 @@ pub fn extension(format: Format, metadata_only: bool) -> str {
     }
 }
 
-priv fn titled(a: bleedability.types.Article, text: str, mark: str, shape: Shape) -> str {
-    if shape.title && a.ok && !a.title.is_empty() { "$mark${a.title}\n\n$text" } else { text.clone() }
+priv fn titled(a: bleedability.types.Article, text: str, md: bool, shape: Shape) -> str {
+    let title = if md { bleedability.serialize_md.heading_text(a.title) } else { bleedability.serialize_md.plain_line(a.title) }
+    if !shape.title || !a.ok || title.is_empty() { return text.clone() }
+    if md { "# $title\n\n$text" } else { "$title\n\n$text" }
 }
 
 priv fn body(ok: bool, s: str) -> str {
@@ -217,12 +219,15 @@ priv fn outline(a: bleedability.types.Article, full: str) -> str {
 }
 
 priv fn entry(mut out: std.bytes.Bytes, name: str, value: str) {
-    if !value.is_empty() { out.push_str("${name}: ${value.replace("\n", " ").replace("\r", " ")}\n") }
+    let line = bleedability.serialize_md.heading_text(value)
+    if !line.is_empty() { out.push_str("${name}: $line\n") }
 }
 
-/// At most `limit` characters, the closing note included. The cut is at a blank line, or at a line
-/// end when the first block alone is too long, and never inside a listing. Only a limit too small
-/// for the note itself is passed.
+/// At most `limit` characters, the closing note included. The cut is at a blank line outside a
+/// listing. When that would leave out more than half of what fits, as when the first paragraph alone
+/// is too long, the next block is cut between words, or a list or table between its lines. A note
+/// that would take more than half of the limit is left out, and when not even a word fits, the text
+/// is cut between characters. Of a listing at the very start only the note is left, if it fits.
 priv fn cut(s: str, limit: u64, md: bool) -> str {
     if limit == 0 || s.len() <= limit { return s.clone() }
     let total = chars(s, 0, s.len())

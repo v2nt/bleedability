@@ -402,7 +402,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "a" => {
-            let url = address(w, bleedability.arena.attr(d, n, "href"))
+            let url = target(w, d, n)
             if url.len() > 0 && !w.plain {
                 let title = title_of(bleedability.arena.attr(d, n, "title"))
                 push_mark(mut w, 4, "[", "](${url}${title})", n)
@@ -447,6 +447,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         "dt" | "dd" | "center" | "form" | "fieldset" => brk(mut w, 1),
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
             w.oneline -= 1
+            keep_hashes(mut w)
             brk(mut w, 2)
             w.lead = ""
         },
@@ -809,6 +810,51 @@ priv fn escaped(s: str, table: bool, dollars: u64) -> str {
     e.to_str() ?? ""
 }
 
+/// Text from outside the body, such as the title, on one line without control characters.
+pub fn plain_line(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        // U+0080 to U+009F are controls as well.
+        if s.byte(i) == 194 && i + 1 < s.len() && s.byte(i + 1) < 160 {
+            out.push_byte(32)
+            i += 2
+        } else {
+            out.push_byte(s.byte(i))
+            i += 1
+        }
+    }
+    collapse(out.to_str() ?? "").trim()
+}
+
+/// `plain_line` as the text of a Markdown heading, with nothing in it read as Markdown or HTML.
+pub fn heading_text(s: str) -> str {
+    let line = plain_line(s)
+    let end = hashes_at(line)
+    "${escaped(line[0..end].clone(), false, 1)}${if end < line.len() { "\\" } else { "" }}${line[end..line.len()]}"
+}
+
+/// Escapes `#`s that end a heading's text (`Learn C #`), which Markdown would drop.
+priv fn keep_hashes(mut w: Writer) {
+    if w.plain { return }
+    flush_closers(mut w)
+    let text = w.out.view_of()
+    let k = text.len()
+    while k > 0 && text[k - 1] == 35 { k -= 1 }
+    let count = text.len() - k
+    if count == 0 || k == 0 || text[k - 1] != 32 { return }
+    w.out.truncate(k)
+    w.out.push_byte(92)
+    for _ in 0..count { w.out.push_byte(35) }
+}
+
+/// Where the `#`s start that would close a heading of this text; its length when there are none.
+priv fn hashes_at(s: str) -> u64 {
+    let k = s.len()
+    while k > 0 && s.byte(k - 1) == 35 { k -= 1 }
+    if k == 0 || s.byte(k - 1) == 32 { k } else { s.len() }
+}
+
 /// Text that starts a line, so its first word must not be read as block syntax.
 priv fn escaped_line(s: str, dollars: u64) -> str {
     let cut = s.find(" ") ?? s.len()
@@ -871,6 +917,45 @@ priv fn drawing(mut w: Writer, d: bleedability.types.Doc, root: u32) {
     }
 }
 
+/// The address of the link `a`. Outside `--compat` a heading's link into its own page, the
+/// permalink many sites put there, has none.
+priv fn target(w: Writer, d: bleedability.types.Doc, a: u32) -> str {
+    let href = bleedability.arena.attr(d, a, "href")
+    if !d.tune.compat && same_page(w.base, href) && about_heading(d, a) { return "" }
+    address(w, href)
+}
+
+priv fn same_page(base: str, href: str) -> bool {
+    let url = href.trim()
+    let hash = url.find("#") ?? url.len()
+    if hash == url.len() { return false }
+    if hash == 0 { return true }
+    url[0..hash] == base[0..base.find("#") ?? base.len()]
+}
+
+/// Whether the link lies in a heading or holds one. Bounded, so nested links stay linear.
+priv fn about_heading(d: bleedability.types.Doc, a: u32) -> bool {
+    let up = bleedability.arena.parent(d, a)
+    let down = bleedability.arena.first_element(d, a)
+    for _ in 0..8 {
+        if up != bleedability.types.NONE {
+            if is_heading(d, up) { return true }
+            up = bleedability.arena.parent(d, up)
+        }
+        if down != bleedability.types.NONE {
+            if is_heading(d, down) { return true }
+            down = bleedability.arena.first_element(d, down)
+        }
+    }
+    false
+}
+
+priv fn is_heading(d: bleedability.types.Doc, n: u32) -> bool {
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    tag.len() == 2 && tag.byte(0) == 104 && tag.byte(1) >= 49 && tag.byte(1) <= 54
+}
+
+/// The address to write, none when the caller wants no links.
 priv fn address(w: Writer, href: str) -> str {
     if w.links { link_url(w.base, href) } else { "" }
 }
@@ -978,7 +1063,7 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "a") {
-            let url = address(w, bleedability.arena.attr(d, n, "href"))
+            let url = target(w, d, n)
             if !url.is_empty() && !seen.contains(url) {
                 let _ = seen.insert(url.clone(), ())
                 let name = short_text(d, n, true)
@@ -1028,7 +1113,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
     let some = false
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, n, "a") && !address(w, bleedability.arena.attr(d, n, "href")).is_empty() {
+        if bleedability.arena.is_tag(d, n, "a") && !target(w, d, n).is_empty() {
             let text = bleedability.arena.text_content(d, n)
             if !text.trim().is_empty() {
                 parts.push((text, n))
@@ -1056,7 +1141,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
             code_span(mut w, before)
         }
         if link == bleedability.types.NONE { continue }
-        let url = address(w, bleedability.arena.attr(d, link, "href"))
+        let url = target(w, d, link)
         let title = title_of(bleedability.arena.attr(d, link, "title"))
         push_mark(mut w, 4, "[", "](${url}${title})", link)
         code_span(mut w, text)
@@ -1069,7 +1154,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let link = sole_link(d, n)
     if link != bleedability.types.NONE {
-        let url = address(w, bleedability.arena.attr(d, link, "href"))
+        let url = target(w, d, link)
         if !url.is_empty() {
             let title = title_of(bleedability.arena.attr(d, link, "title"))
             push_mark(mut w, 4, "[", "](${url}${title})", n)
