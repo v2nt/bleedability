@@ -42,6 +42,8 @@ priv struct P {
     // Bytes that formatting-element clones may still use; bounds reconstruction.
     budget: u64 = 0
     shadow: bool = false
+    // Elements in the tree so far.
+    elements: u64 = 0
 }
 
 priv fn name_of(p: P, n: u32) -> view str { p.d.nodes[n.to_u64()].tag }
@@ -160,6 +162,7 @@ priv fn place(p: P, target: u32) -> (u32, u32) {
 priv fn element(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>) -> u32 {
     let n = bleedability.arena.new_element(mut p.d, name)
     p.d.nodes[n.to_u64()].attrs = attrs
+    p.elements += 1
     n
 }
 
@@ -1275,7 +1278,12 @@ priv fn end_shadow(mut p: P) -> bool {
 pub fn parse_limited(src: str, max_nodes: u64) -> bleedability.types.Doc { parse_with(src, max_nodes, false) }
 
 /// `shadow` keeps `template[shadowrootmode]` content as a [`SHADOW`] element instead of dropping it.
-pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.Doc {
+pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.Doc { parse_bounded(src, max_nodes, 0, shadow) }
+
+/// As [`parse_with`], also giving up with `LIMIT_ELEMENTS` when the finished document would hold more than
+/// `max_elements` elements (0 is unlimited), counting the html, head and body the page leaves out.
+/// No step takes elements out of the tree, so passing the limit once settles it.
+pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) -> bleedability.types.Doc {
     let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
     // Real pages hold about 115 bytes of source per node; denser ones grow the arena as usual.
     p.d.nodes.reserve(src.len() / 100)
@@ -1294,6 +1302,7 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
             p.d.limits |= bleedability.types.LIMIT_NODES
             break
         }
+        if max_elements != 0 && p.elements > max_elements { break }
         if t.kind == 0 { break }
     }
     // Synthesise whatever EOF left missing.
@@ -1306,6 +1315,7 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
         let b = element(mut p, "body", [])
         bleedability.arena.append(mut p.d, root, b)
     }
+    if max_elements != 0 && p.elements > max_elements { p.d.limits |= bleedability.types.LIMIT_ELEMENTS }
     let P { d, .. } = p
     d
 }

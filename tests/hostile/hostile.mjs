@@ -263,6 +263,13 @@ cli("cli-budgets-charset", async () => {
   await expect(["--strict", "--char-threshold", "0"], 1, "");
 });
 
+cli("cli-max-elements-stops-early", async () => {
+  const many = "<p>Short paragraph.</p>\n".repeat(500000);
+  const full = await run(["--check"], many), cut = await run(["--check", "--max-elements", "5"], many);
+  status(cut, 1);
+  check(cut.err.includes("--max-elements 5"), "element budget: " + cut.err);
+  check(cut.ms < full.ms / 2, `the whole page was built first: ${cut.ms}ms against ${full.ms}ms`);
+});
 cli("cli-check-shadow", async () => {
   const f = file("k/shadow.html", `<!doctype html><title>t</title><body><article><div><template shadowrootmode="open">${P.replace(/<\/?p>/g, "").repeat(9).replace(/^|$/g, (m, at) => at ? "</p>" : "<p>").repeat(2)}</template></div></article></body>`);
   const a = JSON.parse((await expect([f, "--format", "json"], 0)).out);

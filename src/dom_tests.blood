@@ -146,3 +146,21 @@ test "svg and mathml elements that hold html bound the scopes" {
     assert(dump("<math><mi><b>x</mi></math>y") == "<html><head><body><math><mi><b>'x'<b>'y'")
     assert(dump("<svg><font>x</font><font size=1>y") == "<html><head><body><svg><font>'x'<font>'y'")
 }
+
+test "the element limit is decided as on the finished document" {
+    // html, head and body count, written or not; template content does not.
+    let pages: Vec<(str, u64)> = [("", 3), ("<p>a<b>c", 5), ("<html><head></head><body><p>a", 4), ("<template><p>x</p></template>", 4), ("<b>1<p>2</b>3", 6), ("<table><td>a", 7)]
+    for i in 0..pages.len() {
+        let (src, count) = pages[i]
+        assert((bleedability.dom.parse_bounded(src, 0, count, false).limits & bleedability.types.LIMIT_ELEMENTS) == 0)
+        assert((bleedability.dom.parse_bounded(src, 0, count - 1, false).limits & bleedability.types.LIMIT_ELEMENTS) != 0)
+    }
+}
+
+test "parsing stops at the element limit" {
+    let s = ""
+    for _ in 0..10000 { s.push("<p>a</p>") }
+    let d = bleedability.dom.parse_bounded(s, 0, 5, false)
+    assert((d.limits & bleedability.types.LIMIT_ELEMENTS) != 0)
+    assert(d.nodes.len() < 20)
+}

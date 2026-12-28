@@ -44,13 +44,16 @@ priv struct Run {
 
 /// Parses one attempt's document. Node ids are the same for the same arguments.
 priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
-    let d = parse_checked(src, opts)
+    let d = bleedability.dom.parse_bounded(src, opts.max_nodes, opts.max_elements, !opts.tune.compat)
+    d.tune = opts.tune.clone()
+    // The caller refuses the page.
+    if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 { return d }
     if !opts.url.is_empty() {
         let page = bleedability.url.resolve(opts.url, opts.url)
         d.page = page[0..page.find("#") ?? page.len()].clone()
         d.base = base_of(d, opts.url)
     }
-    if !opts.tune.compat && (d.limits & bleedability.types.LIMIT_NODES) == 0 {
+    if !opts.tune.compat {
         if src.contains("S:") { splice_streamed(mut d) }
         flatten_shadow(mut d)
         if mode == UNHIDE { unhide(mut d) }
@@ -60,28 +63,6 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
         bleedability.notes.mark(mut d)
     }
     d
-}
-
-/// The parsed page with the `max_nodes` and `max_elements` limits marked.
-priv fn parse_checked(src: str, opts: bleedability.types.Options) -> bleedability.types.Doc {
-    let d = bleedability.dom.parse_with(src, opts.max_nodes, !opts.tune.compat)
-    d.tune = opts.tune.clone()
-    // Counted on the parsed document, before any transform adds or removes elements.
-    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
-        d.limits |= bleedability.types.LIMIT_ELEMENTS
-    }
-    d
-}
-
-/// Elements in the whole document.
-priv fn elements_in(d: bleedability.types.Doc) -> u64 {
-    let count: u64 = 0
-    let n: u32 = 0
-    while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) { count += 1 }
-        n = bleedability.arena.next_in(d, 0, n)
-    }
-    count
 }
 
 /// Readability's retry loop over one source.
