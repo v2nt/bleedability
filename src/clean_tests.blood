@@ -204,12 +204,17 @@ test "no images removes every image carrier and what it leaves empty" {
     assert out.contains("<p>text</p>")
 }
 
-test "an overlong page base is ignored so links cannot multiply it" {
-    let base = "https://e.org/"
-    for i in 0..3000 { base.push("a/") }
-    let page = "<head><base href=\"$base\"></head><article><p>Text to read, with commas, here.</p><p><a href=x>y</a></p></article>"
-    let a = bleedability.extract.extract(page, bleedability.types.Options { url: "https://o.org/" })
-    assert a.content.contains("https://o.org/x")
+test "a long base counts until its links would repeat it too often" {
+    let folder = "https://example.com/${"segment/".repeat(500)}"
+    let words = "A sentence long enough, with commas, to be scored as the article. ".repeat(10)
+    for compat in [true, false] {
+        let opts = bleedability.types.Options { url: "https://host.example/x/", tune: bleedability.types.Tune { compat: compat } }
+        let few = "<head><base href=\"$folder\"></head><article><p>$words<a href=\"p\">one</a></p><p>$words</p></article>"
+        assert bleedability.extract.extract(few, opts).content.contains("href=\"${folder}p\"")
+        let many = "<head><base href=\"$folder\"></head><article><p>$words</p><p>$words${"<a href=\"p\">one</a> ".repeat(2200)}</p>${"<p>$words</p>".repeat(40)}</article>"
+        let html = bleedability.extract.extract(many, opts).content
+        assert html.contains("href=\"https://host.example/x/p\"") && !html.contains(folder)
+    }
 }
 
 priv fn base(compat: bool) -> bleedability.types.Doc {

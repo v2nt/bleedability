@@ -4,8 +4,10 @@ namespace bleedability.clean
 /// that may be examined. It does not count every node visit or cap the call's total work.
 priv const WORK_BUDGET: u64 = 2000000
 
-/// Longest page-supplied base URL; every relative link repeats it, so a huge one would multiply the output.
+/// Longest page-supplied base URL that is always used. Every relative link repeats the base, so a
+/// longer one must also keep the bytes it adds below `BASE_BUDGET`.
 priv const MAX_BASE: u64 = 2048
+priv const BASE_BUDGET: u64 = 8388608
 
 /// An owned copy, so a value outlives later arena edits.
 priv fn own(s: str) -> str { "${s}" }
@@ -1199,11 +1201,11 @@ priv fn is_web(u: str) -> bool {
 
 /// What relative links resolve against: the first `<base href>` when usable, else the document
 /// URL. Without a document URL only an absolute http(s) base counts; empty means leave links be.
-priv fn base_url(d: bleedability.types.Doc, doc_url: str) -> str {
+priv fn base_url(d: bleedability.types.Doc, article: u32, doc_url: str) -> str {
     for b in elements(d, 0, "|base|") {
         if !bleedability.arena.has_attr(d, b, "href") { continue }
         let found = own(bleedability.arena.attr(d, b, "href"))
-        if found.len() > MAX_BASE { return own(doc_url) }
+        if found.len() > MAX_BASE && found.len() > BASE_BUDGET / (addresses(d, article) + 1) { return own(doc_url) }
         if doc_url == "" {
             return if is_web(found) { own(bleedability.url.resolve(found, found)) } else { "" }
         }
@@ -1211,6 +1213,20 @@ priv fn base_url(d: bleedability.types.Doc, doc_url: str) -> str {
         return if bleedability.url.is_absolute(joined) { joined } else { own(doc_url) }
     }
     own(doc_url)
+}
+
+/// At least as many as the addresses `fix_relative_uris` resolves in `article`.
+priv fn addresses(d: bleedability.types.Doc, article: u32) -> u64 {
+    let n: u64 = elements(d, article, "|a|").len()
+    for media in elements(d, article, "|img|picture|figure|video|audio|source|") {
+        n += 3
+        let set = bleedability.arena.attr(d, media, "srcset")
+        for i in 0..set.len() {
+            // Candidates are separated by white space or commas.
+            if set.byte(i) <= 32 || set.byte(i) == ',' { n += 1 }
+        }
+    }
+    n
 }
 
 priv fn absolute(base: str, doc_url: str, href: str) -> str {
@@ -1273,7 +1289,7 @@ priv fn srcset_tail(v: str, at: u64) -> u64 {
 
 /// Readability _fixRelativeUris. Without a document URL only the javascript: links are rewritten.
 priv fn fix_relative_uris(mut d: bleedability.types.Doc, article: u32, doc_url: str) {
-    let found = base_url(d, doc_url)
+    let found = base_url(d, article, doc_url)
     let base = bleedability.url.prepare(found)
     // `#fragment` links stay as written when the document itself is the base.
     let doc_url: str = if found == doc_url { base.clone() } else { doc_url.clone() }
