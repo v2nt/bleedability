@@ -333,6 +333,14 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Emphasis markers stand where CommonMark reads them: outside a link, picture or code at the edge, and beside CJK punctuation | both (Markdown only) | `tests/markdown/roundtrip.mjs`, `src/render_tests.blood` |
 | A bare address holding `*` or `_` is written as `<address>`; closing signs stay outside it | both (Markdown only) | `md a bare address takes no backslashes` |
 | ELF, EXE, WASM, MP4, WebP, SQLite and PDF after white space are refused as binary | both | `tests/cli/cli.mjs` |
+| Footnotes are found by percent-decoded fragment and by `doc-footnote`/`doc-endnote` role | default | `a footnote is found by its decoded address and by its role` |
+| "Commentary" and "unrelated" in a name are not taken for comments or related links | default | `a block named a commentary is not taken for comments` |
+| Each shadow host fills only its own slots | default | `each shadow host fills its own slots` |
+| A `<base>` in a shadow tree does not change the page's addresses | default | `a base in a shadow tree is not the page's` |
+| JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
+| `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
+| Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
+| A `section` or `article` meant for screen readers only is left out | default | `a section or article for screen readers only is left out` |
 
 ## Already covered (301)
 
