@@ -179,8 +179,24 @@ priv fn byline_of(d: bleedability.types.Doc, n: u32, match_string: str) -> str {
     text
 }
 
-/// `first` joined with the authors in the following siblings marked like `n`, which are removed.
-priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str) -> str {
+/// Whether "by" stands right before `n`, so that the text needs the name: without it
+/// "Posted by Ann on Monday" reads "Posted by on Monday".
+priv fn completes_by(d: bleedability.types.Doc, n: u32) -> bool {
+    let before = bleedability.arena.prev_sibling(d, n)
+    if before == bleedability.types.NONE { return false }
+    let text = js_trim(bleedability.arena.text_content(d, before))
+    if text.is_empty() {
+        before = bleedability.arena.prev_sibling(d, before)
+        if before == bleedability.types.NONE { return false }
+        text = js_trim(bleedability.arena.text_content(d, before))
+    }
+    let said = bleedability.heuristics.lower(text)
+    if said.ends_with(":") { said = said.replace(":", "") }
+    said == "by" || said.ends_with(" by")
+}
+
+/// `first` joined with the authors in the following siblings marked like `n`, which are removed unless `keep`.
+priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str, keep: bool) -> str {
     let tag = bleedability.arena.tag_of(d, n).to_owned()
     let class_name = bleedability.arena.attr(d, n, "class").to_owned()
     let rel = bleedability.arena.attr(d, n, "rel").to_owned()
@@ -193,7 +209,7 @@ priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str) -> st
         let name = clean_byline(d, s)
         if name.is_empty() || bleedability.arena.js_len(name) >= 100 { break }
         let next = bleedability.arena.next_element(d, s)
-        bleedability.arena.detach(mut d, s)
+        if !keep { bleedability.arena.detach(mut d, s) }
         all = "$all, $name"
         s = next
         continue(count + 1)
@@ -443,9 +459,10 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 looks -= 1
                 let text = byline_of(d, inner, bleedability.arena.attr(d, inner, "class").to_owned())
                 if inner != node && !text.is_empty() {
-                    byline = with_co_authors(mut d, inner, text)
+                    let keep = completes_by(d, inner)
+                    byline = with_co_authors(mut d, inner, text, keep)
                     take_byline = false
-                    bleedability.arena.detach(mut d, inner)
+                    if !keep { bleedability.arena.detach(mut d, inner) }
                     break
                 }
                 inner = bleedability.arena.next_in(d, node, inner)
@@ -458,10 +475,13 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if take_byline {
             let text = byline_of(d, node, match_string)
             if !text.is_empty() {
-                byline = if modern { with_co_authors(mut d, node, text) } else { text }
+                let keep = modern && completes_by(d, node)
+                byline = if modern { with_co_authors(mut d, node, text, keep) } else { text }
                 take_byline = false
-                node = remove_and_next(mut d, node)
-                continue
+                if !keep {
+                    node = remove_and_next(mut d, node)
+                    continue
+                }
             }
         }
         let tag = bleedability.arena.tag_of(d, node).to_owned()
