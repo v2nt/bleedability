@@ -13,6 +13,13 @@ test "code gutter tables" {
     assert b.contains("```\nif x:\n  y()\n```")
 }
 
+test "code language beside a gutter" {
+    let a = md("<table class=\"rouge-table\"><tr><td class=\"gutter gl\"><pre class=\"lineno\">1\n2\n</pre></td><td class=\"code\"><pre><code class=\"language-py\">a\nb\n</code></pre></td></tr></table>")
+    assert a.contains("```py\na\nb\n```")
+    let b = md("<div class=\"language-rb highlighter-rouge\"><pre class=\"highlight\"><code><table class=\"rouge-table\"><tr><td class=\"rouge-gutter gl\"><pre class=\"lineno\">1\n2\n</pre></td><td class=\"rouge-code\"><pre>x\ny\n</pre></td></tr></table></code></pre></div>")
+    assert b.contains("```rb\nx\ny\n```")
+}
+
 test "code gutter spans" {
     assert md("<pre><code class=\"language-js\"><span class=\"lineno\">1 </span>let a\n<span class=\"lineno\">2 </span>let b\n</code></pre>").contains("```js\nlet a\nlet b\n```")
     // Not consecutive: these are the listing's own numbers.

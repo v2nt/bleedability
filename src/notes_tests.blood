@@ -35,6 +35,18 @@ test "notes substack" {
     assert a.markdown.contains("[^1]: The source.")
 }
 
+test "notes word" {
+    let a = read("<p>Claim<a href=\"#_ftn1\" name=\"_ftnref1\">[1]</a> made.</p>${FILL}<p><a href=\"#_ftnref1\" name=\"_ftn1\">[1]</a> The source.</p>")
+    assert a.markdown.contains("Claim[^1] made.")
+    assert a.markdown.contains("[^1]: The source.")
+}
+
+test "notes hidden heading" {
+    let a = read("<p>One<sup><a href=\"#fn-1\" id=\"r-1\" data-footnote-ref>1</a></sup>.</p>${FILL}<section data-footnotes><h2 class=\"sr-only\">Footnotes</h2><ol><li id=\"fn-1\"><p>First.</p></li></ol></section>")
+    assert a.markdown.contains("[^1]: First.")
+    assert !a.markdown.contains("Footnotes")
+}
+
 test "notes unmatched stay links" {
     let a = read("<p>See<sup><a href=\"#gone\">3</a></sup> and <a href=\"https://o.org/x#fn1\">that</a>.</p>")
     assert !a.markdown.contains("[^3]")

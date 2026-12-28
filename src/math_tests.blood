@@ -26,6 +26,16 @@ test "math literal dollars" {
     assert md("<p>Use $$HOME and $$PATH here.</p>", true).contains("Use $$HOME and $$PATH here")
 }
 
+test "math next to words" {
+    assert md("<p>Flip <math><mi>n</mi> </math>coins, the <math><mi>k</mi></math>th <math><mi>m</mi></math>5.</p>", false).contains("Flip $$n$$ coins, the $$k$$th $$m$$ 5.")
+}
+
+test "math without tex" {
+    let out = md("<p>So <math><mfrac><mi>a</mi><msup><mi>b</mi><mn>2</mn></msup></mfrac></math> is it.</p><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><math alttext=\"|x|\"><mi>x</mi></math></td></tr></table>", false)
+    assert out.contains("So $$\\frac{a}{b^2}$$ is it.")
+    assert out.contains("| 1 | $$\\vert x\\vert$$ |") || out.contains("| 1 | $$\\vert x\\vert $$ |")
+}
+
 test "math large input" {
     let many = "<span class=\"katex\"><math><mi>".repeat(20000)
     assert md("<p>${many}</p>", false).len() > 0

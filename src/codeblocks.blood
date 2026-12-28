@@ -102,7 +102,9 @@ priv fn unwrap_table(mut d: bleedability.types.Doc, table: u32, cells: Vec<u32>)
         // A `pre` in the cell gives its content, and its language if it has one.
         let inner: Vec<u32> = bleedability.arena.by_tag(d, cells[i], "pre")
         for p in inner {
+            let code = bleedability.arena.first_element(d, p)
             let class = bleedability.arena.attr(d, p, "class").to_owned()
+            if language(class).is_empty() && code != bleedability.types.NONE { class = bleedability.arena.attr(d, code, "class").to_owned() }
             if !nested && !class.is_empty() { bleedability.arena.set_attr(mut d, box, "class", class) }
             bleedability.arena.set_tag(mut d, p, "span")
             bleedability.arena.remove_attr(mut d, p, "class")

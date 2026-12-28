@@ -27,6 +27,9 @@ priv fn fragment(d: bleedability.types.Doc, a: u32) -> str {
 
 /// 2 for a link marked up as a note reference, 1 for one that is merely superscript, else 0.
 priv fn ref_kind(d: bleedability.types.Doc, a: u32) -> u64 {
+    // Word: `#_ftn1`, answered by `#_ftnref1`.
+    let to = fragment(d, a)
+    if (to.starts_with("_ftn") && !to.starts_with("_ftnref")) || (to.starts_with("_edn") && !to.starts_with("_ednref")) { return 2 }
     let c = a
     let kind: u64 = 0
     for _ in 0..3 {
@@ -49,7 +52,7 @@ priv fn is_back(d: bleedability.types.Doc, n: u32) -> bool {
 /// The block that holds the note whose anchor is `target`, or NONE.
 priv fn note_block(d: bleedability.types.Doc, target: u32, id: str, marked: bool) -> u32 {
     let low = id.lower()
-    let named = low.contains("note") || low.starts_with("fn") || low.starts_with("_ftn") || low.starts_with("ftn")
+    let named = low.contains("note") || low.starts_with("fn") || low.starts_with("_ftn") || low.starts_with("_edn") || low.starts_with("ftn")
     let c = target
     for _ in 0..CLIMB {
         if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { return bleedability.types.NONE }
@@ -97,6 +100,18 @@ priv fn label(text: str) -> str {
     if out.len() > 32 || text.len() > 64 { "" } else { out.to_str() ?? "" }
 }
 
+/// The rule, or the heading for screen readers only, above a list of notes.
+priv fn is_caption(d: bleedability.types.Doc, n: u32) -> bool {
+    let up = bleedability.arena.parent(d, n)
+    if up == bleedability.types.NONE || !bleedability.arena.is_element(d, up) { return false }
+    if !bleedability.arena.has_attr(d, up, "data-footnotes") && !any_word(bleedability.arena.attr(d, up, "class").to_owned(), "|footnotes|") { return false }
+    match bleedability.arena.tag_of(d, n) {
+        "hr" => true,
+        "h2" | "h3" | "h4" => any_word(bleedability.arena.attr(d, n, "class").to_owned(), "|sr-only|visually-hidden|screen-reader-text|"),
+        _ => false,
+    }
+}
+
 pub fn mark(mut d: bleedability.types.Doc) {
     let ids: std.BTreeMap<str, u32> = std.BTreeMap.new()
     let links: Vec<u32> = []
@@ -114,6 +129,7 @@ pub fn mark(mut d: bleedability.types.Doc) {
             if ref_kind(d, n) > 0 && !is_back(d, n) { links.push(n) }
         }
     }
+    let captions: Vec<u32> = []
     let used: std.BTreeMap<str, ()> = std.BTreeMap.new()
     let sources: std.BTreeMap<str, ()> = std.BTreeMap.new()
     let defs: Vec<u32> = []
@@ -145,12 +161,20 @@ pub fn mark(mut d: bleedability.types.Doc) {
         for _ in 0..3 {
             let own = bleedability.arena.attr(d, c, "id").to_owned()
             if !own.is_empty() { sources.insert(own, ()) }
+            let name = bleedability.arena.attr(d, c, "name").to_owned()
+            if !name.is_empty() { sources.insert(name, ()) }
             c = bleedability.arena.parent(d, c)
             if c == bleedability.types.NONE { break }
             if bleedability.arena.is_tag(d, c, "sup") && bleedability.arena.next_sibling(d, bleedability.arena.first_child(d, c)) == bleedability.types.NONE { at = c }
         }
         bleedability.arena.set_attr(mut d, at, REF, key)
     }
+    if !defs.is_empty() {
+        for i in 0..d.nodes.len() {
+            if bleedability.arena.is_element(d, i.to_u32()) && is_caption(d, i.to_u32()) { captions.push(i.to_u32()) }
+        }
+    }
+    for c in captions { bleedability.arena.set_attr(mut d, c, BACK, "1") }
     for def in defs {
         let key = bleedability.arena.attr(d, def, DEF).to_owned()
         let first = bleedability.arena.first_element(d, def)
