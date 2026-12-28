@@ -119,3 +119,8 @@ test "md listing languages from wrappers, prefixes and known names" {
     for want in ["```\na\n", "```\nb\n", "```\nc\n"] { assert none.contains("\n$want") }
     assert page("<pre class=\"rust item-decl\">e</pre>", compat()).markdown.contains("\n```\ne\n")
 }
+
+test "md without links names an embed" {
+    let src = "<p>Watch <iframe src=\"https://www.youtube.com/embed/abc\"></iframe> now.</p>"
+    assert page(src, bleedability.types.Options { keep_links: false }).markdown.contains("Watch (iframe) now.")
+}

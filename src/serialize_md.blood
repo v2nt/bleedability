@@ -1717,14 +1717,18 @@ priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
 }
 
 priv fn media(mut w: Writer, d: bleedability.types.Doc, n: u32) {
-    let src = address(w, bleedability.arena.attr(d, n, "src"))
+    let src = link_url(w.base, bleedability.arena.attr(d, n, "src"))
     let c = bleedability.arena.first_element(d, n)
     while src.len() == 0 && c != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, c, "source") { src = address(w, bleedability.arena.attr(d, c, "src")) }
+        if bleedability.arena.is_tag(d, c, "source") { src = link_url(w.base, bleedability.arena.attr(d, c, "src")) }
         c = bleedability.arena.next_element(d, c)
     }
     if src.len() == 0 { return }
     let tag: view str = bleedability.arena.tag_of(d, n)
+    if !w.links {
+        words(mut w, " (${tag}) ")
+        return
+    }
     raw(mut w, "[${tag}](${src})")
 }
 
