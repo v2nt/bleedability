@@ -24,6 +24,8 @@ priv enum Mode {
     InCell
     InSelect
     AfterBody
+    InFrameset
+    AfterFrameset
 }
 
 priv struct P {
@@ -37,11 +39,15 @@ priv struct P {
     body: u32 = NONE
     form: u32 = NONE
     quirks: bool = true
+    // Whether a `frameset` may still take the place of the body.
+    frames_ok: bool = true
     foster: bool = false
     skip_nl: bool = false
     // Bytes that formatting-element clones may still use; bounds reconstruction.
     budget: u64 = 0
     shadow: bool = false
+    // Elements in the tree so far.
+    elements: u64 = 0
 }
 
 priv fn name_of(p: P, n: u32) -> view str { p.d.nodes[n.to_u64()].tag }
@@ -50,7 +56,8 @@ priv fn cur(p: P) -> u32 { if p.open.is_empty() { NONE } else { p.open[p.open.le
 
 priv fn cur_ns(p: P) -> u32 { if p.ns.is_empty() { 0 } else { p.ns[p.ns.len() - 1] } }
 
-priv fn tag(p: P) -> str { if p.open.is_empty() { "" } else { name_of(p, cur(p)).to_owned() } }
+/// Name of the current element. A view, because a page may open an element with a very long name.
+priv fn tag(p: P) -> view str { if p.open.is_empty() { "" } else { p.d.nodes[cur(p).to_u64()].tag } }
 
 priv fn heading(t: str) -> bool { match t { "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true, _ => false } }
 
@@ -81,7 +88,19 @@ priv fn barrier(t: str) -> bool {
 priv fn special_at(p: P, i: u64) -> bool {
     let t = name_of(p, p.open[i])
     if p.ns[i] == 0 { return special(t) }
-    match t { "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext" | "annotation-xml" => true, _ => false }
+    holds_html(t, p.ns[i])
+}
+
+/// The SVG and MathML elements that may hold HTML; all of them are special and bound the scopes.
+priv fn holds_html(t: str, ns: u32) -> bool {
+    if ns == 1 { return t == "foreignObject" || t == "desc" || t == "title" }
+    math_text(t) || t == "annotation-xml"
+}
+
+/// Whether the open element at stack index `i` ends the default scope.
+priv fn bounds_scope(p: P, i: u64) -> bool {
+    let t = name_of(p, p.open[i])
+    if p.ns[i] == 0 { barrier(t) } else { holds_html(t, p.ns[i]) }
 }
 
 /// Stack index of `t` in the given scope (0 default, 1 list item, 2 button, 3 table).
@@ -91,8 +110,8 @@ priv fn in_scope(p: P, t: str, kind: u32) -> Option<u64> {
         i -= 1
         let e = name_of(p, p.open[i])
         if e == t && p.ns[i] == 0 { return .Some(i) }
-        let stop = if kind == 3 { e == "html" || e == "table" || e == "template" } else {
-            barrier(e) || (kind == 1 && (e == "ol" || e == "ul")) || (kind == 2 && e == "button") || (p.ns[i] != 0 && (e == "foreignObject" || e == "desc" || e == "title" || e == "mi" || e == "mo" || e == "mn" || e == "ms" || e == "mtext"))
+        let stop = if kind == 3 { p.ns[i] == 0 && (e == "html" || e == "table" || e == "template") } else {
+            bounds_scope(p, i) || (kind == 1 && (e == "ol" || e == "ul")) || (kind == 2 && e == "button")
         }
         if stop { return .None }
     }
@@ -147,6 +166,7 @@ priv fn place(p: P, target: u32) -> (u32, u32) {
 priv fn element(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>) -> u32 {
     let n = bleedability.arena.new_element(mut p.d, name)
     p.d.nodes[n.to_u64()].attrs = attrs
+    p.elements += 1
     n
 }
 
@@ -192,7 +212,8 @@ priv fn text(mut p: P, s: str) {
 priv fn comment(mut p: P, said: bool) {
     if p.open.is_empty() { return }
     let n = bleedability.arena.new_comment(mut p.d, said)
-    bleedability.arena.append(mut p.d, cur(p), n)
+    // After the body they belong to the root, whatever the page left open.
+    bleedability.arena.append(mut p.d, if p.mode == .AfterBody { p.open[0] } else { cur(p) }, n)
 }
 
 priv fn in_open(p: P, n: u32) -> Option<u64> {
@@ -329,7 +350,8 @@ priv fn any_other_end(mut p: P, name: str) {
     while i > 0 {
         i -= 1
         let e = name_of(p, p.open[i])
-        if e == name && p.ns[i] == 0 {
+        // By name alone, as parse5: `</mi>` closes a MathML `mi` over open HTML.
+        if e == name {
             implied(mut p, name)
             pop_to(mut p, i)
             return
@@ -369,13 +391,10 @@ priv fn adopt(mut p: P, name: str) {
         }
         // Not in scope (a table, cell or caption opened since): the end tag is ignored.
         for j in si + 1..p.open.len() {
-            if p.ns[j] == 0 && barrier(name_of(p, p.open[j])) { return }
+            if bounds_scope(p, j) { return }
         }
         let k = si + 1
         while k < p.open.len() && !special_at(p, k) { k += 1 }
-        for j in si + 1..p.open.len() {
-            if barrier(name_of(p, p.open[j])) && j < k { return }
-        }
         if k >= p.open.len() {
             pop_to(mut p, si)
             fmt_remove(mut p, fi)
@@ -429,6 +448,8 @@ priv fn adopt(mut p: P, name: str) {
 }
 
 priv fn skip_template(mut p: P) {
+    // A template counts as content, so a later `frameset` cannot replace the body.
+    p.frames_ok = false
     let depth: u64 = 1
     while depth > 0 {
         let t = bleedability.tokenizer.next(mut p.x, false)
@@ -450,6 +471,8 @@ priv fn raw(mut p: P, t: bleedability.tokenizer.Token) {
     let s = bleedability.tokenizer.raw_text(mut p.x, t.name, t.name == "title" || t.name == "textarea")
     if t.name == "textarea" && s.starts_with("\n") { text(mut p, s[1..s.len()].clone()) } else { text(mut p, s) }
     pop(mut p)
+    // The end tag, which would otherwise close an SVG `title` around this one.
+    let _ = bleedability.tokenizer.next(mut p.x, false)
 }
 
 priv fn shadow_template(t: bleedability.tokenizer.Token) -> bool {
@@ -512,9 +535,41 @@ priv fn reset_mode(mut p: P) {
     p.mode = .InBody
 }
 
+/// Opens a `frameset` instead of the body, which leaves the tree with everything in it.
+priv fn start_frameset(mut p: P, t: bleedability.tokenizer.Token) {
+    if p.body != NONE {
+        let n = p.body
+        while n != NONE {
+            if bleedability.arena.is_element(p.d, n) { p.elements -= 1 }
+            n = bleedability.arena.next_in(p.d, p.body, n)
+        }
+        bleedability.arena.detach(mut p.d, p.body)
+        pop_to(mut p, 1)
+    }
+    p.body = insert(mut p, t)
+    p.mode = .InFrameset
+}
+
+/// Tags after which a page has content of its own, so that no `frameset` can replace its body.
+priv fn ends_frames(t: bleedability.tokenizer.Token) -> bool {
+    match t.name {
+        "pre" | "listing" | "li" | "dd" | "dt" | "button" | "applet" | "marquee" | "object" | "table" | "area" | "br" | "embed" | "img" | "image" | "keygen" | "wbr" | "hr" | "xmp" | "iframe" | "select" | "textarea" | "body" => true,
+        "input" => !is_hidden_input(t),
+        _ => false,
+    }
+}
+
+priv fn is_hidden_input(t: bleedability.tokenizer.Token) -> bool {
+    for i in 0..t.attrs.len() {
+        if t.attrs[i].name == "type" { return bleedability.heuristics.lower(t.attrs[i].value) == "hidden" }
+    }
+    false
+}
+
 priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
     if head_tag(mut p, t) { return }
     let n = t.name
+    if p.frames_ok && ends_frames(t) { p.frames_ok = false }
     if closes_p(n) {
         close_p(mut p)
         let _ = insert(mut p, t)
@@ -552,7 +607,8 @@ priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
     match n {
         "html" => merge_attrs(mut p, p.open[0], t.attrs),
         "body" => { if p.body != NONE { merge_attrs(mut p, p.body, t.attrs) } },
-        "caption" | "col" | "colgroup" | "frame" | "frameset" | "head" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => {},
+        "caption" | "col" | "colgroup" | "frame" | "head" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => {},
+        "frameset" => { if p.frames_ok && p.body != NONE && p.open.len() > 1 { start_frameset(mut p, t) } },
         "pre" | "listing" => {
             close_p(mut p)
             let _ = insert(mut p, t)
@@ -653,11 +709,11 @@ priv fn end_body(mut p: P, n: str) {
         while i > 0 {
             i -= 1
             let e = name_of(p, p.open[i])
-            if heading(e) {
+            if p.ns[i] == 0 && heading(e) {
                 pop_to(mut p, i)
                 return
             }
-            if barrier(e) { return }
+            if bounds_scope(p, i) { return }
         }
         return
     }
@@ -671,12 +727,13 @@ priv fn end_body(mut p: P, n: str) {
             reconstruct(mut p)
             let none: Vec<bleedability.types.Attr> = []
             let _ = leaf(mut p, "br", none)
+            p.frames_ok = false
         },
         "li" => { let _ = close_scoped(mut p, "li", 1) },
         "form" => {
             let f = p.form
             p.form = NONE
-            if f != NONE && in_open(p, f).is_some() {
+            if f != NONE && in_scope(p, "form", 0).is_some() {
                 implied(mut p, "")
                 restack(mut p, f, NONE, NONE)
             }
@@ -801,6 +858,8 @@ priv fn foreign_start(mut p: P, t: bleedability.tokenizer.Token, ns: u32) {
     let attrs = t.attrs.clone()
     if ns == 1 {
         for i in 0..attrs.len() { attrs[i].name = svg_attr(attrs[i].name) }
+    } else {
+        for i in 0..attrs.len() { if attrs[i].name == "definitionurl" { attrs[i].name = "definitionURL" } }
     }
     let _ = push(mut p, name, move attrs, ns)
     if t.closed { pop(mut p) }
@@ -816,20 +875,30 @@ priv fn in_open_table(p: P) -> bool {
     false
 }
 
+/// The table tags that end a `select` in a table.
+priv fn ends_select(n: str) -> bool { n == "table" || (table_part(n) && n != "col" && n != "colgroup") }
+
 priv fn math_text(t: str) -> bool {
     match t { "mi" | "mo" | "mn" | "ms" | "mtext" => true, _ => false }
 }
 
 /// Where HTML may start again inside SVG or MathML.
 priv fn integration(p: P) -> bool {
-    match tag(p) {
-        "foreignObject" | "desc" | "title" => true,
-        "annotation-xml" => {
-            let encoding = bleedability.heuristics.lower(bleedability.arena.attr(p.d, cur(p), "encoding"))
-            encoding == "text/html" || encoding == "application/xhtml+xml"
-        },
-        _ => math_text(tag(p)),
+    let t = tag(p)
+    if t == "annotation-xml" && cur_ns(p) == 2 {
+        let encoding = bleedability.heuristics.lower(bleedability.arena.attr(p.d, cur(p), "encoding"))
+        return encoding == "text/html" || encoding == "application/xhtml+xml"
     }
+    holds_html(t, cur_ns(p))
+}
+
+/// `font` with one of these attributes is HTML, not the SVG element of that name.
+priv fn html_font(t: bleedability.tokenizer.Token) -> bool {
+    if t.name != "font" { return false }
+    for i in 0..t.attrs.len() {
+        if t.attrs[i].name == "color" || t.attrs[i].name == "face" || t.attrs[i].name == "size" { return true }
+    }
+    false
 }
 
 priv fn breakout(t: str) -> bool {
@@ -849,6 +918,106 @@ priv fn space_prefix(s: str) -> u64 {
     }
 }
 
+/// The white space of `s` alone: all the text a frameset keeps.
+priv fn spaces_of(s: str) -> str {
+    if space_prefix(s) == s.len() { return s.clone() }
+    let out = ""
+    for c in s.chars() { if c == 32 || c == 10 || c == 9 || c == 12 { out.push_char(c) } }
+    out
+}
+
+/// Whether a public identifier starts as one the HTML standard lists for quirks mode.
+priv fn quirky_public(id: str) -> bool {
+    for start in [
+        "+//silmaril//dtd html pro v0r11 19970101//",
+        "-//as//dtd html 3.0 aswedit + extensions//",
+        "-//advasoft ltd//dtd html 3.0 aswedit + extensions//",
+        "-//ietf//dtd html 2.0 level 1//",
+        "-//ietf//dtd html 2.0 level 2//",
+        "-//ietf//dtd html 2.0 strict level 1//",
+        "-//ietf//dtd html 2.0 strict level 2//",
+        "-//ietf//dtd html 2.0 strict//",
+        "-//ietf//dtd html 2.0//",
+        "-//ietf//dtd html 2.1e//",
+        "-//ietf//dtd html 3.0//",
+        "-//ietf//dtd html 3.2 final//",
+        "-//ietf//dtd html 3.2//",
+        "-//ietf//dtd html 3//",
+        "-//ietf//dtd html level 0//",
+        "-//ietf//dtd html level 1//",
+        "-//ietf//dtd html level 2//",
+        "-//ietf//dtd html level 3//",
+        "-//ietf//dtd html strict level 0//",
+        "-//ietf//dtd html strict level 1//",
+        "-//ietf//dtd html strict level 2//",
+        "-//ietf//dtd html strict level 3//",
+        "-//ietf//dtd html strict//",
+        "-//ietf//dtd html//",
+        "-//metrius//dtd metrius presentational//",
+        "-//microsoft//dtd internet explorer 2.0 html strict//",
+        "-//microsoft//dtd internet explorer 2.0 html//",
+        "-//microsoft//dtd internet explorer 2.0 tables//",
+        "-//microsoft//dtd internet explorer 3.0 html strict//",
+        "-//microsoft//dtd internet explorer 3.0 html//",
+        "-//microsoft//dtd internet explorer 3.0 tables//",
+        "-//netscape comm. corp.//dtd html//",
+        "-//netscape comm. corp.//dtd strict html//",
+        "-//o'reilly and associates//dtd html 2.0//",
+        "-//o'reilly and associates//dtd html extended 1.0//",
+        "-//o'reilly and associates//dtd html extended relaxed 1.0//",
+        "-//sq//dtd html 2.0 hotmetal + extensions//",
+        "-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//",
+        "-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//",
+        "-//spyglass//dtd html 2.0 extended//",
+        "-//sun microsystems corp.//dtd hotjava html//",
+        "-//sun microsystems corp.//dtd hotjava strict html//",
+        "-//w3c//dtd html 3 1995-03-24//",
+        "-//w3c//dtd html 3.2 draft//",
+        "-//w3c//dtd html 3.2 final//",
+        "-//w3c//dtd html 3.2//",
+        "-//w3c//dtd html 3.2s draft//",
+        "-//w3c//dtd html 4.0 frameset//",
+        "-//w3c//dtd html 4.0 transitional//",
+        "-//w3c//dtd html experimental 19960712//",
+        "-//w3c//dtd html experimental 970421//",
+        "-//w3c//dtd w3 html//",
+        "-//w3o//dtd w3 html 3.0//",
+        "-//webtechs//dtd mozilla html 2.0//",
+        "-//webtechs//dtd mozilla html//",
+    ] {
+        if id.starts_with(start) { return true }
+    }
+    false
+}
+
+/// The quoted identifier at the start of `s` and what follows it.
+priv fn quoted(s: str) -> Option<(str, str)> {
+    if s.is_empty() || (s.byte(0) != 34 && s.byte(0) != 39) { return .None }
+    let mark = s[0..1].clone()
+    let rest = s[1..s.len()].clone()
+    let end = rest.find(mark) ?? rest.len()
+    if end == rest.len() { return .None }
+    .Some((rest[0..end].clone(), rest[end + 1..rest.len()].trim()))
+}
+
+/// Whether the lowercased doctype `d` (after `<!doctype`) means quirks mode.
+priv fn is_quirky(d: str) -> bool {
+    if d == "html" { return false }
+    if !d.starts_with("html") || space_prefix(d[4..d.len()]) == 0 { return true }
+    let rest = d[4..d.len()].trim()
+    if rest.starts_with("system") {
+        let .Some((system, _)) = quoted(rest[6..rest.len()].trim()) else { return true }
+        return system == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
+    }
+    if !rest.starts_with("public") { return true }
+    let .Some((public, after)) = quoted(rest[6..rest.len()].trim()) else { return true }
+    if public == "-//w3o//dtd w3 html strict 3.0//en//" || public == "-/w3c/dtd html 4.0 transitional/en" || public == "html" { return true }
+    if quirky_public(public) { return true }
+    if after.is_empty() { return public.starts_with("-//w3c//dtd html 4.01 frameset//") || public.starts_with("-//w3c//dtd html 4.01 transitional//") }
+    let .Some((system, _)) = quoted(after) else { return true }
+    system == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
+}
+
 priv fn table_part(n: str) -> bool {
     match n { "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => true, _ => false }
 }
@@ -860,13 +1029,18 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         comment(mut p, t.closed)
         return false
     }
+    if k == 1 && (p.mode == .Initial || p.mode == .BeforeHtml || p.mode == .BeforeHead) {
+        // White space before the head is dropped.
+        let w = space_prefix(t.data)
+        if w > 0 { t.data = t.data[w..t.data.len()].clone() }
+        if t.data.is_empty() { return false }
+    }
     let n = t.name.clone()
     match p.mode {
         .Initial => {
-            if k == 1 && space_prefix(t.data) == t.data.len() { return false }
             if k == 4 {
                 let d = t.data.trim()
-                p.quirks = !(d == "html" || d.starts_with("html ")) || d.contains("-//ietf") || d.contains("dtd html 3") || (d.contains("dtd html 4.01 transitional") && !d.contains("http"))
+                p.quirks = is_quirky(d)
                 p.mode = .BeforeHtml
                 return false
             }
@@ -874,7 +1048,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             true
         },
         .BeforeHtml => {
-            if k == 4 || (k == 1 && space_prefix(t.data) == t.data.len()) { return false }
+            if k == 4 { return false }
             if k == 3 && n != "head" && n != "body" && n != "html" && n != "br" { return false }
             let root = element(mut p, "html", if k == 2 && n == "html" { t.attrs.clone() } else { [] })
             bleedability.arena.append(mut p.d, 0, root)
@@ -884,7 +1058,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             !(k == 2 && n == "html")
         },
         .BeforeHead => {
-            if k == 4 || (k == 1 && space_prefix(t.data) == t.data.len()) { return false }
+            if k == 4 { return false }
             if k == 3 && n != "head" && n != "body" && n != "html" && n != "br" { return false }
             if k == 2 && n == "html" {
                 start_body(mut p, t)
@@ -963,7 +1137,12 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                 }
             }
             if k == 3 && n != "body" && n != "html" && n != "br" { return false }
+            if k == 2 && n == "frameset" {
+                start_frameset(mut p, t)
+                return false
+            }
             let explicit = k == 2 && n == "body"
+            if explicit { p.frames_ok = false }
             p.body = if explicit { insert(mut p, t) } else { implicit(mut p, "body") }
             p.mode = .InBody
             !explicit
@@ -972,6 +1151,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             if k == 1 {
                 let s = if t.data.contains("\0") { t.data.replace("\0", "") } else { t.data.clone() }
                 if !s.is_empty() {
+                    if p.frames_ok && space_prefix(s) < s.len() { p.frames_ok = false }
                     reconstruct(mut p)
                     text(mut p, s)
                 }
@@ -991,6 +1171,21 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             p.mode = .InBody
             true
         },
+        .InFrameset | .AfterFrameset => {
+            if k == 1 { text(mut p, spaces_of(t.data)) }
+            if k == 2 {
+                if n == "html" || n == "noframes" { start_body(mut p, t) }
+                if p.mode == .InFrameset {
+                    if n == "frameset" { let _ = insert(mut p, t) }
+                    if n == "frame" { let _ = leaf(mut p, n, t.attrs.clone()) }
+                }
+            }
+            if k == 3 && n == "frameset" && p.mode == .InFrameset {
+                pop(mut p)
+                if tag(p) != "frameset" { p.mode = .AfterFrameset }
+            }
+            false
+        },
         .InTable => in_table(mut p, mut t),
         .InCaption => {
             if (k == 3 && (n == "caption" || n == "table")) || (k == 2 && table_part(n)) {
@@ -1003,8 +1198,14 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             as_body(mut p, mut t)
         },
         .InColumns => {
-            if k == 1 && space_prefix(t.data) == t.data.len() {
-                text(mut p, t.data)
+            if k == 1 {
+                let w = space_prefix(t.data)
+                text(mut p, t.data[0..w].clone())
+                if w == t.data.len() { return false }
+                t.data = t.data[w..t.data.len()].clone()
+            }
+            if k == 2 && n == "html" {
+                start_body(mut p, t)
                 return false
             }
             if k == 2 && n == "col" {
@@ -1048,7 +1249,6 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                 return false
             }
             if (k == 3 && (n == "tr" || n == "table" || n == "tbody" || n == "thead" || n == "tfoot")) || (k == 2 && table_part(n)) {
-                if k == 3 && n != "tr" && n != "table" && in_scope(p, n, 3).is_none() { return false }
                 if in_scope(p, "tr", 3).is_none() { return false }
                 to_context(mut p, "tr", "tr", "tr")
                 pop(mut p)
@@ -1081,9 +1281,11 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                     if n != "option" && tag(p) == "optgroup" { pop(mut p) }
                     let _ = insert(mut p, t)
                     if n == "hr" { pop(mut p) }
+                } else if n == "html" {
+                    start_body(mut p, t)
                 } else if n == "script" || n == "template" {
                     let _ = head_tag(mut p, t)
-                } else if n == "select" || n == "input" || n == "keygen" || n == "textarea" || (table_part(n) || n == "table") && in_open_table(p) {
+                } else if n == "select" || n == "input" || n == "keygen" || n == "textarea" || ends_select(n) && in_open_table(p) {
                     if !close_scoped(mut p, "select", 0) { return false }
                     reset_mode(mut p)
                     return n != "select"
@@ -1091,11 +1293,11 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
             }
             if k == 3 {
                 if n == "optgroup" {
-                    if tag(p) == "option" { pop(mut p) }
+                    if tag(p) == "option" && name_of(p, p.open[p.open.len() - 2]) == "optgroup" { pop(mut p) }
                     if tag(p) == "optgroup" { pop(mut p) }
                 } else if n == "option" {
                     if tag(p) == "option" { pop(mut p) }
-                } else if n == "select" || (table_part(n) || n == "table") && in_open_table(p) {
+                } else if n == "select" || ends_select(n) && in_scope(p, n, 3).is_some() {
                     let i = p.open.len()
                     while i > 0 {
                         i -= 1
@@ -1202,13 +1404,14 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
     if ns == 0 { return false }
     if t.kind == 1 {
         if integration(p) { return false }
+        if p.frames_ok && space_prefix(t.data) < t.data.len() { p.frames_ok = false }
         text(mut p, t.data.replace("\0", "\u{FFFD}"))
         return true
     }
     if t.kind == 2 {
-        let symbol = (t.name == "mglyph" || t.name == "malignmark") && math_text(tag(p))
-        if integration(p) && !symbol || t.name == "svg" && tag(p) == "annotation-xml" { return false }
-        if breakout(t.name) {
+        let symbol = (t.name == "mglyph" || t.name == "malignmark") && ns == 2 && math_text(tag(p))
+        if integration(p) && !symbol || t.name == "svg" && ns == 2 && tag(p) == "annotation-xml" { return false }
+        if breakout(t.name) || html_font(t) {
             while cur_ns(p) != 0 && !integration(p) { pop(mut p) }
             return false
         }
@@ -1222,10 +1425,11 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
     }
     if t.kind == 3 {
         let i = p.open.len()
+        let cased = svg_tag(t.name)
         while i > 0 && p.ns[i - 1] != 0 {
             i -= 1
             let e = name_of(p, p.open[i])
-            if e == t.name || e == svg_tag(t.name) {
+            if e == t.name || e == cased {
                 pop_to(mut p, i)
                 return true
             }
@@ -1249,15 +1453,22 @@ priv fn end_shadow(mut p: P) -> bool {
     true
 }
 
-/// Parses HTML into an arena document (html/head/body always present), giving up with `LIMIT_NODES`
+/// Parses HTML into an arena document (html and head always present, then a body or a frameset), giving up with `LIMIT_NODES`
 /// once the arena holds more than `max_nodes` nodes (0 is unlimited).
 pub fn parse_limited(src: str, max_nodes: u64) -> bleedability.types.Doc { parse_with(src, max_nodes, false) }
 
 /// `shadow` keeps `template[shadowrootmode]` content as a [`SHADOW`] element instead of dropping it.
-pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.Doc {
+pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.Doc { parse_bounded(src, max_nodes, 0, shadow) }
+
+/// As [`parse_with`], also giving up with `LIMIT_ELEMENTS` when the finished document would hold more than
+/// `max_elements` elements (0 is unlimited), counting the html, head and body the page leaves out.
+/// Only a `frameset` that replaces the body takes elements out of the tree, so passing the limit settles it
+/// unless one can still come.
+pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) -> bleedability.types.Doc {
     let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
     // Real pages hold about 115 bytes of source per node; denser ones grow the arena as usual.
     p.d.nodes.reserve(src.len() / 100)
+    let frames = max_elements != 0 && bleedability.heuristics.lower(src).contains("<frameset")
     loop {
         let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)
         if p.skip_nl {
@@ -1273,6 +1484,7 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
             p.d.limits |= bleedability.types.LIMIT_NODES
             break
         }
+        if max_elements != 0 && p.elements > max_elements && !(frames && p.frames_ok) { break }
         if t.kind == 0 { break }
     }
     // Synthesise whatever EOF left missing.
@@ -1285,6 +1497,7 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
         let b = element(mut p, "body", [])
         bleedability.arena.append(mut p.d, root, b)
     }
+    if max_elements != 0 && p.elements > max_elements { p.d.limits |= bleedability.types.LIMIT_ELEMENTS }
     let P { d, .. } = p
     d
 }

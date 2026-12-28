@@ -42,15 +42,33 @@ priv struct Run {
     leads: Leads
 }
 
+/// Names the outer `frameset` of a page `body`, as `document.body` is that element there.
+priv fn frames_as_body(mut d: bleedability.types.Doc) {
+    let root = bleedability.arena.first_element(d, 0)
+    if root == bleedability.types.NONE { return }
+    let c = bleedability.arena.first_element(d, root)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "frameset") {
+            bleedability.arena.set_tag(mut d, c, "body")
+            return
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+}
+
 /// Parses one attempt's document. Node ids are the same for the same arguments.
 priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
-    let d = parse_checked(src, opts)
+    let d = bleedability.dom.parse_bounded(src, opts.max_nodes, opts.max_elements, !opts.tune.compat)
+    d.tune = opts.tune.clone()
+    // The caller refuses the page.
+    if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 { return d }
+    frames_as_body(mut d)
     if !opts.url.is_empty() {
         let page = bleedability.url.resolve(opts.url, opts.url)
         d.page = page[0..page.find("#") ?? page.len()].clone()
         d.base = base_of(d, opts.url)
     }
-    if !opts.tune.compat && (d.limits & bleedability.types.LIMIT_NODES) == 0 {
+    if !opts.tune.compat {
         if src.contains("S:") { splice_streamed(mut d) }
         flatten_shadow(mut d)
         if mode == UNHIDE { unhide(mut d) }
@@ -60,28 +78,6 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
         bleedability.notes.mark(mut d)
     }
     d
-}
-
-/// The parsed page with the `max_nodes` and `max_elements` limits marked.
-priv fn parse_checked(src: str, opts: bleedability.types.Options) -> bleedability.types.Doc {
-    let d = bleedability.dom.parse_with(src, opts.max_nodes, !opts.tune.compat)
-    d.tune = opts.tune.clone()
-    // Counted on the parsed document, before any transform adds or removes elements.
-    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
-        d.limits |= bleedability.types.LIMIT_ELEMENTS
-    }
-    d
-}
-
-/// Elements in the whole document.
-priv fn elements_in(d: bleedability.types.Doc) -> u64 {
-    let count: u64 = 0
-    let n: u32 = 0
-    while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) { count += 1 }
-        n = bleedability.arena.next_in(d, 0, n)
-    }
-    count
 }
 
 /// Readability's retry loop over one source.
@@ -636,14 +632,48 @@ pub struct Check {
 
 /// Whether the page looks like it holds an article (Readability isProbablyReaderable).
 pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bleedability.extract.Check {
-    // Parsed as `extract` parses it, so both refuse the same documents.
-    let d = parse_checked(src, opts)
+    // Loaded as `extract` loads it, so both refuse the same documents and see the same text.
+    let d = load(src, opts, PLAIN)
     if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 {
         return bleedability.extract.Check { limits: d.limits }
     }
-    // Upstream sees no template content, shadow roots included.
-    for root in bleedability.arena.by_tag(d, 0, bleedability.dom.SHADOW) { bleedability.arena.detach(mut d, root) }
-    bleedability.extract.Check { yes: bleedability.readerable.is_probably_readerable(d, min_content_length, min_score), limits: d.limits }
+    let yes = bleedability.readerable.is_probably_readerable(d, min_content_length, min_score)
+    if !yes && !opts.tune.compat && is_near_empty(d) { yes = fallback_readerable(src, opts, min_content_length, min_score) }
+    bleedability.extract.Check { yes, limits: d.limits }
+}
+
+/// Whether the page shows so little text that `extract` is certain to try its fallbacks.
+priv fn is_near_empty(d: bleedability.types.Doc) -> bool {
+    let seen: u64 = 0
+    let blank = true
+    let n = bleedability.arena.next_in(d, 0, 0)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) {
+            let tag = bleedability.arena.tag_of(d, n)
+            if tag == "head" || tag == "script" || tag == "style" || tag == "noscript" || tag == "template" || tag == "textarea" || !bleedability.heuristics.is_visible(d, n) {
+                n = bleedability.arena.next_skip(d, 0, n)
+                continue
+            }
+        } else if bleedability.arena.is_text(d, n) {
+            for c in d.nodes[n.to_u64()].text.chars() {
+                let space = bleedability.arena.is_space(c)
+                if !space || !blank { seen += 1 }
+                blank = space
+                if seen >= TINY { return false }
+            }
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    true
+}
+
+/// The pre-check on the bodies `extract` falls back to: templated, `noscript` and hidden ones.
+priv fn fallback_readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bool {
+    let low = bleedability.heuristics.lower(src)
+    let templated = templated_source(src, low, opts)
+    if !templated.is_empty() && bleedability.readerable.is_probably_readerable(load(templated, opts, PLAIN), min_content_length, min_score) { return true }
+    if low.contains("<noscript") && bleedability.readerable.is_probably_readerable(load(src, opts, NOSCRIPT), min_content_length, min_score) { return true }
+    (low.contains("hidden") || low.contains("display")) && bleedability.readerable.is_probably_readerable(load(src, opts, UNHIDE), min_content_length, min_score)
 }
 
 priv fn html_lang(d: bleedability.types.Doc) -> str {

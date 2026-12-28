@@ -128,3 +128,60 @@ test "HTML starts again inside MathML only where the standard says" {
     let glyph = bleedability.dom.parse_with("<math><mi><malignmark/><mglyph/>x</mi></math>", 0, true)
     assert bleedability.arena.text_content(glyph, bleedability.arena.by_tag(glyph, 0, "mi")[0]) == "x"
 }
+
+test "html inside an annotation stays there" {
+    for encoding in ["text/html", "TEXT/HTML", "application/xhtml+xml"] {
+        assert(dump("<p>a<math><mi>b</mi><annotation-xml encoding=\"${encoding}\"><p>c</p></annotation-xml></math>d") == "<html><head><body><p>'a'<math><mi>'b'<annotation-xml><p>'c''d'")
+    }
+    // Any other encoding is plain MathML, which a paragraph ends.
+    for encoding in ["", "application/mathml-content+xml", " text/html"] {
+        assert(dump("<p>a<math><annotation-xml encoding=\"${encoding}\"><p>c</p></annotation-xml></math>d") == "<html><head><body><p>'a'<math><annotation-xml><p>'c''d'")
+    }
+}
+
+test "svg and mathml elements that hold html bound the scopes" {
+    for name in ["foreignObject", "desc", "title"] {
+        assert(dump("<p>a<svg><${name}><p>b</p></${name}></svg>c") == "<html><head><body><p>'a'<svg><${name}><p>'b''c'")
+    }
+    assert(dump("<math><mi><b>x</mi></math>y") == "<html><head><body><math><mi><b>'x'<b>'y'")
+    assert(dump("<svg><font>x</font><font size=1>y") == "<html><head><body><svg><font>'x'<font>'y'")
+}
+
+test "the element limit is decided as on the finished document" {
+    // html, head and body count, written or not; template content does not.
+    let pages: Vec<(str, u64)> = [("", 3), ("<p>a<b>c", 5), ("<html><head></head><body><p>a", 4), ("<template><p>x</p></template>", 4), ("<b>1<p>2</b>3", 6), ("<table><td>a", 7)]
+    for i in 0..pages.len() {
+        let (src, count) = pages[i]
+        assert((bleedability.dom.parse_bounded(src, 0, count, false).limits & bleedability.types.LIMIT_ELEMENTS) == 0)
+        assert((bleedability.dom.parse_bounded(src, 0, count - 1, false).limits & bleedability.types.LIMIT_ELEMENTS) != 0)
+    }
+}
+
+test "parsing stops at the element limit" {
+    let s = ""
+    for _ in 0..10000 { s.push("<p>a</p>") }
+    let d = bleedability.dom.parse_bounded(s, 0, 5, false)
+    assert((d.limits & bleedability.types.LIMIT_ELEMENTS) != 0)
+    assert(d.nodes.len() < 20)
+}
+
+test "framesets take the place of a body without content" {
+    assert(dump("<div>x</div><frameset><frame></frameset>") == "<html><head><body><div>'x'")
+    assert(dump("<div></div><frameset><frame><p>x</frameset>y") == "<html><head><frameset><frame>")
+    assert(dump("<template></template><div></div><frameset>") == "<html><head><template><body><div>")
+    assert(dump("<div><input type=hidden></div><frameset>") == "<html><head><frameset>")
+    // Counted without the body that went.
+    assert((bleedability.dom.parse_bounded("<div><b></b></div><frameset><frame>", 0, 4, false).limits & bleedability.types.LIMIT_ELEMENTS) == 0)
+    assert((bleedability.dom.parse_bounded("<div><b></b></div><frameset><frame>", 0, 3, false).limits & bleedability.types.LIMIT_ELEMENTS) != 0)
+}
+
+test "select and quirks follow the standard" {
+    assert(dump("<!doctype html><select><option>a<optgroup><option>b</select>c") == "<html><head><body><select><option>'a'<optgroup><option>'b''c'")
+    assert(dump("<!doctype html><select><input>y") == "<html><head><body><select><input>'y'")
+    // Only a quirks page keeps the table in the paragraph.
+    for (id, holder) in [("-//W3C//DTD XHTML 1.0 Strict//EN", "body"), ("-//W3C//DTD HTML 3.2 Final//EN", "p"), ("-//IETF//DTD HTML 2.0//EN", "p")] {
+        let d = bleedability.dom.parse_bounded("<!doctype html public \"$id\"><p>x<table></table>", 0, 0, false)
+        let t = bleedability.arena.by_tag(d, 0, "table")[0]
+        assert(bleedability.arena.tag_of(d, bleedability.arena.parent(d, t)) == holder)
+    }
+}
