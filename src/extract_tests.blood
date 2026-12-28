@@ -1056,6 +1056,12 @@ test "compat: a table in a paragraph ends it when the page is read again" {
     assert a.excerpt == "add a new case"
 }
 
+test "compat: a paragraph made inside another ends it when the page is read again" {
+    let long = "All images, text, code and logo on this website are the property of the shop, and so on."
+    let a = run_compat("<a href=x>Policies and returns</a><p><font size=1><br><br>${long}")
+    assert a.content.contains("Policies and returns</a><p>${long}</p>")
+}
+
 priv fn run_at(html: str, url: str, compat: bool) -> bleedability.types.Article {
     bleedability.extract.extract(html, bleedability.types.Options { url: url.clone(), tune: bleedability.types.Tune { compat: compat } })
 }

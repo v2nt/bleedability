@@ -254,6 +254,14 @@ test "charset labels are matched whole and lossy input is reported" {
     assert !decode_with_warning([0x61, 0xFF]).warning.is_empty()
 }
 
+test "a charset name that byte 1024 cuts in two is read whole" {
+    let head = "<meta charset=windows-1251>"
+    let page = std.bytes.of_str("${" ".repeat(1024 - head.len() + 3)}${head}")
+    page.push(0xCF)
+    let read = decode_with_warning(page.view_of())
+    assert read.text.ends_with("П") && read.warning.is_empty()
+}
+
 test "text that names no charset is read as windows-1252 unless it is damaged UTF-8" {
     let latin = decode_with_warning([0x63, 0x61, 0x66, 0xE9])
     assert latin.text == "café" && latin.warning.contains("windows-1252")

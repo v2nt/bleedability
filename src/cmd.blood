@@ -864,7 +864,11 @@ priv fn decode_as(b: [u8], given: str) -> Decoded {
     let strict = try std.text.from_utf8_slice(b)
     // A browser parses on and changes encoding at a later <meta>.
     let plain = strict is .Ok(t) && !t.contains("\u{1B}")
-    if label.is_empty() && !plain { label = declared_charset(b, LATE) }
+    // A name that byte 1024 cuts in two is no name either.
+    if !plain && bleedability.charset_tables.canonical(label).is_empty() {
+        let later = declared_charset(b, LATE)
+        if !later.is_empty() { label = later }
+    }
     let name = bleedability.charset_tables.canonical(label)
     if name != "iso-2022-jp" && strict is .Ok(s) {
         return Decoded { text: s.clone() }
