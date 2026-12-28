@@ -77,6 +77,8 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
     let more: Map<str, str> = Map.new()
     if !d.tune.compat { more = extra.clone() }
 
+    // A recipe on the page may be one of several; only one the page is named after names the page.
+    if !d.tune.compat && !ld.title.is_empty() && !is_page_name(d, ld.title) && !article_title(d).is_empty() { ld.title = "" }
     let title = first_of([up.title, value(values, "dc:title"), value(values, "dcterm:title"), value(values, "og:title"), value(values, "weibo:article:title"), value(values, "weibo:webpage:title"), value(values, "title"), value(values, "twitter:title"), value(values, "parsely-title"), ld.title, value(more, "citation_title")])
     let from_document = title.is_empty()
     if from_document { title = article_title(d) }
@@ -966,6 +968,22 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
         date: trimmed(field(article, "datePublished")),
     }
 }
+/// Whether the document title contains `name`, or a main heading is it.
+priv fn is_page_name(d: bleedability.types.Doc, name: str) -> bool {
+    let wanted = plain(decoded(d, name))
+    if plain(document_title(d)).contains(wanted) { return true }
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "h1") {
+            if plain(bleedability.arena.text_content(d, n)) == wanted { return true }
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    false
+}
+
 /// A one-word headline naming the subject of a longer "Subject : ..." document title.
 priv fn names_subject_only(d: bleedability.types.Doc, title: str) -> bool {
     let short = title.clone()

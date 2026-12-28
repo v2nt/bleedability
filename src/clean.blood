@@ -471,11 +471,20 @@ priv fn opens_page(d: bleedability.types.Doc, node: u32) -> bool {
     true
 }
 
+/// Site builders call any block a "widget". One that holds running text and has no other
+/// mark of page furniture is a part of the article.
+priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
+    let label = label_of(d, node)
+    if !label.contains("widget") || bleedability.heuristics.has_any(label, NOT_PROSE) { return false }
+    !text_shorter_than(d, node, 300) && bleedability.heuristics.link_density(d, node) < 0.2
+}
+
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
     let weight = bleedability.heuristics.class_weight(d, node, f)
     if weight < 0.0 {
         if !d.tune.compat && tag == "div" && is_section_group(d, node) { return false }
+        if !d.tune.compat && is_prose_widget(d, node) { return false }
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }
@@ -606,6 +615,10 @@ priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> b
 
 priv const HEADINGS: str = "|h1|h2|h3|h4|h5|h6|"
 priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|meta|tags|popup|sponsor|combx|masthead|hidden|nav|outbrain|gdpr|contact|shopping|recommend|newsletter|subscri|social|banner"
+/// Marks of page furniture besides "widget", which alone says little.
+priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|recommend|newsletter|subscri|social|popup|nav"
+/// Names of page controls and notices.
+priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb"
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
 priv const SMALL: u64 = 64
 
@@ -968,6 +981,14 @@ priv fn drop_orphan_labels(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// A short block whose class or id names a control or notice of the page, not of the story.
+priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
+    for n in elements(d, article, "|div|section|aside|ul|ol|p|nav|form|") {
+        if bleedability.arena.parent(d, n) == bleedability.types.NONE || !bleedability.heuristics.has_any(label_of(d, n), FURNITURE_NAMES) { continue }
+        if text_shorter_than(d, n, 400) && !bleedability.heuristics.has_ancestor(d, n, "table", 0) { bleedability.arena.detach(mut d, n) }
+    }
+}
+
 /// A small block built around an email field is a signup prompt, text included.
 priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
     for input in elements(d, article, "|input|") {
@@ -975,7 +996,7 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
         let p = bleedability.arena.parent(d, input)
         let block = bleedability.types.NONE
         let up: u64 = 0
-        while p != article && p != bleedability.types.NONE && up < 3 && text_shorter_than(d, p, 300) {
+        while p != article && p != bleedability.types.NONE && up < 5 && text_shorter_than(d, p, 600) {
             if bleedability.arena.listed("|div|form|section|aside|", bleedability.arena.tag_of(d, p)) && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
             up += 1
             p = bleedability.arena.parent(d, p)
@@ -1135,6 +1156,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         cards = teaser_cards(d, article)
         promote_lazy_sources(mut d, article)
         drop_signup_blocks(mut d, article)
+        drop_named_furniture(mut d, article)
         drop_orphan_labels(mut d, article)
     }
     clean_conditionally(mut d, article, "form", f)

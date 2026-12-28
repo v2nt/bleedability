@@ -653,3 +653,21 @@ test "nested blocks unwrap and empty ones go" {
     assert bleedability.arena.parent(d, breaks) == bleedability.types.NONE
     assert bleedability.arena.parent(d, mixed) == root && count(d, "section") == 1
 }
+
+test "running text in a widget stays, a promotional widget goes, not in compat" {
+    let text = "<div class=\"ck-widget\"><p>Widgetmarker ${PROSE}</p>${PROSE}${PROSE}</div>"
+    assert page_with(text, "", false).content.contains("Widgetmarker") && !page_with(text, "", true).content.contains("Widgetmarker")
+    assert !page_with(text.replace("ck-widget", "widget promo"), "", false).content.contains("Widgetmarker")
+}
+
+test "a longer call to action around an email form goes with it" {
+    let pitch = "Get the letter that thousands of readers open every week for new ideas and practical advice from our team. "
+    let form = "<div class=\"box\"><p>Pitchmarker ${pitch}${pitch}${pitch}${pitch}</p><form><input type=\"email\" name=\"e\"></form></div>"
+    assert !page_with(form, "", false).content.contains("Pitchmarker")
+}
+
+test "a short block named after a page control goes, a long one stays, not in compat" {
+    let short = "<div class=\"signature\"><p>Toolmarker, choose a size for the text.</p><p>Print this page, or save it.</p></div>"
+    assert !page_with(short, "", false).content.contains("Toolmarker") && page_with(short, "", true).content.contains("Toolmarker")
+    assert page_with("<div class=\"signature\"><p>Longmarker ${PROSE} ${PROSE}${PROSE}${PROSE}${PROSE}</p>${PROSE}${PROSE}${PROSE}</div>", "", false).content.contains("Longmarker")
+}

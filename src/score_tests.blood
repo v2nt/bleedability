@@ -223,3 +223,33 @@ test "a footnote wrapper around an inline note keeps its role" {
     let g = attempt(mut d, "", "")
     assert bleedability.arena.text_content(d, g.article).contains("ZEBRA")
 }
+
+priv fn full(body: str, compat: bool) -> str {
+    let o = bleedability.types.Options { url: "https://site.test/" }
+    o.tune.compat = compat
+    bleedability.extract.extract("<html><head><title>What we do</title></head><body>${body}</body></html>", o).content
+}
+
+priv fn rows(open: str, close: str) -> str {
+    let small = ""
+    for i in 1..5 {
+        small = "${small}<div class=\"row$i\"><div><h2>Part $i</h2></div><blockquote>Marker$i ${sentence(5)}</blockquote></div>"
+    }
+    "$open$small<div class=\"row9\"><h2>Part 9</h2><p>${sentence(5)}</p><p>${sentence(5)}</p><p>${sentence(5)}</p></div>$close"
+}
+
+test "a page of headed sections without main is kept whole, not in compat" {
+    let html = rows("<div class=\"wrap\">", "</div>")
+    assert full(html, false).contains("Marker1") && full(html, false).contains("Marker4")
+    assert !full(html, true).contains("Marker1")
+}
+
+test "a page of headed sections in main is kept whole, not in compat" {
+    let html = rows("<main>", "</main>")
+    assert full(html, false).contains("Marker1") && !full(html, true).contains("Marker1")
+}
+
+test "a story beside a short section stays alone" {
+    let html = "<article><h2>Story</h2><p>${sentence(8)}</p><p>${sentence(8)}</p><p>${sentence(8)}</p></article><div class=\"row1\"><h2>Other</h2><p>Othermarker ${sentence(1)}</p></div>"
+    assert !full(html, false).contains("Othermarker")
+}
