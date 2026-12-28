@@ -81,7 +81,7 @@ ok LENGTH\n                  or: error LENGTH\n
 <LENGTH bytes of output>       <LENGTH bytes saying why>
 ```
 
-The other options apply to every page. A page that fails gets an `error` answer and the stream goes on. A request line it cannot read ends the process with exit code 1. Close stdin to finish. Read answers while you write: if both sides only write, the pipes fill up and both wait.
+The other options apply to every page. A page that fails gets an `error` answer and the stream goes on. A request line it cannot read ends the process with exit code 1. Close stdin to finish. Read answers while you write: if both sides only write, the pipes fill up and both wait. [stream.mjs](tests/bench/stream.mjs) is a 50-line Node client.
 
 ## Parity with Readability
 
@@ -128,13 +128,15 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 | 244 KB page, new process | 20.5 ms | 874 ms | 43x |
 | 15 KB article, new process | 7.7 ms | 616 ms | 80x |
 | 756 B article, new process | 7.0 ms | 624 ms | 90x |
+| 15 KB article, both already running | 0.82 ms | 7.3 ms | 9x |
+| 756 B article, both already running | 0.12 ms | 3.2 ms | 27x |
 | 130 pages, one process | 1.00 s | 11.0 s | 11x |
 | Peak memory, 244 KB page | 7.1 MiB | 153 MiB | 22x |
 | Peak memory, 130 pages | 16 MiB | 1,311 MiB | 80x |
 
-Most of the single-page gap is Node starting up. In a Node process that is already warm, Readability takes 3.0 ms for the 756 B article and 7.1 ms for the 15 KB one, so starting this binary for each small article is slower or no faster.
+Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
 
-The first batch run took 11.4 s against 11.1 s for Node, far slower than later runs; the cause was not investigated. The binary is 1.16 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux; not yet run on Linux).
+The first batch run over newly written files took 11.4 s: Windows Defender scans each new HTML file the first time a program opens it, about 50 ms a file, and `cat` and `type` pay the same. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux; not yet run on Linux).
 
 ## Untrusted input
 
@@ -149,9 +151,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
-- **Character sets:** UTF-8, UTF-16, Windows-1252, ISO-8859-15 and Windows-1251 are decoded; others give a warning. Input that is valid UTF-8 is read as UTF-8 whatever the page declares.
-- **Loose text in a table:** jsdom moves text that opens a `<table>` to after the table; the HTML standard, browsers and this parser put it before. Compat output differs from Readability on jsdom there.
-- **Comments:** never written to the output, in either mode.
+- **Character sets:** every encoding of the WHATWG standard is decoded. Without `--charset`, input that is valid UTF-8 is read as UTF-8 whatever the page declares, and a `<meta>` further than 1 MB into the page is not looked for.
 - **URLs:** a page `<base>` over 2,048 bytes is ignored.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
 - **Markdown and text:** tables with merged cells or block content become a list per row, and links inside code are listed after it. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time is too low for scripts without spaces, such as Thai.

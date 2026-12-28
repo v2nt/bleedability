@@ -7,6 +7,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extract } from "./node-extract.mjs";
+import { open } from "./stream.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -105,6 +106,19 @@ try {
     for (let i = 0; i < 200; i += 1) extract(html, URL_BASE);
     small.push([`${label}, node, warm in-process`, { warm: Array.from({ length: runs * 5 }, () => time(() => extract(html, URL_BASE))) }]);
   }
+  const stream = open(exe, ["--format", "text"]);
+  for (const target of [756, 15 * 1024]) {
+    const html = article(target);
+    const warm = [];
+    for (let i = 0; i < 200 + runs * 5; i += 1) {
+      const t0 = performance.now();
+      const text = await stream.extract(html, URL_BASE);
+      if (i >= 200) warm.push(performance.now() - t0);
+      if (i === 0 && text !== String(run(exe, ["--format", "text", "--url", URL_BASE], { input: html }).stdout)) throw new Error("--stream answered differently");
+    }
+    small.push([`${Buffer.byteLength(html)} bytes, bleedability, warm --stream`, { warm }]);
+  }
+  stream.close();
   table("Small articles", small);
 
   const count = fs.readdirSync(corpus).length;
