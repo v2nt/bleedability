@@ -32,7 +32,7 @@ blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 | `--url <base>` | Base URL for relative links and images. Without it, links within the page become plain text in Markdown |
 | `--format <f>` | `md` (default), `html`, `text` or `json` |
 | `--out <path>` | Write to a file, or a directory with `--dir` |
-| `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory |
+| `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory. Links to such files are converted; linked directories are not entered |
 | `--char-threshold <n>` | Article length, in UTF-16 units, below which extraction retries with looser rules (default 500, also for 0). It is not a minimum: a shorter article is still returned |
 | `--no-images` | Omit images, including SVG, posters and image-only figures |
 | `--metadata-only` | Metadata JSON without the body. It still runs the full extraction, so the fields are the same |
@@ -41,7 +41,7 @@ blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 | `--manifest <path>` | With `--dir`, write JSON listing `written`, `failed` and `skipped` files |
 | `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` is Readability's `maxElemsToParse` |
 | `--compat` | Reproduce Readability, without the fixes added here |
-| `--check` | Print `true` or `false`: does the page look like an article? A port of `isProbablyReaderable`; exit code 1 when false. Not with `--dir` |
+| `--check` | Print `true` or `false`: does the page look like an article? With `--compat`, a port of `isProbablyReaderable`; by default it also answers false for index pages of teaser cards and link lists. Exit code 1 when false. Not with `--dir` |
 | `--check-min-length <n>`, `--check-min-score <x>` | `minContentLength` (default 140) and `minScore` (default 20) for `--check` |
 | `--top-candidates <n>` | `nbTopCandidates` (default 5) |
 | `--link-density-modifier <x>` | `linkDensityModifier` (default 0) |
@@ -49,7 +49,7 @@ blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 | `--video-host <host>` | Also keep embeds from this host, repeatable. Replaces `allowedVideoRegex` |
 | `--no-json-ld` | `disableJSONLD` |
 
-Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, skipped or colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
+Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, a FIFO or device as an output, skipped input (including linked directories and broken links), colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
 
 Existing output files are replaced unless you pass `--no-clobber`. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
 
@@ -74,7 +74,7 @@ These figures are for `--compat`. Measured on Readability's own 130 test pages a
 | Title, byline and site name match | 100% each |
 | Identical text, identical simplified HTML structure | 130 / 130 each |
 
-The comparison allows for the elements and attributes this tool removes for safety. The snapshots come from running Readability, and they agree with its checked-in expectations on every page. `--check` also gives the expected answer on all 130.
+The comparison allows for the elements and attributes this tool removes for safety. The snapshots come from running Readability, and they agree with its checked-in expectations on every page. `--check` also gives the expected answer on all 130, in both modes.
 
 These pages guided the port, so they are not an independent sample. [mutate.mjs](tests/oracle/mutate.mjs) therefore damages the same pages at random and compares the result with the live library. In the recorded run (seeds 73 and 404, three rounds each, [mutation-report.json](tests/oracle/mutation-report.json)):
 
@@ -84,7 +84,7 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 
 A third check used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
-**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9998 and 120 pages have identical text. It changes 172 of 451 pages in the full set. There is no reference for "better", so one review read the differences on the 143 pages that changed at the time and judged about 107 better, 27 neutral and 9 worse. Most of the nine have since been fixed. Later changes were read only while they were being made, not reviewed again.
+**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9983 and 108 pages have identical text; the largest difference is a comment thread it leaves out. Across all 451 saved pages, 192 differ in some field and 114 in text. There is no reference for "better", so two independent reviews read the 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
 
 Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`, which take JavaScript functions or browser logging, regular expressions for video hosts, and working on an existing DOM.
 
@@ -113,8 +113,8 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
-- **Articles in pieces:** when unrelated blocks hold parts of one article, only the best-scoring part may be kept. This accounts for most of the 16 upstream issues listed as not fixed in [docs/upstream-status.md](docs/upstream-status.md). For another 74, the reported page is gone or was never named, so they could not be checked.
-- **Clutter:** default mode keeps some text Readability drops. Known cases are a comment thread, a magazine menu and card adverts, on pages where Readability finds almost nothing.
+- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. Two upstream issues are listed as not fixed in [docs/upstream-status.md](docs/upstream-status.md). For another 74, the reported page is gone or was never named, so they could not be checked.
+- **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 6 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
@@ -122,9 +122,9 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **URLs:** non-ASCII host names are not converted to punycode, and IP addresses are not normalised. A page `<base>` over 2,048 bytes is ignored.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
 - **Markdown and text:** tables with merged cells or block content become a list per row, and links inside code are listed after it. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time is too low for scripts without spaces, such as Thai.
-- **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1.
-- **Files:** `--no-clobber` writes directly, so a crash can leave a partial file. `bleedability < a.html --out a.html` is not detected.
-- **Not tested:** Linux and macOS, the CI workflow, symlinked paths, and concurrent `--no-clobber` runs.
+- **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
+- **Files:** `--no-clobber` writes directly, so a crash can leave a partial file. `bleedability < a.html --out a.html` is not detected. An output path that is a symbolic link to another file is replaced by a regular file; the target is not written. A read-only file can be replaced.
+- **Not tested:** Linux and the CI workflow. Symlinked paths and concurrent `--no-clobber` runs have been tested on macOS arm64 only.
 
 ## Tests
 

@@ -585,3 +585,17 @@ test "issue 669: an introduction above lists of links is kept" {
     assert a.content.contains("INTRO")
     assert a.content.contains("LATER")
 }
+
+test "mobile and desktop headings that differ in meaning both stay" {
+    let w = words()
+    let a = run(page("<h3 class=\"mobile\">Phones and tablets</h3><h3 class=\"desktop\">Laptops and towers</h3><p>$w</p><h3 class=\"mobile\">FAQs</h3><h3 class=\"desktop\">Frequently asked questions</h3><p>$w</p>"))
+    assert a.content.contains("Phones and tablets")
+    assert a.content.contains("Laptops and towers")
+    assert !a.content.contains("FAQs")
+}
+
+test "a closing promotion that opens with a paragraph is dropped" {
+    let a = run(page("<div class=\"box\"><p>JOIN This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. </p><ul><li><a href=\"/s0\">Another story headline number 0</a></li><li><a href=\"/s1\">Another story headline number 1</a></li><li><a href=\"/s2\">Another story headline number 2</a></li><li><a href=\"/s3\">Another story headline number 3</a></li><li><a href=\"/s4\">Another story headline number 4</a></li><li><a href=\"/s5\">Another story headline number 5</a></li><li><a href=\"/s6\">Another story headline number 6</a></li><li><a href=\"/s7\">Another story headline number 7</a></li><li><a href=\"/s8\">Another story headline number 8</a></li><li><a href=\"/s9\">Another story headline number 9</a></li></ul></div>"))
+    assert !a.content.contains("JOIN")
+    assert !a.content.contains("headline number 3")
+}

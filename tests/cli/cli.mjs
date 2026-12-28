@@ -167,7 +167,7 @@ try {
     const report = exists("links/run.json") ? JSON.parse(read("links/run.json")) : { written: [], failed: [], skipped: [] };
     const names = report.skipped.map(s => path.basename(s.path)).sort().join();
     check("linked page is converted", exists("links/out/linked.md") && read("links/out/linked.md") === read("links/out/a.md"), r.stderr);
-    check("linked directories and broken links are skipped", r.status === 1 && names === "broken.html,linkdir,loop,ping.html,pong,self.html" && report.skipped.filter(s => s.reason === "broken symbolic link").length === 4 && report.written.length === 2 && report.failed.length === 0 && r.stderr.includes("symbolic link"), r.status + " " + names + r.stderr);
+    check("linked directories and broken links to pages are skipped", r.status === 1 && names === "broken.html,linkdir,loop,ping.html,self.html" && report.skipped.filter(s => s.reason === "broken symbolic link").length === 3 && report.written.length === 2 && report.failed.length === 0 && r.stderr.includes("symbolic link"), r.status + " " + names + r.stderr);
     check("linked directory is not entered", !exists("links/out/linkdir"));
 
     put("own/in/a.html", page());

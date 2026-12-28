@@ -84,6 +84,7 @@ stress("retries-deep", () => `<body>${'<div class="comment sidebar" style="">'.r
 stress("retries-wide", () => `<body>${'<div class="comment"><p class="hidden">a, b</p></div>'.repeat(30000)}</body>`);
 stress("long-line", doc("<p>" + "word,".repeat(1e6) + "x".repeat(2e6) + "</p>"));
 stress("many-links", doc('<a href="rel/path">l</a> '.repeat(1e5)), "md", ["--url", "https://example.com/a/b"]);
+stress("teaser-pictures", doc(P + '<div><ul><li><a href="x">' + '<img src="b.jpg">'.repeat(6e4) + "</a></li></ul>" + '<a href="x"><img width="9" src="a.jpg"></a><p>'.repeat(6e4) + "</div>"));
 stress("md-nasty", () => doc("<p>" + "* _ ` [ ] ( ) # \\ ".repeat(1e5) + "</p><pre>" + "```".repeat(1e5) + "</pre>"), "md");
 
 // Sanitizer.

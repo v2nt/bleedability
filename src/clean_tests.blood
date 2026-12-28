@@ -567,9 +567,9 @@ test "a player keeps its video when its controls go" {
 test "only the desktop one of two twin headings is kept" {
     for order in [true, false] {
         let desk = "<h2 class=\"x1 desktop\">Frequently asked questions</h2>"
-        let phone = "<h2 class=\"x1 mobile\">Short questions</h2>"
+        let phone = "<h2 class=\"x1 mobile\">FAQs</h2>"
         let a = page("<div>${if order { desk } else { phone }}${if order { phone } else { desk }}</div>${PROSE}")
-        assert a.content.contains("Frequently asked questions") && !a.content.contains("Short questions")
+        assert a.content.contains("Frequently asked questions") && !a.content.contains("FAQs")
     }
     let a = page("<h2 class=\"x1 desktop\">Using a desktop</h2>${PROSE}<h2 class=\"x1 mobile\">Using a phone</h2>${PROSE}<h2 class=\"mobile\">Mobile first</h2><h2 class=\"wide\">Wide next</h2>${PROSE}")
     assert a.content.contains("Using a desktop") && a.content.contains("Using a phone") && a.content.contains("Mobile first")

@@ -908,7 +908,7 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
                         if is_page(e.name) {
                             files.push(rel)
                         }
-                    } else if out_id.is_empty() || identity(child) != out_id {
+                    } else if (is_page(e.name) || !reason.starts_with("broken")) && (out_id.is_empty() || identity(child) != out_id) {
                         complain("skipped $child: $reason")
                         report.skipped.push(Problem { path: child.clone(), reason: reason })
                     }

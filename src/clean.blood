@@ -399,12 +399,36 @@ priv fn is_section_group(d: bleedability.types.Doc, node: u32) -> bool {
     !text_shorter_than(d, node, 500) && bleedability.heuristics.link_density(d, node) < 0.2
 }
 
-/// A block that starts with a real paragraph is an introduction, even when lists of links follow it.
+/// A block that starts with a real paragraph is an introduction, even when lists of links follow it,
+/// unless other prose comes first: then it is a closing promotion or an author box.
 priv fn opens_with_prose(d: bleedability.types.Doc, node: u32) -> bool {
     let c = bleedability.arena.first_element(d, node)
     if c == bleedability.types.NONE || !bleedability.arena.is_tag(d, c, "p") { return false }
     if bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) { return false }
-    bleedability.heuristics.inner_len(d, c) >= 250 && bleedability.heuristics.link_density(d, c) < 0.1
+    bleedability.heuristics.inner_len(d, c) >= 250 && bleedability.heuristics.link_density(d, c) < 0.1 && opens_page(d, node)
+}
+
+/// Whether no paragraph of 100 characters comes before `node`. Gives up, and says no, after a few nodes.
+priv fn opens_page(d: bleedability.types.Doc, node: u32) -> bool {
+    let seen: u64 = 0
+    let at = node
+    while at != bleedability.types.NONE {
+        let before = bleedability.arena.prev_element(d, at)
+        while before != bleedability.types.NONE {
+            let n = before
+            while n != bleedability.types.NONE {
+                seen += 1
+                if seen > SMALL { return false }
+                if bleedability.arena.is_tag(d, n, "p") && !text_shorter_than(d, n, 100) { return false }
+                n = bleedability.arena.next_in(d, before, n)
+            }
+            before = bleedability.arena.prev_element(d, before)
+        }
+        at = bleedability.arena.parent(d, at)
+        seen += 1
+        if seen > SMALL { return false }
+    }
+    true
 }
 
 /// The removal test of _cleanConditionally, after the table and code exemptions.
@@ -713,8 +737,31 @@ priv fn drop_title_paragraph(mut d: bleedability.types.Doc, article: u32, title:
     }
 }
 
-/// Of two headings side by side whose classes differ only in "desktop" and "mobile", a page shows
-/// one at a time; the desktop one stays.
+/// Equal texts, or one that opens the other or is made of its initials ("FAQs", "Frequently asked questions").
+priv fn says_the_same(a: str, b: str) -> bool {
+    let x = bleedability.heuristics.lower(a.trim())
+    let y = bleedability.heuristics.lower(b.trim())
+    if x.is_empty() || y.is_empty() { return false }
+    x.starts_with(y) || y.starts_with(x) || is_initials(x, y) || is_initials(y, x)
+}
+
+priv fn is_initials(short: str, long: str) -> bool {
+    let letters: Vec<u32> = []
+    // `ch` is a view; adding nothing copies it.
+    for ch in short.chars() { letters.push(ch + 0) }
+    let k: u64 = 0
+    for word in long.split(" ") {
+        for ch in word.trim().chars() {
+            if k >= letters.len() || letters[k] != ch { return false }
+            k += 1
+            break
+        }
+    }
+    k >= 2 && (k == letters.len() || (k + 1 == letters.len() && short.ends_with("s")))
+}
+
+/// Of two headings side by side whose classes differ only in "desktop" and "mobile" and whose
+/// texts say the same, a page shows one at a time; the desktop one stays.
 priv fn drop_mobile_headings(mut d: bleedability.types.Doc, article: u32) {
     for h in elements(d, article, HEADINGS) {
         let class = bleedability.heuristics.lower(bleedability.arena.attr(d, h, "class"))
@@ -723,6 +770,8 @@ priv fn drop_mobile_headings(mut d: bleedability.types.Doc, article: u32) {
             if twin == bleedability.types.NONE || bleedability.arena.tag_of(d, twin) != bleedability.arena.tag_of(d, h) { continue }
             let other = bleedability.heuristics.lower(bleedability.arena.attr(d, twin, "class"))
             if other.contains("mobile") || class.replace("mobile", "desktop") != other || text_shorter_than(d, twin, 3) { continue }
+            if !text_shorter_than(d, h, 200) || !text_shorter_than(d, twin, 200) { continue }
+            if !says_the_same(bleedability.arena.inner_text(d, h), bleedability.arena.inner_text(d, twin)) { continue }
             bleedability.arena.detach(mut d, h)
             break
         }
@@ -761,7 +810,16 @@ priv fn is_teaser(d: bleedability.types.Doc, card: u32, href: str) -> bool {
         if seen > SMALL { return false }
         if bleedability.arena.is_tag(d, n, "a") {
             if bleedability.arena.attr(d, n, "href") != href { return false }
-            if !text_shorter_than(d, n, 1) && !bleedability.heuristics.is_blank_tree(d, n) { links += 1 }
+            // Nodes inside links count too: every small picture in a card asks about the whole card.
+            let worded = false
+            let c = bleedability.arena.next_in(d, n, n)
+            while c != bleedability.types.NONE {
+                seen += 1
+                if seen > SMALL { return false }
+                if bleedability.arena.is_text(d, c) && !bleedability.heuristics.is_whitespace(d, c) { worded = true }
+                c = bleedability.arena.next_in(d, n, c)
+            }
+            if worded { links += 1 }
             n = bleedability.arena.next_skip(d, card, n)
             continue
         }
