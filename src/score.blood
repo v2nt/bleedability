@@ -28,18 +28,20 @@ pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
 /// label that only a screen reader speaks. None of it is text of the page for a reader.
 priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     let role = bleedability.arena.attr(d, n, "role")
-    if role == "tooltip" || role == "menuitem" { return true }
+    if role == "menuitem" { return true }
     if bleedability.arena.is_tag(d, n, "a") {
         if !bleedability.arena.attr(d, n, "href").starts_with("#") || bleedability.heuristics.inner_len(d, n) > 40 { return false }
         let said = bleedability.heuristics.lower(js_trim(bleedability.arena.inner_text(d, n)))
         return said.starts_with("skip to ") || said.starts_with("skip navigation")
     }
     if !bleedability.arena.is_any(d, n, "|div|span|p|ul|details-menu|") { return false }
+    let hint = role == "tooltip"
     let hidden = false
     for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
-        if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" || t == "dropdown-menu" || t == "tooltip" || t.starts_with("tooltip_") || t.contains("-tooltip-") { hidden = true }
+        if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" || t == "dropdown-menu" { hidden = true }
+        if t == "tooltip" || t.starts_with("tooltip_") || t.contains("-tooltip-") { hint = true }
     }
-    if !hidden { return false }
+    if !hidden && !hint { return false }
     let c = bleedability.arena.next_in(d, n, n)
     let seen: u64 = 0
     while c != bleedability.types.NONE {
@@ -47,19 +49,37 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
         if seen > 64 || bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|img|table|pre|math|") { return false }
         c = bleedability.arena.next_in(d, n, c)
     }
-    true
+    // A hint is short; a tooltip with a whole paragraph describes something, as in a calendar of events.
+    hidden || bleedability.heuristics.inner_len(d, n) <= 200
 }
 
-priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) {
+/// Detaches the controls of `page`. `put_back` undoes it with the result: each control and what followed it.
+priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) -> Vec<(u32, u32, u32)> {
+    let gone: Vec<(u32, u32, u32)> = []
     let n = bleedability.arena.next_in(d, page, page)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) && is_control(d, n) {
             let next = bleedability.arena.next_skip(d, page, n)
+            gone.push((n, bleedability.arena.parent(d, n), bleedability.arena.next_sibling(d, n)))
             bleedability.arena.detach(mut d, n)
             n = next
         } else {
             n = bleedability.arena.next_in(d, page, n)
         }
+    }
+    gone
+}
+
+/// Removes the controls of the whole page before anything is scored.
+pub fn drop_labels(mut d: bleedability.types.Doc) {
+    let page = body_of(d)
+    if page != bleedability.types.NONE { let _gone = drop_controls(mut d, page) }
+}
+
+priv fn put_back(mut d: bleedability.types.Doc, gone: Vec<(u32, u32, u32)>) {
+    for i in 0..gone.len() {
+        let (n, parent, next) = gone[gone.len() - 1 - i]
+        if next == bleedability.types.NONE { bleedability.arena.append(mut d, parent, n) } else { bleedability.arena.insert_before(mut d, parent, n, next) }
     }
 }
 
@@ -157,6 +177,23 @@ priv fn is_reply_id(id: str) -> bool {
 /// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
 priv fn least_reply(d: bleedability.types.Doc) -> u64 { if d.tune.keep_comments { 1 } else { 20 } }
 
+/// Whether blocks named as replies are none: the answers of a list of common questions, or a form to send a message.
+priv fn is_no_thread(d: bleedability.types.Doc, page: u32, longest: u32) -> bool {
+    let a = longest
+    while a != page && a != bleedability.types.NONE {
+        let name = bleedability.heuristics.lower("${bleedability.arena.attr(d, a, "class")} ${bleedability.arena.attr(d, a, "id")}")
+        if bleedability.heuristics.has_any(name, "faq|accordion") { return true }
+        a = bleedability.arena.parent(d, a)
+    }
+    if bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, longest, "class")), "comment|commtext|reply|replies|answer") || is_reply_item(d, longest) { return false }
+    a = bleedability.arena.next_in(d, longest, longest)
+    while a != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, a, "|textarea|input|") && bleedability.arena.attr(d, a, "type") != "hidden" { return true }
+        a = bleedability.arena.next_in(d, longest, a)
+    }
+    false
+}
+
 priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
     if !bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") { return false }
     if is_reply_item(d, n) { return true }
@@ -212,6 +249,11 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         kinds[at].count += 1
         kinds[at].total += text[c.to_u64()]
         if text[c.to_u64()] > text[kinds[at].longest.to_u64()] { kinds[at].longest = c }
+    }
+    let all = move kinds
+    kinds = []
+    for i in 0..all.len() {
+        if !is_no_thread(d, page, all[i].longest) { kinds.push(all[i].clone()) }
     }
     let best = kinds.len()
     let least: u64 = if d.tune.keep_comments { 1 } else { 4 }
@@ -333,8 +375,11 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     let thread = bleedability.types.NONE
     let apart = false
     if !d.tune.compat {
-        drop_controls(mut d, page)
+        // Labels for screen readers must not decide what is a discussion, but without them posts and
+        // products can fall below the lengths that the search for the article asks for.
+        let gone = drop_controls(mut d, page)
         thread = mark_thread(mut d, page, mut apart)
+        if thread == bleedability.types.NONE { put_back(mut d, gone) }
     }
     let lost: u64 = 0
     let to_score = select(mut d, f, title, mut found, mut titled, mut lost)
@@ -378,6 +423,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
                 top = whole_main(mut d, f, page, top)
             }
             widened = top != narrow
+            if thread == bleedability.types.NONE { top = join_tables(mut d, f, top) }
         }
     }
 
@@ -417,6 +463,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         drop_menus(mut d, article, main)
         whole = bleedability.heuristics.inner_len(d, main)
     }
+    if !d.tune.compat { let _gone = drop_controls(mut d, article) }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
@@ -536,6 +583,13 @@ priv fn byline_of(d: bleedability.types.Doc, n: u32, match_string: str) -> str {
         next = walk(d, next, false)
     }
     text
+}
+
+/// Whether `n` is a byline whose name is marked but empty. Readability removes it and reads on.
+priv fn is_nameless(d: bleedability.types.Doc, n: u32, match_string: str) -> bool {
+    if !(bleedability.arena.attr(d, n, "rel") == "author" || bleedability.arena.attr(d, n, "itemprop").contains("author") || bleedability.heuristics.is_byline(match_string)) { return false }
+    let len = bleedability.arena.js_len(js_trim(bleedability.arena.text_content(d, n)))
+    len > 0 && len < 100
 }
 
 /// Whether "by" stands right before `n`, so that the text needs the name: without it
@@ -880,6 +934,9 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     node = remove_and_next(mut d, node)
                     continue
                 }
+            } else if !modern && is_nameless(d, node, match_string) {
+                node = remove_and_next(mut d, node)
+                continue
             }
         }
         let tag = bleedability.arena.tag_of(d, node).to_owned()
@@ -925,7 +982,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if tag == "div" {
             wrap_phrasing(mut d, node)
             // A footnote block keeps its wrapper, whose class is what marks it as one.
-            if !(modern && (names_notes(d, node) || (d.tune.keep_comments && bleedability.heuristics.is_thread(d, node)))) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
+            if !(modern && (names_notes(d, node) || is_control(d, node) || (d.tune.keep_comments && bleedability.heuristics.is_thread(d, node)))) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
                 let only = bleedability.arena.first_element(d, node)
                 bleedability.clean.carry_classes(mut d, node, only)
                 bleedability.arena.replace(mut d, node, only)
@@ -1739,6 +1796,61 @@ priv fn within(d: bleedability.types.Doc, n: u32, article: u32) -> bool {
     a == article
 }
 
+/// Rows of `table` and the cells of its first one: (rows, cells).
+priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u64, u64) {
+    let rows: u64 = 0
+    let cells: u64 = 0
+    let c = bleedability.arena.next_in(d, table, table)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "table") {
+            c = bleedability.arena.next_skip(d, table, c)
+            continue
+        }
+        if bleedability.arena.is_tag(d, c, "tr") { rows += 1 }
+        if rows == 1 && bleedability.arena.is_any(d, c, "|td|th|") { cells += 1 }
+        c = bleedability.arena.next_in(d, table, c)
+    }
+    (rows, cells)
+}
+
+/// Cells in a row of `n` if it is a table that may be a part of a list: 2 or more in 5 rows or more. Else 0.
+priv fn list_cells(d: bleedability.types.Doc, n: u32) -> u64 {
+    if !bleedability.arena.is_tag(d, n, "table") { return 0 }
+    let (rows, cells) = table_shape(d, n)
+    if rows >= 5 && cells >= 2 { cells } else { 0 }
+}
+
+/// Whether `other` is a table beside `table` that goes on with its list: same class, and as many `cells`.
+priv fn is_table_twin(d: bleedability.types.Doc, table: u32, cells: u64, other: u32) -> bool {
+    if cells == 0 || other == table || !bleedability.arena.is_tag(d, other, "table") { return false }
+    if bleedability.arena.attr(d, other, "class") != bleedability.arena.attr(d, table, "class") { return false }
+    list_cells(d, other) == cells && bleedability.heuristics.link_density(d, other) < 0.5
+}
+
+/// A list too long for one table is split over several of the same shape beside each other. When the winner
+/// is one of them, it is raised to its table and the others are scored to join it.
+priv fn join_tables(mut d: bleedability.types.Doc, f: bleedability.types.Flags, top: u32) -> u32 {
+    let table = top
+    if bleedability.arena.is_any(d, table, "|tbody|") { table = bleedability.arena.parent(d, table) }
+    let cells = list_cells(d, table)
+    if cells == 0 { return top }
+    let twins: Vec<u32> = []
+    let c = bleedability.arena.first_element(d, bleedability.arena.parent(d, table))
+    while c != bleedability.types.NONE {
+        // Enough for any list, and it bounds the work on a page of nothing but tables.
+        if twins.len() < 64 && is_table_twin(d, table, cells, c) { twins.push(c) }
+        c = bleedability.arena.next_element(d, c)
+    }
+    if twins.is_empty() { return top }
+    if !d.nodes[table.to_u64()].scored { initialize(mut d, table, f) }
+    if d.nodes[top.to_u64()].score > d.nodes[table.to_u64()].score { d.nodes[table.to_u64()].score = d.nodes[top.to_u64()].score }
+    for i in 0..twins.len() {
+        d.nodes[twins[i].to_u64()].scored = true
+        d.nodes[twins[i].to_u64()].score = 10.0 + d.nodes[table.to_u64()].score
+    }
+    table
+}
+
 /// `merge_siblings`, plus the twins of the top candidate's wrapper when the body is split across them.
 priv fn merge_split(mut d: bleedability.types.Doc, f: bleedability.types.Flags, holder: u32, top: u32, article: u32) {
     let outer = bleedability.arena.parent(d, holder)
@@ -1875,6 +1987,7 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flag
     let threshold: f64 = if top_score * 0.2 > 10.0 { top_score * 0.2 } else { 10.0 }
     let class_name = bleedability.arena.attr(d, top, "class").to_owned()
     let targets = fragment_targets(d, top)
+    let cells = if d.tune.compat { 0 } else { list_cells(d, top) }
     let seen_top = false
     let s = bleedability.arena.first_element(d, holder)
     while s != bleedability.types.NONE {
@@ -1884,7 +1997,7 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flag
         if !take {
             let bonus: f64 = if !class_name.is_empty() && bleedability.arena.attr(d, s, "class") == class_name { top_score * 0.2 } else { 0.0 }
             if d.nodes[s.to_u64()].scored && d.nodes[s.to_u64()].score + bonus >= threshold {
-                take = d.tune.compat || bonus > 0.0 || !is_link_panel(d, s) || bleedability.heuristics.inner_len(d, s) > bleedability.heuristics.inner_len(d, top)
+                take = d.tune.compat || bonus > 0.0 || !is_link_panel(d, s) || is_table_twin(d, top, cells, s) || bleedability.heuristics.inner_len(d, s) > bleedability.heuristics.inner_len(d, top)
             } else if bleedability.arena.tag_of(d, s) == "p" {
                 let density = bleedability.heuristics.link_density(d, s)
                 let text = bleedability.arena.inner_text(d, s)

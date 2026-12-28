@@ -28,6 +28,8 @@ priv const SHORT: u64 = 140
 /// Retry transforms.
 priv const PLAIN: u32 = 0
 priv const UNHIDE: u32 = 1
+/// Without the labels for screen readers, tooltips and menus from the start.
+priv const UNLABELED: u32 = 3
 priv const NOSCRIPT: u32 = 2
 
 /// The best attempt of one run of the retry loop.
@@ -84,11 +86,37 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
     d
 }
 
+/// Before another attempt Readability reads the body again from its own HTML, and jsdom does that by the rules for
+/// a page with a doctype: a table then ends the paragraph it stands in, and what follows it is outside too.
+priv fn reread_tables(mut d: bleedability.types.Doc) {
+    let tables = bleedability.arena.by_tag(d, 0, "table")
+    for table in tables {
+        let p = bleedability.arena.parent(d, table)
+        if p == bleedability.types.NONE || !bleedability.arena.is_tag(d, p, "p") { continue }
+        let holder = bleedability.arena.parent(d, p)
+        if holder == bleedability.types.NONE { continue }
+        let after = bleedability.arena.next_sibling(d, p)
+        let c = table
+        while c != bleedability.types.NONE {
+            let next = bleedability.arena.next_sibling(d, c)
+            bleedability.arena.insert_before(mut d, holder, c, after)
+            c = next
+        }
+        // The end tag that is left over makes an empty paragraph.
+        bleedability.arena.insert_before(mut d, holder, bleedability.arena.new_element(mut d, "p"), after)
+    }
+}
+
+priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
+    bleedability.clean.prep_document(mut d)
+    if mode == UNLABELED { bleedability.score.drop_labels(mut d) }
+}
+
 /// Readability's retry loop over one source.
 priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str, wanted: bool) -> Run {
     // As in Readability, a zero threshold means the default.
     let threshold = if opts.char_threshold == 0 { 500 } else { opts.char_threshold }
-    bleedability.clean.prep_document(mut d)
+    prepare(mut d, mode)
     let leads = if wanted { lead_candidates(d, opts.url) } else { Leads {} }
     let limits = d.limits
     let flags = bleedability.types.Flags {}
@@ -139,7 +167,8 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         if enough || !flags.clean_conditionally { break }
         // Every attempt starts from an unmodified prepared document.
         d = load(src, opts, mode)
-        bleedability.clean.prep_document(mut d)
+        prepare(mut d, mode)
+        if opts.tune.compat { reread_tables(mut d) }
         if !opts.tune.compat && attempt == 0 && len >= SHORT {
             // Looser rules let menus and comments into a short post that is complete already.
             let post = bleedability.score.post_len(d)
@@ -282,6 +311,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
                 primary = false
             }
         }
+        if r.len < TINY && bleedability.heuristics.has_any(low, "screen-reader-text|sr-only|visually-hidden|visuallyhidden|tooltip|dropdown-menu|menuitem") {
+            let t = run(src, opts, UNLABELED, mut load(src, opts, UNLABELED), meta.title, meta.byline, wanted)
+            if much_better(t.len, r.len) { r = t }
+        }
         if r.len < TINY && (low.contains("hidden") || low.contains("display")) {
             let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline, false)
             if much_better(t.len, r.len) {
@@ -297,6 +330,17 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         strict.tune.compat = true
         let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
         if t.article != bleedability.types.NONE && t.len < r.len && bleedability.score.js_trim(bleedability.arena.inner_text(t.doc, t.article)) == meta.title {
+            r = t
+            primary = false
+        }
+    }
+    // Where nothing was found, text that Readability would give is better than none, unless it is mostly links.
+    if !opts.tune.compat && r.article == bleedability.types.NONE {
+        let strict = opts.clone()
+        strict.tune.compat = true
+        strict.tune.keep_comments = false
+        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
+        if t.len >= TINY && bleedability.heuristics.link_density(t.doc, t.article) < 0.4 {
             r = t
             primary = false
         }
@@ -441,7 +485,9 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
         }
         for slot in slots {
             let name = bleedability.arena.attr(d, slot, "name").to_owned()
-            let p = bleedability.arena.parent(d, slot)
+            let panel = closed_panel(d, shadow, slot)
+            let at = if panel == bleedability.types.NONE { slot } else { panel }
+            let p = bleedability.arena.parent(d, at)
             let filled = false
             for j in 0..light.len() {
                 let n = light[j]
@@ -451,7 +497,7 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
                 if wanted != name { continue }
                 if element || !bleedability.score.js_trim(bleedability.arena.text_content(d, n)).is_empty() { filled = true }
                 bleedability.arena.detach(mut d, n)
-                bleedability.arena.insert_before(mut d, p, n, slot)
+                bleedability.arena.insert_before(mut d, p, n, at)
             }
             if filled { bleedability.arena.detach(mut d, slot) }
         }
@@ -468,6 +514,22 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
         }
         bleedability.arena.detach(mut d, roots[i])
     }
+}
+
+/// The outermost block of `shadow` around `slot` that is hidden until the reader opens it, or NONE. What the page
+/// puts in it is the text of a closed answer or tab and must not go with the block; dialogs and menus may.
+priv fn closed_panel(d: bleedability.types.Doc, shadow: u32, slot: u32) -> u32 {
+    let panel = bleedability.types.NONE
+    let a = slot
+    // A page can nest blocks without end, and no real panel is this deep.
+    for _ in 0..64 {
+        if a == shadow || a == bleedability.types.NONE { return panel }
+        let role = bleedability.arena.attr(d, a, "role")
+        if bleedability.arena.is_tag(d, a, "dialog") || role == "dialog" || role == "alertdialog" || role == "menu" || role == "tooltip" { return bleedability.types.NONE }
+        if !bleedability.heuristics.is_visible(d, a) { panel = a }
+        a = bleedability.arena.parent(d, a)
+    }
+    bleedability.types.NONE
 }
 
 priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
