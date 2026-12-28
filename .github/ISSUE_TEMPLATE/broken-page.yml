@@ -1,0 +1,52 @@
+name: Broken page
+description: Report an HTML page where extraction drops content, keeps clutter, or picks wrong metadata
+labels: ["extraction"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please avoid pasting full copyrighted articles. A minimal HTML snippet that reproduces the problem is usually fastest to fix.
+  - type: input
+    id: url
+    attributes:
+      label: Page URL (optional)
+      placeholder: https://example.com/article
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode affected
+      options:
+        - Default mode only
+        - Both default and --compat
+        - --compat only (differs from Mozilla Readability)
+        - --check returned wrong true/false
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and OS
+      placeholder: v0.1.0, Linux x86_64
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What went wrong?
+      description: Missing headings/paragraphs/images, leftover ads/nav, wrong title or byline, etc.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and minimal HTML snippet
+      render: shell
+      placeholder: |
+        bleedability --url https://example.com/article page.html
+    validations:
+      required: true
+  - type: textarea
+    id: readability
+    attributes:
+      label: Mozilla Readability output (optional)
+      description: If you compared against @mozilla/readability or Firefox Reader View, note how it differs.
