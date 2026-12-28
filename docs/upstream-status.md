@@ -325,6 +325,11 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Tabs between the cells of a table inside a listing | default (Markdown and text) | `table cells inside a listing stay apart` |
 | A space between two words that a drawing kept apart | default (Markdown and text) | `a drawing between words leaves a space` |
 | `--with-title` and `--outline` write titles and metadata as text on one line | option, both modes | `a title is one line of text in both modes`, `a hostile page title stays text on one line` |
+| Labels for screen readers help to choose the article and are then left out of it | default | `labels for screen readers help to choose the article and are left out of it` |
+| A tooltip that holds a whole description, as in a calendar of events, is kept | default | `a described event in a tooltip is content` |
+| A contact form or a list of common questions is not taken for a discussion | default | `a contact form and common questions are not a discussion` |
+| A list split over several tables of the same shape keeps every row | default | `a list split over several tables keeps every row` |
+| Text slotted into a closed panel of a shadow root is kept, but not into a dialog or menu | default | `text slotted into a closed panel is kept, but not into a dialog` |
 
 ## Already covered (301)
 
