@@ -156,6 +156,28 @@ priv fn byline_of(d: bleedability.types.Doc, n: u32, match_string: str) -> str {
     text
 }
 
+/// `first` joined with the authors in the following siblings marked like `n`, which are removed.
+priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str) -> str {
+    let tag = bleedability.arena.tag_of(d, n).to_owned()
+    let class_name = bleedability.arena.attr(d, n, "class").to_owned()
+    let rel = bleedability.arena.attr(d, n, "rel").to_owned()
+    if rel != "author" && !bleedability.heuristics.lower(class_name).contains("author") { return first.clone() }
+    let all = first.clone()
+    let s = bleedability.arena.next_element(d, n)
+    loop (count: u64 = 0) {
+        if s == bleedability.types.NONE || count >= 8 || bleedability.arena.tag_of(d, s) != tag { break }
+        if bleedability.arena.attr(d, s, "class") != class_name || bleedability.arena.attr(d, s, "rel") != rel { break }
+        let name = clean_byline(d, s)
+        if name.is_empty() || bleedability.arena.js_len(name) >= 100 { break }
+        let next = bleedability.arena.next_element(d, s)
+        bleedability.arena.detach(mut d, s)
+        all = "$all, $name"
+        s = next
+        continue(count + 1)
+    }
+    all
+}
+
 /// The first `itemprop=name` inside `n`, else its text without time and date elements; white space collapsed.
 priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let next = bleedability.arena.next_in(d, n, n)
@@ -241,7 +263,7 @@ priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
 
 /// Whether `n` holds a real article body: an `article` or `itemprop=articleBody` with much unlinked text.
 priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> bool {
-    if named(d, n, BOILERPLATE) { return false }
+    if named(d, n, BOILERPLATE) && (named(d, n, "comment|disqus|related|footer|menu") || !bleedability.heuristics.has_ancestor(d, n, "main", 8)) { return false }
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE && budget > 0 {
         budget -= 1
@@ -257,13 +279,24 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
     let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
-    if bleedability.heuristics.has_any(cls, "control-bar|vjs-control") { return true }
+    if bleedability.heuristics.has_any(cls, "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
     let consent = bleedability.heuristics.has_any(cls, "cookie-consent|cookie-banner|cookie-notice|cookie-law|cookieconsent|consent-banner|consent-modal|privacy-pc|preference-center")
     let modal = false
     for t in cls.split(" ") {
         if t == "modal" || t.ends_with("-modal") || t.ends_with("_modal") { modal = true }
     }
     (consent || modal) && bleedability.heuristics.inner_len(d, n) < (if consent { 5000 } else { 1500 }) && !holds_article(d, n, mut 2000)
+}
+
+/// A heading element used as a layout box.
+priv fn holds_box(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    loop (seen: u64 = 0) {
+        if c == bleedability.types.NONE || seen >= 32 { return false }
+        if bleedability.arena.is_tag(d, c, "figure") || (bleedability.arena.is_tag(d, c, "div") && bleedability.heuristics.inner_len(d, c) > 0) { return true }
+        c = bleedability.arena.next_in(d, n, c)
+        continue(seen + 1)
+    }
 }
 
 /// Whether the only thing unlikely about `n` is "header" and it is a subheading, a wrapper of subheadings or inline text in a paragraph.
@@ -273,7 +306,11 @@ priv fn is_header_heading(d: bleedability.types.Doc, n: u32, tag: str, match_str
     let text = bleedability.heuristics.lower(js_trim(bleedability.arena.text_content(d, n)))
     if text.starts_with("related") || text.starts_with("more ") || text.starts_with("thank") { return false }
     if tag == "span" || tag == "em" || tag == "strong" { return bleedability.heuristics.has_ancestor(d, n, "p", 3) }
-    if tag == "h2" || tag == "h3" || tag == "h4" { return true }
+    if (tag == "h2" || tag == "h3" || tag == "h4") && !holds_box(d, n) { return true }
+    if tag == "h1" {
+        let next = bleedability.arena.next_element(d, n)
+        return next != bleedability.types.NONE && bleedability.arena.is_tag(d, next, "p") && bleedability.heuristics.inner_len(d, next) >= 80
+    }
     if tag != "div" && tag != "header" { return false }
     let c = bleedability.arena.first_child(d, n)
     let headings: u64 = 0
@@ -310,6 +347,38 @@ priv fn is_data_table(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     found && rows >= 2
 }
 
+priv fn is_small(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    loop (seen: u64 = 0) {
+        if c == bleedability.types.NONE { return true }
+        if seen >= 32 { return false }
+        c = bleedability.arena.next_in(d, n, c)
+        continue(seen + 1)
+    }
+}
+
+/// Whether `n` is a heading whose id only repeats its own words.
+priv fn is_slugged(d: bleedability.types.Doc, n: u32) -> bool {
+    if !is_heading(bleedability.arena.tag_of(d, n).to_owned()) { return false }
+    let id = bleedability.arena.attr(d, n, "id").to_owned()
+    // A large heading is a layout box, and measuring nested ones would be quadratic.
+    if id.is_empty() || id.len() > 200 || !is_small(d, n) || bleedability.heuristics.inner_len(d, n) > 200 { return false }
+    let text = bleedability.heuristics.lower(bleedability.arena.inner_text(d, n))
+    if bleedability.heuristics.has_any(text, "comment|related|repl|shar|sponsor|popular|recommend|newsletter|subscri|footer|sidebar|menu|follow|discuss|more") { return false }
+    let slug = alnum(text)
+    slug.len() >= 4 && alnum(bleedability.heuristics.lower(id)).ends_with(slug)
+}
+
+/// `s` without ASCII spaces and punctuation.
+priv fn alnum(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b >= 128 { out.push_byte(b) }
+    }
+    out.to_str() ?? ""
+}
+
 /// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score.
 priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32) -> Vec<u32> {
     let out: Vec<u32> = []
@@ -322,7 +391,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
         let class_name: view str = bleedability.arena.attr(d, node, "class")
-        let match_string = if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
+        let match_string = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
             node = remove_and_next(mut d, node)
             continue
@@ -334,7 +403,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if take_byline {
             let text = byline_of(d, node, match_string)
             if !text.is_empty() {
-                byline = text
+                byline = if modern { with_co_authors(mut d, node, text) } else { text }
                 take_byline = false
                 node = remove_and_next(mut d, node)
                 continue
@@ -378,6 +447,10 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             if !(modern && names_notes(d, node)) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
                 let only = bleedability.arena.first_element(d, node)
                 bleedability.arena.replace(mut d, node, only)
+                if modern && bleedability.arena.has_attr(d, node, "id") && !bleedability.arena.has_attr(d, only, "id") {
+                    let id = bleedability.arena.attr(d, node, "id").to_owned()
+                    bleedability.arena.set_attr(mut d, only, "id", id)
+                }
                 node = only
                 out.push(node)
             } else if !bleedability.heuristics.has_child_block(d, node) {
@@ -727,7 +800,20 @@ priv fn merge_split(mut d: bleedability.types.Doc, f: bleedability.types.Flags, 
 /// A substantial prose `div` or `section` ahead of the winner, such as an abstract before the body.
 priv fn is_intro(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u32) -> bool {
     let tag: view str = bleedability.arena.tag_of(d, n)
-    !d.tune.compat && (tag == "div" || tag == "section") && bleedability.heuristics.inner_len(d, n) >= 500 && is_prose_block(d, f, n)
+    !d.tune.compat && (tag == "div" || tag == "section") && bleedability.heuristics.inner_len(d, n) >= 500 && is_prose_block(d, f, n) && !holds_portrait(d, n)
+}
+
+/// Whether `n` shows an author's picture, which marks a byline box rather than an introduction.
+priv fn holds_portrait(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, c) {
+            if named(d, c, "avatar|author-img|author-image|author-photo") { return true }
+            if bleedability.arena.tag_of(d, c) == "img" && bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, c, "src")), "avatar|authors%2f|/authors/|/author/") { return true }
+        }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
 }
 
 /// Whether the class names `n` a footnote block.

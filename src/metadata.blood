@@ -135,7 +135,10 @@ priv fn joined(names: Vec<str>) -> str {
 /// Keeps the first usable image address under `key`, which comes from a fixed list.
 priv fn keep_image(mut extra: Map<str, str>, key: str, raw: str) {
     let v = js_trim(raw)
-    if web_address(v) && !extra.contains(key.clone()) { extra.insert(key.clone(), v) }
+    // WordPress.com names a blank picture when a post has none.
+    if !web_address(v) || v.ends_with("/blank.jpg") { return }
+    // A relative address needs a page URL, so a later absolute one is the better pick.
+    if !extra.contains(key.clone()) || (v.contains("://") && !value(extra, key).contains("://")) { extra.insert(key.clone(), v) }
 }
 
 /// The image and academic tags, which upstream does not read. Only fixed keys are stored.

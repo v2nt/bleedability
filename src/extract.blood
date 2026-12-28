@@ -221,6 +221,17 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     out
 }
 
+/// Not a "※" notice, a sentence cut in half or a ruled line.
+priv fn reads_like_opening(t: str) -> bool {
+    if t.starts_with("※") || (t.byte(0) >= 97 && t.byte(0) <= 122) { return false }
+    let marks: u64 = 0
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b == 45 || b == 61 || b == 95 || b == 42 || b == 126 { marks += 1 }
+    }
+    marks * 2 < t.len()
+}
+
 /// The first paragraph; unless compat, the first that reads like prose ("Contents" does not).
 priv fn first_excerpt(d: bleedability.types.Doc, article: u32) -> str {
     let paragraphs = bleedability.arena.by_tag(d, article, "p")
@@ -231,8 +242,8 @@ priv fn first_excerpt(d: bleedability.types.Doc, article: u32) -> str {
         for i in 0..n {
             let t = bleedability.score.js_trim(bleedability.arena.text_content(d, paragraphs[i]))
             let len = bleedability.arena.js_len(t)
-            let sentence = t.ends_with(".") || t.ends_with("!") || t.ends_with("?") || t.contains(". ") || t.contains("。")
-            if len >= 80 || (len >= 25 && sentence) { return t }
+            let sentence = t.ends_with(".") || t.ends_with("!") || t.ends_with("?") || t.ends_with(":") || t.contains(". ") || t.contains("。")
+            if (len >= 80 || (len >= 25 && sentence)) && reads_like_opening(t) { return t }
         }
     }
     bleedability.score.js_trim(bleedability.arena.text_content(d, paragraphs[0]))
@@ -326,6 +337,27 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
             if filled { bleedability.arena.detach(mut d, slot) }
         }
     }
+    // Inline components would otherwise break their sentence, losing its linked words.
+    for i in 0..count {
+        let host = bleedability.arena.parent(d, roots[i])
+        if host == bleedability.types.NONE || !is_phrasing_only(d, roots[i]) { continue }
+        loop {
+            let c = bleedability.arena.first_child(d, roots[i])
+            if c == bleedability.types.NONE { break }
+            bleedability.arena.detach(mut d, c)
+            bleedability.arena.insert_before(mut d, host, c, roots[i])
+        }
+        bleedability.arena.detach(mut d, roots[i])
+    }
+}
+
+priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    while c != bleedability.types.NONE {
+        if !bleedability.heuristics.is_phrasing(d, c) && !bleedability.arena.is_comment(d, c) { return false }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    true
 }
 
 /// Reveals hidden elements, except dialogs.
@@ -410,6 +442,9 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
         // One or two digits, or 1xx: under 200 pixels.
         if !size.is_empty() && (size.len() < 3 || (size.len() == 3 && size.starts_with("1"))) { return "" }
     }
+    // A wide picture in a page header goes with the header when that is removed as unlikely.
+    let width = bleedability.arena.attr(d, img, "width").to_owned()
+    let wide = width.len() >= 4 || (width.len() == 3 && !width.starts_with("1") && !width.starts_with("2") && !width.starts_with("3") && !width.starts_with("4") && !width.starts_with("5"))
     let lead = false
     let c = img
     loop (depth: u64 = 0) {
@@ -418,7 +453,7 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
         if depth < 5 {
             let names = "${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}".lower()
             if furniture(names) { return "" }
-            if bleedability.arena.is_tag(d, c, "figure") || names.contains("hero") || names.contains("featured") || names.contains("lead-image") || names.contains("lead-art") || names.contains("entry-image") || names.contains("post-thumbnail") || names.contains("wp-post-image") { lead = true }
+            if bleedability.arena.is_tag(d, c, "figure") || names.contains("hero") || names.contains("featured") || names.contains("lead-image") || names.contains("lead-art") || names.contains("entry-image") || names.contains("post-thumbnail") || names.contains("wp-post-image") || (wide && (bleedability.arena.is_tag(d, c, "header") || names.contains("entry-header"))) { lead = true }
         }
         c = bleedability.arena.parent(d, c)
         continue(depth + 1)
@@ -430,7 +465,7 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
 priv fn may_have_lead(page: str) -> bool {
     let src = bleedability.heuristics.lower(page)
     if !src.contains("<img") || !src.contains("<h1") { return false }
-    for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image"] {
+    for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image", "<header", "entry-header"] {
         if src.contains(mark) { return true }
     }
     false
@@ -439,7 +474,7 @@ priv fn may_have_lead(page: str) -> bool {
 priv fn has_media(d: bleedability.types.Doc, article: u32) -> bool {
     let n = article
     while n != bleedability.types.NONE {
-        for tag in ["img", "picture", "video", "iframe", "svg"] {
+        for tag in ["img", "picture", "video", "iframe"] {
             if bleedability.arena.is_tag(d, n, tag) { return true }
         }
         n = bleedability.arena.next_in(d, article, n)

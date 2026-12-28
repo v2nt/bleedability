@@ -306,3 +306,181 @@ test "notes cited through the page address are kept" {
     let other = "<body><article>${p}<p>cite <a href=\"/other#n1\">1</a></p></article><div class=\"footnotes\"><ol><li id=\"n1\">ZEBRA note.</li></ol></div></body>"
     assert !bleedability.extract.extract(other, o).text_content.contains("ZEBRA")
 }
+
+priv fn sentence() -> str { "This sentence is long enough, with commas, to be scored as part of the article. " }
+
+priv fn words() -> str {
+    let s = sentence()
+    "$s$s$s$s$s$s"
+}
+
+priv fn page_with(head: str, body: str) -> str {
+    let w = words()
+    "<html><head><title>A page about words and things</title>$head</head><body><article><p>$w</p>$body<p>$w</p></article></body></html>"
+}
+
+priv fn page(body: str) -> str { page_with("", body) }
+
+test "issue 161: authors listed side by side are all in the byline" {
+    let a = run(page("<a class=\"author\" rel=\"author\">Ann Lee</a> <a class=\"author\" rel=\"author\">Bo Kim</a>"))
+    assert a.byline == "Ann Lee, Bo Kim"
+}
+
+test "issue 427: an icon in the text does not stop the lead picture" {
+    let w = words()
+    let a = run("<html><head><title>A page about words and things</title></head><body><h1>A page about words and things</h1><div class=\"entry-image\"><img src=\"https://example.com/lead.jpg\" width=\"1200\" height=\"600\"></div><div class=\"content\"><p>$w<svg><path d=\"M0\"></path></svg></p><p>$w</p></div></body></html>")
+    assert a.content.contains("lead.jpg")
+}
+
+test "issue 460: the paragraph replacing a wrapper keeps its id" {
+    let a = run(page("<div id=\"blob\">Hello there, this has an id.</div>"))
+    assert a.content.contains("id=\"blob\"")
+}
+
+test "issue 479: a lone comment count link is dropped" {
+    let a = run(page("<header><time>7. August 2018</time><a href=\"#comments\">No comments yet</a></header>"))
+    assert a.content.contains("7. August 2018")
+    assert !a.content.contains("No comments yet")
+}
+
+test "issue 498: loose text and a quote inside a font element survive" {
+    let a = run("<font><p>${sentence()}${sentence()}<br><br>Example of this view:<blockquote>80% of the spinoffs succeed with one manager.</blockquote>This is, in my opinion, a crock. ${sentence()}")
+    assert a.content.contains("80% of the spinoffs")
+    assert a.content.contains("a crock")
+}
+
+test "issue 576: a wide picture in the post header leads the article" {
+    let w = words()
+    let a = run("<html><head><title>A page about words and things</title></head><body><article><header class=\"entry-header\"><h1>A page about words and things</h1><img src=\"https://example.com/FX_Header_1400x770.jpg\" width=\"1400\" height=\"770\"></header><div class=\"entry-content\"><p>$w</p><p>$w</p></div></article></body></html>")
+    assert a.content.contains("FX_Header_1400x770.jpg")
+}
+
+test "issue 704: the first step of a nested list of steps is kept" {
+    let a = run(page("<div><div>9. STEPNINE open the <a href=\"/x\">control panel settings</a> now.</div><div>10. Then click the button to do it all again.</div></div>"))
+    assert a.content.contains("STEPNINE")
+}
+
+test "issue 705: a captioned picture in a media wrapper is kept" {
+    let a = run(page("<div class=\"media-wrapper\"><img src=\"https://example.com/map.png\" alt=\"Map\"><p class=\"image-caption\">Maps zoomed out.<a href=\"https://example.com/map.png\"><svg><path d=\"M0\"></path></svg></a></p></div>"))
+    assert a.content.contains("map.png")
+    assert a.content.contains("Maps zoomed out.")
+}
+
+test "issue 747: a list item wrapper with a link and words of its own is kept" {
+    let a = run(page("<div class=\"level1\"><ol><li><div class=\"li\">ITEMA plain text of the list item here.</div></li><li><div class=\"li\">ITEMB read <a href=\"/x\">the flashing guide for this device model</a></div></li></ol></div>"))
+    assert a.content.contains("ITEMB")
+}
+
+test "issue 759: an article inside a main column called sidebar is found" {
+    let w = words()
+    let a = run("<html><head><title>A page about words and things</title></head><body><main><div id=\"sidebar\"><section class=\"box\"><article class=\"content\"><h2>Start</h2><p>BODYTEXT $w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p></article></section></div></main><footer><p>$w${sentence()}</p></footer></body></html>")
+    assert a.content.contains("BODYTEXT")
+    assert a.content.contains("<h2")
+}
+
+test "issue 771: a gallery of pictures is kept" {
+    let a = run(page("<div class=\"grid\"><div><picture><source srcset=\"/a.webp\"><img src=\"https://example.com/g1.jpg\" alt=\"\"></picture></div><div><picture><source srcset=\"/b.webp\"><img src=\"https://example.com/g2.jpg\" alt=\"\"></picture></div></div>"))
+    assert a.content.contains("g1.jpg")
+    assert a.content.contains("g2.jpg")
+}
+
+test "issue 799: a heading whose id repeats its words is not unlikely" {
+    let a = run(page("<h2 id=\"installing-the-tool-on-your-community\">Installing the tool on your community</h2>"))
+    assert a.content.contains("Installing the tool")
+}
+
+test "issue 854: a mostly linked sentence under a heading is kept" {
+    let a = run(page("<h2>Preparation of this statement</h2><div><p>LEADX this was prepared from <a href=\"/a\">the accessibility audit of the whole site</a> and <a href=\"/b\">the template</a>.</p></div>"))
+    assert a.content.contains("LEADX")
+}
+
+test "issue 855: a post title above its subtitle stays" {
+    let w = words()
+    let a = run(page("<h1 class=\"header-anchor-post\">III. The Math And The Aftermath</h1><p>$w</p>"))
+    assert a.content.contains("III. The Math")
+}
+
+test "issue 895: hidden video player text is dropped" {
+    let a = run(page("<div class=\"jw-hidden-accessibility\"><span aria-live=\"assertive\">0 seconds of 0 seconds</span></div><div class=\"jw-wrapper\"><div class=\"jw-controls\"><span>Press shift question mark to access a list of keyboard shortcuts</span></div></div>"))
+    assert !a.content.contains("0 seconds")
+    assert !a.content.contains("keyboard shortcuts")
+}
+
+test "issue 904: a wrapper of titled sections is kept whatever its id says" {
+    let w = words()
+    let a = run(page("<div id=\"metadata\"><section><h3>Issuance</h3><p>PARTONE $w</p></section><section><h3>Privacy</h3><p>$w</p></section></div>"))
+    assert a.content.contains("PARTONE")
+}
+
+test "issue 931: a link with an icon stays inside its sentence" {
+    let a = run(page("<div data-testid=\"paragraph-0\">Internal Qualcomm <a href=\"/q\">documents<svg><path d=\"M0\"></path></svg></a> show that the chip designer thought it could save money.</div>"))
+    assert a.content.contains("Qualcomm <a")
+    assert a.content.contains("</a> show that")
+}
+
+test "issue 946: a section heading about pagination stays" {
+    let a = run(page("<h2 id=\"result-pagination\">Result Pagination</h2>"))
+    assert a.content.contains("Result Pagination")
+}
+
+test "issue 986: a one-word wiki heading with an edit link stays (History)" {
+    let a = run(page("<div class=\"mw-heading mw-heading2\"><h2 id=\"History\">History</h2><span class=\"mw-editsection\"><span>[</span><a href=\"/w/index.php?title=X&action=edit&section=1\">edit</a><span>]</span></span></div>"))
+    assert a.content.contains(">History</h2>")
+    assert !a.content.contains("action=edit")
+}
+
+test "issue 987: a one-word wiki heading with an edit link stays (Etymology)" {
+    let a = run(page("<div class=\"mw-heading mw-heading2\"><h2 id=\"Etymology\">Etymology</h2><span class=\"mw-editsection\"><span>[</span><a href=\"/w/index.php?title=X&action=edit&section=1\">edit</a><span>]</span></span></div>"))
+    assert a.content.contains(">Etymology</h2>")
+    assert !a.content.contains("action=edit")
+}
+
+test "issue 998: a one-word wiki heading with an edit link stays (Origins)" {
+    let a = run(page("<div class=\"mw-heading mw-heading2\"><h2 id=\"Origins\">Origins</h2><span class=\"mw-editsection\"><span>[</span><a href=\"/w/index.php?title=X&action=edit&section=1\">edit</a><span>]</span></span></div>"))
+    assert a.content.contains(">Origins</h2>")
+    assert !a.content.contains("action=edit")
+}
+
+test "issue 1044: a one-word wiki heading with an edit link stays (Notes)" {
+    let a = run(page("<div class=\"mw-heading mw-heading2\"><h2 id=\"Notes\">Notes</h2><span class=\"mw-editsection\"><span>[</span><a href=\"/w/index.php?title=X&action=edit&section=1\">edit</a><span>]</span></span></div>"))
+    assert a.content.contains(">Notes</h2>")
+    assert !a.content.contains("action=edit")
+}
+
+test "a wiki heading followed by placeholders and a short note stays" {
+    let a = run(page("<div class=\"mw-heading mw-heading3\"><h3 id=\"Thought\">Political thought</h3><span class=\"mw-editsection\"><span>[</span><a href=\"/w/index.php?title=X&action=edit\">edit</a><span>]</span></span></div><span class=\"mw-empty-elt\"></span><span class=\"mw-empty-elt\"></span><span class=\"mw-empty-elt\"></span><span class=\"mw-empty-elt\"></span><div role=\"note\">Main article: Politics</div>"))
+    assert a.content.contains(">Political thought</h3>")
+}
+
+test "an author box above the article is not an introduction" {
+    let w = words()
+    let a = run("<html><head><title>A page about words and things</title></head><body><main><div class=\"comp\"><img src=\"https://example.com/authors/ann.jpg\"><div><p>BIOTEXT $w</p></div><div><p>$w</p></div></div><div class=\"body\"><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p><p>$w</p></div></main></body></html>")
+    assert !a.content.contains("BIOTEXT")
+}
+
+test "an inline shadow component stays in its sentence" {
+    let a = run(page("<p>Read it <my-link><template shadowrootmode=\"open\"><a href=\"/h\"><slot></slot></a></template>here</my-link> before you start anything.</p>"))
+    assert a.content.contains(">here</a></my-link> before you start")
+}
+
+test "a heading element used as a score box is not a section heading" {
+    let a = run(page("<h4 class=\"t-list-header\"><div>Engadget Score</div><figure><div>Uninspiring</div></figure></h4>"))
+    assert !a.content.contains("Engadget Score")
+}
+
+test "the excerpt skips a notice and a sentence cut in half" {
+    let w = words()
+    let a = run("<html><head><title>A page about words and things</title></head><body><article><p>※ Contributions from readers are welcome here, so send us a message.</p><p>and this goes on from the middle of some earlier sentence, which makes it a poor opening for any page.</p><p>$w</p></article></body></html>")
+    assert a.excerpt.starts_with("This sentence is long enough")
+}
+
+test "the excerpt may end with a colon" {
+    let w = words()
+    let a = run("<html><head><title>A page about words and things</title></head><body><article><p>The labels serve many purposes:</p><p>$w</p></article></body></html>")
+    assert a.excerpt == "The labels serve many purposes:"
+}
+
+test "a relative or blank image does not hide a later absolute one" {
+    let a = run(page_with("<meta property=\"og:image\" content=\"/i/blank.jpg\"><meta property=\"og:image\" content=\"/relative.jpg\"><meta property=\"og:image\" content=\"https://example.com/real.jpg\">", ""))
+    assert a.image == "https://example.com/real.jpg"
+}

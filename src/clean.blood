@@ -104,6 +104,16 @@ priv fn skip_blank(d: bleedability.types.Doc, start: u32) -> u32 {
     n
 }
 
+/// A `font` wrapped around blocks is a block itself, so its loose text gets paragraphs.
+priv fn holds_block(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if "|blockquote|div|ul|ol|table|pre|".contains("|${bleedability.arena.tag_of(d, c)}|") { return true }
+        c = bleedability.arena.next_element(d, c)
+    }
+    false
+}
+
 /// Readability _replaceBrs.
 priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
     for br in elements(d, body, "|br|") {
@@ -149,7 +159,7 @@ pub fn prep_document(mut d: bleedability.types.Doc) {
     let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
     if body != bleedability.types.NONE { replace_brs(mut d, body) }
     for font in elements(d, 0, "|font|") {
-        bleedability.arena.set_tag(mut d, font, "span")
+        bleedability.arena.set_tag(mut d, font, if !d.tune.compat && holds_block(d, font) { "div" } else { "span" })
     }
 }
 
@@ -370,10 +380,25 @@ priv fn is_ad_or_loading(text: str) -> bool {
     false
 }
 
+/// A block made only of sections that open with a heading, with much unlinked text.
+priv fn is_section_group(d: bleedability.types.Doc, node: u32) -> bool {
+    if bleedability.arena.attr(d, node, "class") != "" { return false }
+    let c = bleedability.arena.first_element(d, node)
+    if c == bleedability.types.NONE { return false }
+    while c != bleedability.types.NONE {
+        if !bleedability.arena.is_tag(d, c, "section") { return false }
+        let h = bleedability.arena.first_element(d, c)
+        if h == bleedability.types.NONE || !is_heading(d, h) { return false }
+        c = bleedability.arena.next_element(d, c)
+    }
+    !text_shorter_than(d, node, 500) && bleedability.heuristics.link_density(d, node) < 0.2
+}
+
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
     let weight = bleedability.heuristics.class_weight(d, node, f)
     if weight < 0.0 {
+        if !d.tune.compat && tag == "div" && is_section_group(d, node) { return false }
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }
@@ -413,7 +438,7 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
     }
     if remove && !d.tune.compat {
         if img >= 2 && is_figure_only(d, node, 0) && !in_modal(d, node) { return false }
-        if tag == "div" && !is_list && img == 0 && input == 0 && embeds == 0 && is_prose_link(d, node) { return false }
+        if tag == "div" && !is_list && img == 0 && input == 0 && embeds == 0 && (is_prose_link(d, node) || is_linked_sentence(d, node, link_density) || is_item_body(d, node)) { return false }
     }
     remove
 }
@@ -536,9 +561,12 @@ priv fn label_of(d: bleedability.types.Doc, n: u32) -> str {
 priv fn has_content_after(d: bleedability.types.Doc, n: u32) -> bool {
     let c = bleedability.arena.next_element(d, n)
     let seen: u64 = 0
-    while c != bleedability.types.NONE && seen < 4 {
+    let passed: u64 = 0
+    while c != bleedability.types.NONE && seen < 4 && passed < 16 {
         if !text_shorter_than(d, c, 100) { return true }
-        seen += 1
+        passed += 1
+        // Template placeholders and anchors are empty and say nothing either way.
+        if !text_shorter_than(d, c, 1) { seen += 1 }
         c = bleedability.arena.next_element(d, c)
     }
     false
@@ -569,7 +597,7 @@ priv fn strip_heading_links(mut d: bleedability.types.Doc, article: u32) {
         if href.contains("action=edit") {
             let cur = a
             let p = up
-            while p != article && (bleedability.arena.is_tag(d, p, "span") || bleedability.arena.is_tag(d, p, "sup")) && text_shorter_than(d, p, 40) {
+            while p != article && (bleedability.arena.is_tag(d, p, "span") || bleedability.arena.is_tag(d, p, "sup") || bleedability.arena.is_tag(d, p, "p")) && text_shorter_than(d, p, 40) {
                 cur = p
                 p = bleedability.arena.parent(d, p)
             }
@@ -625,6 +653,15 @@ priv fn inline_emoji(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+priv fn has_direct_text(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, c) && d.nodes[c.to_u64()].text.trim() != "" { return true }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    false
+}
+
 /// Standalone "3 comments" / "Leave a reply" link blocks.
 priv fn drop_comment_links(mut d: bleedability.types.Doc, article: u32) {
     for a in elements(d, article, "|a|") {
@@ -637,7 +674,8 @@ priv fn drop_comment_links(mut d: bleedability.types.Doc, article: u32) {
             cur = p
             p = bleedability.arena.parent(d, p)
         }
-        if "|p|div|li|".contains("|${bleedability.arena.tag_of(d, cur)}|") { bleedability.arena.detach(mut d, cur) }
+        let alone = cur == a && "|header|div|section|".contains("|${bleedability.arena.tag_of(d, p)}|") && !has_direct_text(d, p)
+        if alone || "|p|div|li|".contains("|${bleedability.arena.tag_of(d, cur)}|") { bleedability.arena.detach(mut d, cur) }
     }
 }
 
@@ -708,6 +746,7 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
 /// A small subtree made only of figures and their captions, with no more links than images.
 priv fn is_figure_only(d: bleedability.types.Doc, root: u32, max_links: u64) -> bool {
     let figures: u64 = 0
+    let captions: u64 = 0
     let images: u64 = 0
     let links: u64 = 0
     let seen: u64 = 0
@@ -719,14 +758,19 @@ priv fn is_figure_only(d: bleedability.types.Doc, root: u32, max_links: u64) -> 
             n = bleedability.arena.next_skip(d, root, n)
             continue
         }
+        if bleedability.arena.is_element(d, n) && bleedability.arena.attr(d, n, "class").contains("caption") && text_shorter_than(d, n, 300) && !has_any_descendant(d, n, "|input|iframe|embed|object|") {
+            captions += 1
+            n = bleedability.arena.next_skip(d, root, n)
+            continue
+        }
         if bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim() != "" { return false }
-        if bleedability.arena.is_tag(d, n, "figure") { figures += 1 }
+        if bleedability.arena.is_tag(d, n, "figure") || (bleedability.arena.is_tag(d, n, "picture") && !bleedability.heuristics.has_ancestor(d, n, "figure", 3)) { figures += 1 }
         if bleedability.arena.is_tag(d, n, "img") { images += 1 }
         if bleedability.arena.is_tag(d, n, "a") { links += 1 }
         if bleedability.arena.is_element(d, n) && "|input|iframe|embed|object|".contains("|${bleedability.arena.tag_of(d, n)}|") { return false }
         n = bleedability.arena.next_in(d, root, n)
     }
-    figures > 0 && images >= figures && links <= max_links
+    figures + captions > 0 && images > 0 && images >= figures && links <= max_links
 }
 
 /// A short linked sentence between two paragraphs is part of the prose.
@@ -738,6 +782,35 @@ priv fn is_prose_link(d: bleedability.types.Doc, node: u32) -> bool {
     if text_shorter_than(d, node, 60) || !text_shorter_than(d, node, 400) { return false }
     if has_any_descendant(d, node, "|img|li|input|iframe|embed|object|h1|h2|h3|h4|h5|h6|") { return false }
     !bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) && bleedability.arena.inner_text(d, node).ends_with(".")
+}
+
+/// A sentence with a link in it, next to other prose. Right under a heading it may be mostly links.
+priv fn is_linked_sentence(d: bleedability.types.Doc, node: u32, link_density: f64) -> bool {
+    let before = bleedability.arena.prev_element(d, node)
+    let after = bleedability.arena.next_element(d, node)
+    let titled = before != bleedability.types.NONE && is_heading(d, before)
+    if link_density >= (if titled { 0.75 } else { 0.5 }) || text_shorter_than(d, node, 35) || !text_shorter_than(d, node, 400) { return false }
+    if has_any_descendant(d, node, "|img|li|input|iframe|embed|object|h1|h2|h3|h4|h5|h6|") { return false }
+    if bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) { return false }
+    if !titled && !is_prose_neighbor(d, before) && !is_prose_neighbor(d, after) { return false }
+    bleedability.arena.inner_text(d, node).ends_with(".")
+}
+
+priv fn is_prose_neighbor(d: bleedability.types.Doc, n: u32) -> bool {
+    n != bleedability.types.NONE && bleedability.arena.is_tag(d, n, "p") && !text_shorter_than(d, n, 20) && bleedability.heuristics.link_density(d, n) < 0.25
+}
+
+/// Whether `n`, or the one paragraph wrapped around its contents, has text outside its links.
+priv fn has_own_words(d: bleedability.types.Doc, n: u32) -> bool {
+    has_direct_text(d, if bleedability.heuristics.has_single_tag(d, n, "p") { bleedability.arena.first_element(d, n) } else { n })
+}
+
+/// The one wrapper inside a list item, with words of its own beside the links.
+priv fn is_item_body(d: bleedability.types.Doc, node: u32) -> bool {
+    let li = bleedability.arena.parent(d, node)
+    if li == bleedability.types.NONE || !bleedability.arena.is_tag(d, li, "li") { return false }
+    if bleedability.arena.first_element(d, li) != node || bleedability.arena.next_element(d, node) != bleedability.types.NONE { return false }
+    has_own_words(d, node) && bleedability.heuristics.link_density(d, node) < 0.9 && !bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE)
 }
 
 /// Table rows and cells that lost their table become plain blocks.

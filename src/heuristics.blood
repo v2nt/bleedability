@@ -252,6 +252,7 @@ priv fn is_phrasing_tag(tag: str) -> bool {
 
 /// Readability _isPhrasingContent.
 pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool {
+    let beside = false
     let c = n
     while c != bleedability.types.NONE {
         if bleedability.arena.is_comment(d, c) { return false }
@@ -262,6 +263,10 @@ pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool {
         let tag: view str = bleedability.arena.tag_of(d, c)
         if is_phrasing_tag(tag) || (!d.tune.compat && (tag == "s" || tag == "u" || tag == "bdi")) {
             c = bleedability.arena.next_skip(d, n, c)
+        } else if !d.tune.compat && tag == "svg" && c != n && (beside || has_text_beside_svg(d, n)) {
+            // Asked once, so many icons stay linear.
+            beside = true
+            c = bleedability.arena.next_skip(d, n, c)
         } else if tag == "a" || tag == "del" || tag == "ins" {
             c = bleedability.arena.next_in(d, n, c)
         } else {
@@ -269,6 +274,19 @@ pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool {
         }
     }
     true
+}
+
+priv fn has_text_beside_svg(d: bleedability.types.Doc, root: u32) -> bool {
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) == "svg" {
+            n = bleedability.arena.next_skip(d, root, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) && !is_blank(d.nodes[n.to_u64()].text) { return true }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    false
 }
 
 priv fn is_blank(s: str) -> bool {
