@@ -109,9 +109,7 @@ priv fn tag(mut x: bleedability.tokenizer.Lexer, start: u64, kind: u32) -> bleed
     let n = x.b.len()
     let i = start
     while i < n && !ws(x.b[i]) && x.b[i] != 47 && x.b[i] != 62 { i += 1 }
-    // Names are cloned during stack scans, so bound them.
-    let full = lower(x, start, i)
-    let name = if full.len() > 128 { full[0..full.floor_char_boundary(128)].clone() } else { full }
+    let name = lower(x, start, i)
     let attrs: Vec<bleedability.types.Attr> = []
     let closed = false
     loop {

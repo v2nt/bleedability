@@ -4,16 +4,26 @@ namespace bleedability.render
 @derive(Copy)
 pub enum Format { Md, Html, Text, Json }
 
+/// What a caller with little room asks for on top of a format. Markdown and plain text only.
+pub struct Shape {
+    /// Start with the title, which the article body leaves out.
+    pub title: bool = false
+    /// Markdown only: list the headings with their places instead of writing the body.
+    pub outline: bool = false
+    /// Most characters to write, cut between blocks; 0 means no limit.
+    pub max_chars: u64 = 0
+}
+
 /// The bytes written for one article. Non-JSON formats use LF line ends only.
-pub fn render(a: bleedability.types.Article, format: Format, metadata_only: bool) -> str {
+pub fn render(a: bleedability.types.Article, format: Format, metadata_only: bool, shape: Shape) -> str {
     if metadata_only {
         return json(a, true)
     }
     match format {
         .Json => json(a, false),
-        .Md => body(a.ok, a.markdown),
+        .Md => titled(a, body(a.ok, a.markdown), "# ", shape),
         .Html => body(a.ok, a.content),
-        .Text => body(a.ok, a.text),
+        .Text => titled(a, body(a.ok, a.text), "", shape),
     }
 }
 
@@ -28,6 +38,10 @@ pub fn extension(format: Format, metadata_only: bool) -> str {
         .Text => ".txt",
         .Json => ".json",
     }
+}
+
+priv fn titled(a: bleedability.types.Article, text: str, mark: str, shape: Shape) -> str {
+    if shape.title && a.ok && !a.title.is_empty() { "$mark${a.title}\n\n$text" } else { text.clone() }
 }
 
 priv fn body(ok: bool, s: str) -> str {

@@ -93,6 +93,8 @@ pub struct Options {
     pub url: str = ""
     pub char_threshold: u64 = 500
     pub keep_images: bool = true
+    /// Markdown only: false writes the text of a link without its address.
+    pub keep_links: bool = true
     pub metadata_only: bool = false
     /// `OUT_*` bits; representations left out stay empty in the article.
     pub outputs: u32 = OUT_ALL

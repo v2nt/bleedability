@@ -81,6 +81,12 @@ const alone = { name: "deep-table-cost", fn: async () => {
   check(nested < flat * 3, `nested ${nested}ms, side by side ${flat}ms`);
   return nested;
 } };
+// Names are never cut, so nothing may copy or compare one per token: 5 MB name x 300,000 tokens would time out.
+const long = (n) => "x-" + "a".repeat(n);
+stress("long-name-around-many", () => doc(`<${long(5e6)}>` + "a<br>".repeat(300000) + `</${long(5e6)}>`));
+stress("long-names-nested", () => doc(Array.from({ length: 5000 }, (_, i) => `<${long(1000)}${i}>`).join("") + "text"));
+stress("long-name-ends-that-miss", () => doc(`<${long(1000)}b>`.repeat(600) + "text" + `</${long(1000)}c>`.repeat(10000)));
+stress("long-svg-name-ends-that-miss", () => doc("<svg>" + `<${long(1000)}b>`.repeat(500) + "text" + `</${long(1000)}c>`.repeat(10000)));
 stress("unknown-100k", () => doc("<zz>".repeat(100000) + "text"));
 for (const f of ["md", "html", "text"]) stress(`deep-div-${f}`, () => deep("<div>", "</div>"), f);
 stress("attrs-100k", () => doc(`<div ${Array.from({ length: 1e5 }, (_, i) => `a${i}=1`).join(" ")}>x</div>`));
@@ -255,6 +261,31 @@ cli("cli-budgets-charset", async () => {
   check((await expect(["--format", "text"], 0, sjis)).out.includes("\u65e5"), "Shift_JIS not decoded");
   await expect(["--strict", "--metadata-only"], 1, "");
   await expect(["--strict", "--char-threshold", "0"], 1, "");
+});
+
+cli("cli-max-elements-stops-early", async () => {
+  const many = "<p>Short paragraph.</p>\n".repeat(500000);
+  const full = await run(["--check"], many), cut = await run(["--check", "--max-elements", "5"], many);
+  status(cut, 1);
+  check(cut.err.includes("--max-elements 5"), "element budget: " + cut.err);
+  check(cut.ms < full.ms / 2, `the whole page was built first: ${cut.ms}ms against ${full.ms}ms`);
+});
+cli("cli-framesets-stay-linear", async () => {
+  // Nested framesets, and framesets that may no longer replace a large body.
+  for (const page of ["<frameset>".repeat(200000), "<div>".repeat(300) + "<p>x</p>".repeat(100000) + "<frameset></frameset>".repeat(100000)]) {
+    const r = await run(["--check", "--max-elements", "5"], page);
+    status(r, 1);
+    check(r.ms < 3000, `framesets took ${r.ms}ms`);
+  }
+});
+cli("cli-check-shadow", async () => {
+  const f = file("k/shadow.html", `<!doctype html><title>t</title><body><article><div><template shadowrootmode="open">${P.replace(/<\/?p>/g, "").repeat(9).replace(/^|$/g, (m, at) => at ? "</p>" : "<p>").repeat(2)}</template></div></article></body>`);
+  const a = JSON.parse((await expect([f, "--format", "json"], 0)).out);
+  check(a.ok && a.length > 1500, "shadow text not extracted: " + a.length);
+  check((await expect([f, "--check"], 0)).out.trim() === "true", "--check misses shadow text");
+  const r = await run([f, "--check", "--compat"]);
+  status(r, 1);
+  check(r.out.trim() === "false", "--compat --check reads shadow text");
 });
 
 const t0 = Date.now(), failed = [], times = [];
