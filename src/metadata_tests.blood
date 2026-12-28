@@ -329,6 +329,6 @@ test "a heading decides which half of a short title names the article" {
     for c in cases {
         let html = "<head><title>${c[0]}</title></head><body>${c[1]}<p>text</p></body>"
         let a = bleedability.extract.extract(html, bleedability.types.Options { metadata_only: true })
-        if a.title != c[2] { assert a.title == c[2] }
+        assert a.title == c[2]
     }
 }

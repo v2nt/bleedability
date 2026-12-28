@@ -874,6 +874,22 @@ priv fn body_name(d: bleedability.types.Doc, n: u32) -> str {
     ""
 }
 
+/// The length of the one body a prepared page marks as its post, or 0 without a mark or with several.
+pub fn post_len(d: bleedability.types.Doc) -> u64 {
+    let body = bleedability.types.NONE
+    let c: u32 = 0
+    while c != bleedability.types.NONE {
+        if !body_name(d, c).is_empty() || bleedability.arena.attr(d, c, "itemprop") == "articleBody" {
+            if body != bleedability.types.NONE { return 0 }
+            body = c
+            c = bleedability.arena.next_skip(d, 0, c)
+            continue
+        }
+        c = bleedability.arena.next_in(d, 0, c)
+    }
+    if body == bleedability.types.NONE { 0 } else { bleedability.heuristics.inner_len(d, body) }
+}
+
 /// Whether `n` holds more than one `article`, as a front page or a list of teasers does.
 priv fn holds_stories(d: bleedability.types.Doc, n: u32) -> bool {
     let count: u64 = 0

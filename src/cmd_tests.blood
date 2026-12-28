@@ -258,11 +258,11 @@ priv fn bytes_of(parts: Vec<str>, last: Vec<u8>) -> Vec<u8> {
 test "a charset declared after the first 1024 bytes counts" {
     let far = " ".repeat(5000)
     let cyrillic: Vec<u8> = [0xCF, 0xF0, 0xE8]
-    let late = decode_with_warning(bytes_of([far.clone(), "<meta charset=windows-1251>"], cyrillic.clone()).view_of())
+    let late = decode_with_warning(bytes_of([far.clone(), "<meta charset=windows-1251>"], cyrillic).view_of())
     assert late.text.ends_with("При") && late.warning.is_empty()
     let hidden = ["<style>/*<meta charset=windows-1251>*/</style>", "<title><meta charset=windows-1251></title>", "<!-- <meta charset=windows-1251> -->", "<script>'<meta charset=windows-1251>'</script>"]
     for h in hidden {
-        assert decode_with_warning(bytes_of([far.clone(), h.clone()], cyrillic.clone()).view_of()).text.ends_with("Ïðè")
+        assert decode_with_warning(bytes_of([far.clone(), h.clone()], cyrillic).view_of()).text.ends_with("Ïðè")
     }
     // The first 1024 bytes win, and so does valid UTF-8.
     assert decode_with_warning(bytes_of(["<meta charset=iso-8859-2>", far.clone(), "<meta charset=windows-1251>"], [0xB1]).view_of()).text.ends_with("ą")

@@ -709,3 +709,22 @@ test "a paragraph of links is not the excerpt" {
     let html = "<body><article><p>$links</p><p>$text</p><p>$text</p></article>"
     assert bleedability.extract.extract(html, bleedability.types.Options {}).excerpt.starts_with("Some real prose")
 }
+
+test "a short marked post is kept without the menus and comments around it" {
+    let post = "The invite does not exactly lend itself to interpretation, but the photo says enough, and we will be there to report what they show. "
+    let item = "<li>Fashion, shoes and books, all of them</li>"
+    let said = "<p>I have been waiting for this, and it is good to see it at last, thank you.</p>"
+    let html = "<body><div class=menu><ul>${item.repeat(20)}</ul></div><div class=post><h1>An event in the autumn</h1><div class=entry-content><p>${post.repeat(2)}</p></div></div><div class=comments>${said.repeat(12)}</div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("lend itself")
+    assert !a.text.contains("Fashion")
+    assert !a.text.contains("waiting for this")
+}
+
+test "a name after by stays in the text that needs it" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><article><p>Posted by <a rel=author href=/a>Hannah Hayes</a> on Monday</p><p>$text</p><p>$text</p></article></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.byline == "Hannah Hayes"
+    assert !a.text.contains("Posted by on")
+}

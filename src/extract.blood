@@ -22,6 +22,9 @@ priv fn restore_scores(mut d: bleedability.types.Doc, kept: Vec<(u32, f64)>) {
 
 /// Text length under which the fallbacks for hidden or templated bodies are tried.
 priv const TINY: u64 = 250
+
+/// A shorter result is never taken for a complete post at the first attempt.
+priv const SHORT: u64 = 140
 /// Retry transforms.
 priv const PLAIN: u32 = 0
 priv const UNHIDE: u32 = 1
@@ -93,8 +96,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best_len: u64 = 0
     loop (attempt: u64 = 0) {
         // Each attempt takes the signature out of the text, also when an earlier one read it.
-        let known = if d.tune.compat { byline.clone() } else { first_byline.clone() }
-        let g = bleedability.score.grab(mut d, flags, title, known)
+        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline })
         if g.article == bleedability.types.NONE { break }
         if d.tune.compat || !g.byline.is_empty() { byline = g.byline.clone() }
         if g.widened && byline.is_empty() {
@@ -116,19 +118,26 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
             best_len = len
             d = bleedability.arena.new_doc()
         }
-        if enough { break }
+        // The last attempt has no flag left to clear.
+        if enough || !flags.clean_conditionally { break }
+        // Every attempt starts from an unmodified prepared document.
+        d = load(src, opts, mode)
+        bleedability.clean.prep_document(mut d)
+        if !opts.tune.compat && attempt == 0 && len >= SHORT {
+            // Looser rules let menus and comments into a short post that is complete already.
+            let post = bleedability.score.post_len(d)
+            if post * 10 >= len * 7 && len * 10 >= post * 7 {
+                dir = g.dir.clone()
+                break
+            }
+        }
         if flags.strip_unlikely {
             flags.strip_unlikely = false
         } else if flags.weight_classes {
             flags.weight_classes = false
-        } else if flags.clean_conditionally {
-            flags.clean_conditionally = false
         } else {
-            break
+            flags.clean_conditionally = false
         }
-        // Every attempt starts from an unmodified prepared document.
-        d = load(src, opts, mode)
-        bleedability.clean.prep_document(mut d)
         restore_scores(mut d, kept)
         continue(attempt + 1)
     }
