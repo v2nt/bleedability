@@ -25,11 +25,11 @@ pub fn lower(s: str) -> str {
 pub fn has_any(s: str, alts: str) -> bool {
     let t: [u8] = s
     let a: [u8] = alts
+    // A node without class and id, and a list without a space.
+    if t.len() == 1 && t[0] == ' ' && !a.is_empty() && !alts.contains(" ") { return false }
     // Which bytes occur in `s`, folded to six bits: most literals cannot start anywhere in it.
     let seen: u64 = 0
     for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
-    // A node without class and id: no literal is a lone space.
-    if t.len() == 1 && t[0] == ' ' && !alts.contains(" ") && !alts.is_empty() { return false }
     let from: u64 = 0
     while from <= a.len() {
         let to = from
@@ -42,6 +42,25 @@ pub fn has_any(s: str, alts: str) -> bool {
 }
 
 /// Whether the non-empty `word` occurs in `t`.
+priv const UNLIKELY: [str; 31] = ["-ad-", "ai2html", "banner", "breadcrumbs", "combx", "comment", "community", "cover-wrap", "disqus", "extra", "footer", "gdpr", "header", "legends", "menu", "related", "remark", "replies", "rss", "shoutbox", "sidebar", "skyscraper", "social", "sponsor", "supplemental", "ad-break", "agegate", "pagination", "pager", "popup", "yom-remote"]
+priv const OK_MAYBE: [str; 8] = ["and", "article", "body", "column", "content", "main", "mathjax", "shadow"]
+priv const BYLINE: [str; 5] = ["byline", "author", "dateline", "writtenby", "p-author"]
+priv const NEGATIVE: [str; 24] = ["-ad-", "hidden", "banner", "combx", "comment", "com-", "contact", "footer", "gdpr", "masthead", "media", "meta", "outbrain", "promo", "related", "scroll", "share", "shoutbox", "sidebar", "skyscraper", "sponsor", "shopping", "tags", "widget"]
+priv const POSITIVE: [str; 13] = ["article", "body", "content", "entry", "hentry", "h-entry", "main", "page", "pagination", "post", "text", "blog", "story"]
+
+/// `has_any` for a list that is split already, of literals without a lone space.
+priv fn has_one(s: str, words: [str]) -> bool {
+    let t: [u8] = s
+    if t.len() < 2 { return false }
+    let seen: u64 = 0
+    for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
+    for i in 0..words.len() {
+        let w: [u8] = words[i]
+        if (seen >> (w[0] & 63).to_u32()) & 1 == 1 && holds(t, w) { return true }
+    }
+    false
+}
+
 priv fn holds(t: [u8], word: [u8]) -> bool {
     let i: u64 = 0
     while i + word.len() <= t.len() {
@@ -57,12 +76,58 @@ priv fn holds(t: [u8], word: [u8]) -> bool {
 
 /// REGEXPS.unlikelyCandidates over class+id text.
 pub fn is_unlikely(s: str) -> bool {
-    has_any(lower(s), "-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote")
+    has_one_case(s, UNLIKELY)
 }
+/// `has_one` on the lowercase form of `s`, which is copied only when it has a capital.
+priv fn has_one_case(s: str, words: [str]) -> bool {
+    let t: [u8] = s
+    for i in 0..t.len() {
+        if t[i] >= 65 && t[i] <= 90 { return has_one(lower(s), words) }
+    }
+    has_one(s, words)
+}
+
+/// Whether the lowercase form of `s` contains `word`, which is lowercase and not empty.
+pub fn contains_any_case(s: str, word: str) -> bool {
+    if s.contains(word) { return true }
+    let t: [u8] = s
+    let w: [u8] = word
+    // Every spelling of the beginning of `word` that occurs, one letter longer each time. A page has few
+    // of them; one written to have many is read byte by byte instead.
+    let open: Vec<str> = [""]
+    let tried: u64 = 0
+    while tried < 60 {
+        let from = open.pop() ?? ""
+        let k = from.len()
+        if k == w.len() { return true }
+        let more: [u8] = if w[k] >= 97 && w[k] <= 122 { [w[k], w[k] - 32] } else { [w[k]] }
+        for b in more {
+            let next = std.bytes.Bytes.new()
+            next.push_str(from)
+            next.push_byte(b)
+            let longer = std.text.from_utf8_lossy(next.view_of())
+            tried += 1
+            if s.contains(longer) { open.push(longer) }
+        }
+        if open.is_empty() { return false }
+    }
+    let i: u64 = 0
+    while i + w.len() <= t.len() {
+        if fold(t[i]) == w[0] {
+            let k: u64 = 1
+            while k < w.len() && fold(t[i + k]) == w[k] { k += 1 }
+            if k == w.len() { return true }
+        }
+        i += 1
+    }
+    false
+}
+priv fn fold(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
 /// REGEXPS.okMaybeItsACandidate.
-pub fn is_ok_maybe(s: str) -> bool { has_any(lower(s), "and|article|body|column|content|main|mathjax|shadow") }
+pub fn is_ok_maybe(s: str) -> bool { has_one_case(s, OK_MAYBE) }
 /// REGEXPS.byline.
-pub fn is_byline(s: str) -> bool { has_any(lower(s), "byline|author|dateline|writtenby|p-author") }
+pub fn is_byline(s: str) -> bool { has_one_case(s, BYLINE) }
 
 priv fn is_alnum(b: u8) -> bool { (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
 
@@ -165,7 +230,7 @@ pub fn scrub_class(s: str) -> str {
 priv fn is_gap(b: u8) -> bool { b == 32 || b == 9 || b == 10 || b == 12 || b == 13 }
 
 priv fn negative(s: str) -> bool {
-    s == "hid" || s.ends_with(" hid") || s.starts_with("hid ") || s.contains(" hid ") || has_any(s, "-ad-|hidden|banner|combx|comment|com-|contact|footer|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|widget")
+    s == "hid" || s.ends_with(" hid") || s.starts_with("hid ") || s.contains(" hid ") || has_one(s, NEGATIVE)
 }
 
 priv fn name_weight(s: str) -> f64 {
@@ -173,7 +238,7 @@ priv fn name_weight(s: str) -> f64 {
     let l = lower(s)
     let w = 0.0
     if negative(l) { w -= 25.0 }
-    if has_any(l, "article|body|content|entry|hentry|h-entry|main|page|pagination|post|text|blog|story") { w += 25.0 }
+    if has_one(l, POSITIVE) { w += 25.0 }
     w
 }
 
@@ -201,6 +266,16 @@ priv fn count_text(mut at: Count, s: str) {
     let gap = at.gap
     let i: u64 = 0
     while i < t.len() {
+        // Past the first character most text is ASCII, which needs no branch.
+        if total > 0 && at.first != 0 {
+            while i < t.len() && t[i] < 0x80 {
+                let space = t[i] == 32 || (t[i] >= 9 && t[i] <= 13)
+                total += if space { 0 } else if gap { 2 } else { 1 }
+                gap = space
+                i += 1
+            }
+            if i == t.len() { break }
+        }
         let b = t[i]
         let c = b.to_u32()
         let wide: u64 = 1
@@ -536,7 +611,12 @@ priv fn has_text_beside_svg(d: bleedability.types.Doc, root: u32) -> bool {
 }
 
 pub fn is_blank(s: str) -> bool {
-    for c in s.chars() {
+    let t: [u8] = s
+    let i: u64 = 0
+    while i < t.len() && (t[i] == 32 || (t[i] >= 9 && t[i] <= 13)) { i += 1 }
+    if i == t.len() { return true }
+    if t[i] < 0x80 { return false }
+    for c in s[i..].chars() {
         if !bleedability.arena.is_space(c) { return false }
     }
     true
@@ -568,9 +648,13 @@ pub fn has_single_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
         if bleedability.arena.is_text(d, c) {
             // REGEXPS.hasContent is /\S$/: only the last character counts.
             let t: view str = d.nodes[c.to_u64()].text
-            let last_space = true
-            for ch in t.chars() { last_space = bleedability.arena.is_space(ch) }
-            if !last_space { return false }
+            let b: [u8] = t
+            let last = b.len()
+            while last > 0 {
+                last -= 1
+                if b[last] < 0x80 || b[last] >= 0xc0 { break }
+            }
+            if !is_blank(t[last..]) { return false }
         }
         c = bleedability.arena.next_sibling(d, c)
     }

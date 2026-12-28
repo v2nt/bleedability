@@ -1466,8 +1466,12 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
 /// unless one can still come.
 pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) -> bleedability.types.Doc {
     let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
-    // Real pages hold about 115 bytes of source per node; denser ones grow the arena as usual.
-    p.d.nodes.reserve(src.len() / 100)
+    // Real pages hold about 115 bytes of source per node; denser ones grow the arena as usual. On a large page growing
+    // costs memory, so there the `<` are counted: at most an element and a text come with each, mostly only one. The
+    // second bound keeps a page of bare `<` from reserving many times its size.
+    let nodes = src.len() / 100
+    if src.len() >= 1048576 { nodes = std.num.min(std.bytes.count_byte(src, 60) * 3 / 2 + 16, src.len() / 32) }
+    p.d.nodes.reserve(nodes)
     let frames = max_elements != 0 && bleedability.heuristics.lower(src).contains("<frameset")
     loop {
         let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)

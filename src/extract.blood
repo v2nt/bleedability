@@ -108,7 +108,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // scores and, being initialized already, never become candidates again.
         limits = limits | d.limits
         let kept = root_scores(d)
-        let len = bleedability.arena.js_len(bleedability.arena.inner_text(d, g.article))
+        let len = bleedability.heuristics.inner_len(d, g.article)
         let enough = len >= threshold
         dir = if enough { g.dir.clone() } else { g.detached_dir.clone() }
         if enough || len > best_len {
@@ -224,9 +224,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     if !dir.is_empty() { out.dir = dir }
     out.ok = true
     if opts.metadata_only { return out }
-    out.text_content = bleedability.arena.text_content(best, best_article)
-    out.length = bleedability.arena.js_len(out.text_content)
+    // The spaced copy goes before the next one is made: on a large page each is as big as the article.
     out.reading_time_min = reading_time(bleedability.arena.spaced_text(best, best_article))
+    out.text_content = bleedability.arena.whole_text(best, best_article)
+    out.length = bleedability.arena.js_len(out.text_content)
     if (opts.outputs & bleedability.types.OUT_HTML) != 0 {
         out.content = bleedability.serialize_html.render(best, best_article)
     }
@@ -517,10 +518,12 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
 
 /// A cheap test that spares most pages the walk `lead_candidates` does.
 priv fn may_have_lead(page: str) -> bool {
-    let src = bleedability.heuristics.lower(page)
-    if !src.contains("<img") || !src.contains("<h1") { return false }
+    if !bleedability.heuristics.contains_any_case(page, "<h1") || !bleedability.heuristics.contains_any_case(page, "<img") { return false }
     for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image", "<header", "entry-header"] {
-        if src.contains(mark) { return true }
+        if page.contains(mark) { return true }
+    }
+    for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image", "<header", "entry-header"] {
+        if bleedability.heuristics.contains_any_case(page, mark) { return true }
     }
     false
 }
@@ -592,7 +595,7 @@ priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, leads: Le
     let tries = if paragraphs.len() < 8 { paragraphs.len() } else { 8 }
     for i in 0..tries {
         let p = paragraphs[i]
-        if start == 0 && p.to_u64() < leads.places.len() && leads.places[p.to_u64()] != 0 && bleedability.arena.js_len(bleedability.arena.inner_text(best, p)) >= 80 {
+        if start == 0 && p.to_u64() < leads.places.len() && leads.places[p.to_u64()] != 0 && bleedability.heuristics.inner_len(best, p) >= 80 {
             start = leads.places[p.to_u64()]
         }
     }
@@ -711,7 +714,31 @@ pub fn reading_time(text: str) -> u64 {
     let cjk: u64 = 0
     let unspaced: u64 = 0
     let in_word = false
-    for c in text.chars() {
+    let t: [u8] = text
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t[i]
+        let c = b.to_u32()
+        if b < 0x80 {
+            i += 1
+            if c == 32 || (c >= 9 && c <= 13) {
+                in_word = false
+            } else if !in_word && !is_punct(c) {
+                words += 1
+                in_word = true
+            }
+            continue
+        }
+        if b >= 0xf0 {
+            c = (c & 7) * 262144 + (t[i + 1] & 63).to_u32() * 4096 + (t[i + 2] & 63).to_u32() * 64 + (t[i + 3] & 63).to_u32()
+            i += 4
+        } else if b >= 0xe0 {
+            c = (c & 15) * 4096 + (t[i + 1] & 63).to_u32() * 64 + (t[i + 2] & 63).to_u32()
+            i += 3
+        } else {
+            c = (c & 31) * 64 + (t[i + 1] & 63).to_u32()
+            i += 2
+        }
         if is_cjk(c) {
             cjk += 1
             in_word = false

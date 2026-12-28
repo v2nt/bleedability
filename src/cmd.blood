@@ -321,7 +321,7 @@ priv fn options(c: Config) -> bleedability.types.Options {
 }
 
 /// Reads `path`, or stdin when it is empty. Stops soon after passing `limit` bytes (0: none).
-priv fn read_input(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn read_input(path: str, limit: u64) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     // Large reads from the start: on macOS, Node's `spawnSync` can lose the end of its `input` for a reader that begins
     // with small ones, and the process then waits forever.
     let buf = std.bytes.Bytes.with_capacity(if path.is_empty() { 65536 } else { 0 })
@@ -349,7 +349,7 @@ priv fn read_input(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs, std.sys
         }
         std.sys.Fs.close(fd)?
     }
-    std.bytes.Bytes.into_vec(buf)
+    buf
 }
 
 /// Closes `fd` while another error is on its way to the caller; a second failure is reported too.
@@ -374,24 +374,51 @@ priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.S
     let .Ok(raw) = loaded else {
         return Converted { failure: "cannot read $shown" }
     }
-    convert_bytes(c, raw.view_of(), shown)
+    let refused = refuse_bytes(c, raw.view_of(), shown)
+    if !refused.is_empty() {
+        return Converted { failure: refused }
+    }
+    // Most pages are UTF-8 already: the bytes read become the text, without a second copy.
+    if reads_as_utf8(raw.view_of(), c.charset) && (try std.bytes.validate_utf8(raw.view_of())) is .Ok(_) {
+        return convert_text(c, std.bytes.Bytes.into_str_lossy(raw), shown)
+    }
+    convert_decoded(c, raw.view_of(), shown)
 }
 
 /// Converts one page already in memory; `shown` names it in messages.
 priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted needs { std.sys.Stdio } {
+    let refused = refuse_bytes(c, raw, shown)
+    if !refused.is_empty() {
+        return Converted { failure: refused }
+    }
+    if reads_as_utf8(raw, c.charset) && (try std.text.from_utf8_slice(raw)) is .Ok(text) {
+        return convert_text(c, text, shown)
+    }
+    convert_decoded(c, raw, shown)
+}
+
+/// Why `raw` is refused before it is decoded, or "".
+priv fn refuse_bytes(c: Config, raw: [u8], shown: str) -> str {
     if c.max_bytes > 0 && raw.len() > c.max_bytes {
-        return Converted { failure: "$shown exceeds --max-bytes ${c.max_bytes}" }
+        return "$shown exceeds --max-bytes ${c.max_bytes}"
     }
     let format = binary_format(raw)
-    if !format.is_empty() {
-        return Converted { failure: "$shown is $format, not HTML" }
-    }
+    if format.is_empty() { "" } else { "$shown is $format, not HTML" }
+}
+
+/// Converts a page in any encoding.
+priv fn convert_decoded(c: Config, raw: [u8], shown: str) -> Converted needs { std.sys.Stdio } {
     let input = decode_as(raw, c.charset)
     if !input.warning.is_empty() {
         complain("warning: $shown: ${input.warning}")
     }
+    convert_text(c, input.text, shown)
+}
+
+/// Converts one decoded page.
+priv fn convert_text(c: Config, page: str, shown: str) -> Converted needs { std.sys.Stdio } {
     // Readability takes any text for HTML, and so does --compat.
-    let plain = if c.tune.compat { "" } else { bleedability.sniff.plain_format(input.text) }
+    let plain = if c.tune.compat { "" } else { bleedability.sniff.plain_format(page) }
     if !plain.is_empty() {
         if c.strict {
             return Converted { failure: "$shown looks like $plain, not HTML" }
@@ -399,14 +426,14 @@ priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted needs { std
         complain("warning: $shown looks like $plain, not HTML; line breaks and markup may be lost")
     }
     if c.check {
-        let found = bleedability.extract.readerable(input.text, options(c), c.check_length, c.check_score)
+        let found = bleedability.extract.readerable(page, options(c), c.check_length, c.check_score)
         let refused = judge_limits(c, shown, found.limits)
         if !refused.is_empty() {
             return Converted { failure: refused }
         }
         return Converted { text: if found.yes { "true\n" } else { "false\n" }, negative: !found.yes }
     }
-    let article = bleedability.extract.extract(input.text, options(c))
+    let article = bleedability.extract.extract(page, options(c))
     let refused = judge_limits(c, shown, article.limits)
     if !refused.is_empty() {
         return Converted { failure: refused }
@@ -777,6 +804,16 @@ pub struct Decoded {
 /// Decodes input bytes to UTF-8 and never fails: BOMs win, then valid UTF-8,
 /// then the declared charset, else lossy UTF-8. Says when the result is lossy.
 pub fn decode_with_warning(b: [u8]) -> Decoded { decode_as(b, "") }
+
+/// Whether `decode_as` returns `b` unchanged and without a warning, provided that it is valid UTF-8.
+priv fn reads_as_utf8(b: [u8], given: str) -> bool {
+    // From 0xEF on, the first byte may begin a BOM.
+    if !given.is_empty() || b.len() < 3 || b[0] >= 0xEF { return false }
+    let label = declared_charset(b, EARLY)
+    // Only without a label and with an escape does `decode_as` look for a later one.
+    if label.is_empty() { return std.bytes.find_byte_opt(b, 0x1B) is .None }
+    bleedability.charset_tables.canonical(label) != "iso-2022-jp"
+}
 
 /// The same, but `given`, an encoding named outside the page as an HTTP header does, wins over
 /// all but a BOM.
@@ -1280,11 +1317,12 @@ priv fn folds_case(folder: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 /// A folder from `--out` down to the one being written to, held open so that a link put in its
 /// place cannot redirect a write.
-/// Linux: `raw` is the folder itself and `at` goes through it, so `at` keeps leading to that folder
-/// whatever happens to its name.
-/// Elsewhere `std.sys.Fs` cannot name a file relative to an open folder. `raw` is then an empty
+/// Linux and macOS: `raw` is the folder itself and `at` leads to it by handle or by number, so `at`
+/// keeps leading to that folder whatever happens to its name.
+/// Elsewhere, and on a macOS volume without such numbers, `std.sys.Fs` cannot name a file relative to an open folder. `raw` is then an empty
 /// file `guard` in the folder: Windows renames or removes no folder above an open file.
-/// `unmoved` covers the rest.
+/// `unmoved` covers the rest for finished pages. Only on Windows does it cover temporary files too:
+/// elsewhere one can stay behind in a folder that was swapped in at the moment it was made.
 priv struct Step {
     /// Below `--out`, "" for itself.
     rel: str
@@ -1354,12 +1392,21 @@ priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { s
     let id = file_identity(st)
     let opened = try std.sys.Fs.open(at, .ReadNonBlockNoFollow)
     if move opened is .Ok(fd) {
+        // Another one when the folder was replaced since `stat`.
+        let seen = try std.sys.Fs.stat_fd(fd)
+        let same = match seen {
+            .Ok(now) => !id.is_empty() && file_identity(now) == id,
+            .Err(_) => false,
+        }
         let raw = std.os.into_raw(move fd)
-        let through = "/proc/self/fd/$raw"
-        // Unequal without /proc, or when the folder was replaced since `stat`.
-        if !id.is_empty() && identity("$through/.") == id {
-            held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: through, raw: raw, guard: "" })
-            return ""
+        if same {
+            // Linux, then macOS: the open handle keeps the number from being given to another folder.
+            for through in ["/proc/self/fd/$raw", "/.vol/${st.dev}/${st.inode}"] {
+                if identity("$through/.") == id {
+                    held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: through.clone(), raw: raw, guard: "" })
+                    return ""
+                }
+            }
         }
         close_after_failure(std.os.from_raw(raw), path)
     }

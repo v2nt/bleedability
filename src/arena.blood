@@ -54,12 +54,16 @@ pub fn listed(tags: str, word: view str) -> bool {
     let t: [u8] = tags
     let w: [u8] = word
     let n = w.len()
+    // Most tags are not even part of the list, which a search for the bare name shows quickest.
+    if n > 1 && !tags.contains(word) { return false }
+    let first: u8 = if n == 0 { '|' } else { w[0] }
     let i: u64 = 0
     while i + n + 1 < t.len() {
-        if t[i] == '|' && t[i + n + 1] == '|' {
-            let k: u64 = 0
+        // One test for all three, as the bars alone are too frequent to predict.
+        if ((t[i] ^ 124) | (t[i + n + 1] ^ 124) | (t[i + 1] ^ first)) == 0 {
+            let k: u64 = 1
             while k < n && t[i + 1 + k] == w[k] { k += 1 }
-            if k == n { return true }
+            if k >= n { return true }
         }
         i += 1
     }
@@ -219,6 +223,12 @@ pub fn next_skip(d: bleedability.types.Doc, root: u32, n: u32) -> u32 {
 pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
     let out: Vec<u32> = []
     let all = tag == "*"
+    // Most tags looked up on the whole page are not in it, and the arena is quicker to scan than the tree.
+    if root == 0 && !all {
+        let i: u64 = 0
+        while i < d.nodes.len() && d.nodes[i].tag != tag { i += 1 }
+        if i == d.nodes.len() { return out }
+    }
     let n = next_in(d, root, root)
     while n != bleedability.types.NONE {
         if is_element(d, n) && (all || d.nodes[n.to_u64()].tag == tag) { out.push(n) }
@@ -238,14 +248,27 @@ pub fn is_inside(d: bleedability.types.Doc, n: u32, root: u32) -> bool {
 }
 
 /// Raw DOM `textContent`.
-pub fn text_content(d: bleedability.types.Doc, root: u32) -> str {
-    let out = std.bytes.Bytes.new()
+pub fn text_content(d: bleedability.types.Doc, root: u32) -> str { gather(d, root, 0) }
+
+/// `text_content` of a whole article: measured first, so that a large one does not grow by copying.
+pub fn whole_text(d: bleedability.types.Doc, root: u32) -> str {
+    let size: u64 = 0
+    let n = root
+    while n != bleedability.types.NONE {
+        if is_text(d, n) { size += d.nodes[n.to_u64()].text.len() }
+        n = next_in(d, root, n)
+    }
+    gather(d, root, size)
+}
+
+priv fn gather(d: bleedability.types.Doc, root: u32, size: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(size)
     let n = root
     while n != bleedability.types.NONE {
         if is_text(d, n) { out.push_str(d.nodes[n.to_u64()].text) }
         n = next_in(d, root, n)
     }
-    out.to_str() ?? ""
+    std.bytes.Bytes.into_str(out) ?? ""
 }
 
 /// Whether `c` matches JavaScript's `\s`.
@@ -263,6 +286,10 @@ pub fn normalize(s: str) -> str {
     let from: u64 = 0
     let i: u64 = 0
     while i < t.len() {
+        if run == 0 {
+            while i < t.len() && t[i] > 32 && t[i] < 0x80 { i += 1 }
+            if i == t.len() { break }
+        }
         let b = t[i]
         let c = b.to_u32()
         let w: u64 = 1
@@ -337,5 +364,5 @@ pub fn spaced_text(d: bleedability.types.Doc, root: u32) -> str {
         if n == root { break }
         n = d.nodes[n.to_u64()].next
     }
-    std.text.from_utf8_lossy(out.view_of())
+    std.bytes.Bytes.into_str_lossy(out)
 }
