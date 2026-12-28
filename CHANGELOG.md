@@ -20,7 +20,7 @@ Initial public release.
 - Markdown with tables, footnotes, formulas and fenced code; `--with-title`, `--no-links` and `--max-chars` shape it for other programs.
 - `--keep-comments` keeps the comments below an article.
 - `--stream` answers many pages in one process.
-- Batch conversion with `--dir`, `--out`, `--manifest`, and `--no-clobber`.
+- Batch conversion with `--dir`, `--out`, `--manifest`, and `--no-clobber`. It converts up to four pages at once; `BLOOD_THREADS=1` turns that off and saves memory.
 - Safety and tuning flags: `--strict`, `--max-bytes`, `--max-nodes`, `--max-elements`, `--url`, `--char-threshold`, `--no-images`, `--top-candidates`, `--link-density-modifier`, `--keep-classes`, `--keep-class`, `--video-host`, `--no-json-ld`.
 - `--dir` refuses links and junctions below `--out`, and writes each page through a temporary file.
 - Rejects binary input (PDF, ZIP, gzip, images), FIFO/device outputs, input-equals-output aliases, and colliding batch output names.
