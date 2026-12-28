@@ -15,9 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, host: linux-x86_64, archive: tar.gz, exe: "" }
-          - { os: macos-15, host: macos-arm64, archive: tar.gz, exe: "" }
-          - { os: windows-latest, host: windows-x86_64, archive: zip, exe: ".exe" }
+          - { os: ubuntu-22.04, host: linux-x86_64, sha256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84, archive: tar.gz, exe: "" }
+          - { os: macos-15, host: macos-arm64, sha256: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566, archive: tar.gz, exe: "" }
+          - { os: windows-latest, host: windows-x86_64, sha256: 5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914, archive: zip, exe: ".exe" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -25,10 +25,10 @@ jobs:
     env:
       BLOOD_VERSION: "0.0.25"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Install clang (Linux)
@@ -44,6 +44,7 @@ jobs:
         env:
           HOST: ${{ matrix.host }}
           ARCHIVE_EXT: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
           archive="blood-$BLOOD_VERSION-$HOST.$ARCHIVE_EXT"
@@ -53,8 +54,7 @@ jobs:
           mkdir -p "$tmp" "$dir"
           cd "$tmp"
           curl -fsSL "$base/$archive" -o "$archive"
-          curl -fsSL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
-          grep "  $archive\$" SHA256SUMS.txt > archive.sha256
+          echo "$SHA256  $archive" > archive.sha256
           if command -v sha256sum >/dev/null; then
             sha256sum -c archive.sha256
           else
@@ -77,7 +77,9 @@ jobs:
           blood check
           blood lint --dead
       - name: Test
-        run: blood test
+        run: |
+          blood test
+          blood test bleedability.extract_tests --fuzz 30s
       - name: Build
         run: |
           mkdir -p dist
@@ -86,13 +88,15 @@ jobs:
         run: |
           npm ci --prefix tests/oracle
           node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90
+      - name: Mutation differential
+        run: node tests/oracle/mutate.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --rounds 1 --min-exact 95
       - name: Hostile input suite
         run: node tests/hostile/hostile.mjs --bin "dist/bleedability${{ matrix.exe }}"
       - name: Markdown round trip
         run: |
           npm ci --prefix tests/markdown
           node tests/markdown/roundtrip.mjs --bin "dist/bleedability${{ matrix.exe }}" --min-text-f1 0.99
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bleedability-${{ matrix.host }}
           path: dist/bleedability${{ matrix.exe }}

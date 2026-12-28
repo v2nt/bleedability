@@ -1,7 +1,7 @@
 namespace bleedability.clean
 
 /// Node visits _cleanConditionally may spend per call, so hostile nesting stays bounded.
-priv const WORK_BUDGET: u64 = 50000000
+priv const WORK_BUDGET: u64 = 2000000
 
 /// An owned copy, so a value outlives later arena edits.
 priv fn own(s: str) -> str { "${s}" }

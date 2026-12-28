@@ -235,14 +235,17 @@ priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
             },
         }
     }
-    let tmp = free_name(path)?
+    let tmp = free_name(path)
     try {
         std.sys.Fs.write(tmp, std.bytes.of_str(text))?
         std.sys.Fs.rename(tmp, path)?
     } catch {
         std.sys.IoError { kind, path: at } => {
             std.sys.Fs.remove(tmp) catch {
-                std.sys.IoError { .. } => complain("left a temporary file at $tmp"),
+                std.sys.IoError { .. } => {
+                    let left = try std.sys.Fs.lstat(tmp)
+                    if left is .Ok(_) { complain("left a temporary file at $tmp") }
+                },
             }
             fail std.sys.IoError { kind: kind, path: at }
         },
@@ -250,7 +253,7 @@ priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
 }
 
 /// A sibling name that no file holds, seeded by the clock so concurrent runs differ.
-priv fn free_name(path: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+priv fn free_name(path: str) -> str needs { std.sys.Fs, std.sys.Clock } {
     let stamp = std.sys.Clock.now()
     loop (i: u64 = 0) {
         let name = "$path.bleedability-tmp-${stamp}-$i"
@@ -519,7 +522,7 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock 
     for rel in files {
         let source = under(c.dir, rel)
         let target_rel = retarget(rel, ext)
-        if !written.insert(folded(target_rel)) {
+        if !written.insert(std.text.lower(target_rel)) {
             complain("$source: another input already produced $target_rel")
             failed = true
             continue

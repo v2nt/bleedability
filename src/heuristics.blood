@@ -340,12 +340,20 @@ priv fn in_sorted(v: Vec<str>, t: str) -> bool {
 }
 
 /// Readability _textSimilarity.
-pub fn text_similarity(a: str, b: str) -> f64 {
-    let ta = tokens(a)
+pub fn text_similarity(a: str, b: str) -> f64 { similarity_to(sorted_tokens(a), b) }
+
+/// The words of `s`, sorted for `similarity_to`.
+pub fn sorted_tokens(s: str) -> Vec<str> {
+    let out = tokens(s)
+    out.sort()
+    out
+}
+
+/// `text_similarity` with the first text prepared once by `sorted_tokens`.
+pub fn similarity_to(ta: Vec<str>, b: str) -> f64 {
     let tb = tokens(b)
     if ta.len() == 0 || tb.len() == 0 { return 0.0 }
     // Sorted lookup instead of a keyed map: hostile titles stay O(n log n) and need no randomness.
-    ta.sort()
     let all: u64 = 0
     let fresh: u64 = 0
     let fresh_count: u64 = 0
@@ -361,7 +369,7 @@ pub fn text_similarity(a: str, b: str) -> f64 {
 }
 
 /// Readability _headerDuplicatesTitle (used while grabbing, on each node).
-pub fn header_duplicates_title(d: bleedability.types.Doc, n: u32, title: str) -> bool {
+pub fn header_duplicates_title(d: bleedability.types.Doc, n: u32, title_words: Vec<str>) -> bool {
     if !bleedability.arena.is_tag(d, n, "h1") && !bleedability.arena.is_tag(d, n, "h2") { return false }
-    text_similarity(title, bleedability.arena.inner_text(d, n)) > 0.75
+    similarity_to(title_words, bleedability.arena.inner_text(d, n)) > 0.75
 }

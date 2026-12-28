@@ -39,6 +39,8 @@ priv struct Writer {
     low: u64 = 0
     oneline: u64 = 0
     lead: str = ""
+    /// Keeps suspended markers closed: a code fence must start its line.
+    hold: bool = false
     /// The open data table, its width and position.
     table: u32 = 4294967295
     cols: u64 = 0
@@ -435,7 +437,7 @@ priv fn raw(mut w: Writer, s: str) {
     w.low = w.frames.len()
     let from = flank(mut w, s)
     for k in 0..w.marks.len() {
-        if !w.marks[k].open {
+        if !w.marks[k].open && !w.hold {
             if w.marks[k].kind == 4 && w.out.len() > 0 && w.out.view_of()[w.out.len() - 1] == 33 {
                 w.out.push_byte(32)
             }
@@ -450,6 +452,7 @@ priv fn raw(mut w: Writer, s: str) {
 /// word and a marker moves outside it; returns how much of `s` was written early.
 /// A marker with nothing left to wrap stays unopened.
 priv fn flank(mut w: Writer, s: str) -> u64 {
+    if w.hold { return 0 }
     let opening = false
     for k in 0..w.marks.len() {
         if !w.marks[k].open && w.marks[k].kind != 4 { opening = true }
@@ -746,7 +749,9 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         let lang = language(bleedability.arena.attr(d, n, "class"))
         let code = bleedability.arena.first_element(d, n)
         if lang.len() == 0 && code != bleedability.types.NONE { lang = language(bleedability.arena.attr(d, code, "class")) }
+        w.hold = true
         raw(mut w, "${ticks}${lang}")
+        w.hold = false
     }
     let from: u64 = 0
     let first = true
@@ -780,11 +785,18 @@ priv fn destination(url: str) -> str {
     while a < b && url.byte(a) <= 32 { a += 1 }
     while b > a && url.byte(b - 1) <= 32 { b -= 1 }
     if bleedability.serialize_html.script_url(url) { return "" }
+    // Markdown decodes entities in destinations, so an `&` that could start one is written as one.
+    let semi = b
+    while semi > a && url.byte(semi - 1) != 59 { semi -= 1 }
     let hex: view str = "0123456789ABCDEF"
     let out = std.bytes.Bytes.new()
     for i in a..b {
         let c = url.byte(i)
         if c == 9 || c == 10 || c == 13 { continue }
+        if c == 38 && i < semi {
+            out.push_str("&amp;")
+            continue
+        }
         if c <= 32 || c == 127 || c == 40 || c == 41 || c == 60 || c == 62 || c == 92 || c == 124 {
             out.push_byte(37)
             out.push_byte(hex.byte((c >> 4).to_u64()))

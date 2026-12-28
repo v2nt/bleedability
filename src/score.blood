@@ -138,6 +138,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
+    let title_words = bleedability.heuristics.sorted_tokens(title)
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
         let match_string = "${bleedability.arena.attr(d, node, "class")} ${bleedability.arena.attr(d, node, "id")}"
@@ -155,7 +156,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
         }
         let tag = bleedability.arena.tag_of(d, node).to_owned()
-        if remove_title && bleedability.heuristics.header_duplicates_title(d, node, title) {
+        if remove_title && bleedability.heuristics.header_duplicates_title(d, node, title_words) {
             remove_title = false
             node = remove_and_next(mut d, node)
             continue

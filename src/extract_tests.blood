@@ -76,3 +76,25 @@ test "math is not phrasing content" {
     let a = run("<body><div id=\"m\"><div><p>Lead paragraph of the page.</p></div><math><mi>x</mi></math></div></body>")
     assert !a.content.contains("<p><math")
 }
+
+priv const PIECES: str = "<p>~</p>~<div>~</div>~<article class=\"content\">~</article>~<table>~<tr>~<td>~</table>~<ul>~<li>~</ul>~<b>~</b>~<em>~</em>~<pre>~</pre>~<code>~</code>~<a href=\"javascript:alert(1)\">~<a href=\"java\tscript:x\">~<a href=\"/ok\">~</a>~<img src=x onerror=alert(1)>~<svg>~</svg>~<math>~<mi>~</math>~<script>~</script>~<style>~</style>~<template>~</template>~<textarea>~</textarea>~<!--~-->~<![CDATA[~]]>~<noscript>~</noscript>~<br>~<h1>~</h1>~<h2>~<base href=//e.org>~<title>~</title>~<body onload=x>~<form>~<button>~</br>~</p~<~>~&~&#~&#x0;~&#9999999999;~&lt;script&gt;~&amp;~`~|~\n~word, ~Some longer sentence with several words, commas, and text. "
+
+test "soup never crashes or leaves active markup" (seed: u64, mut t: std.Tape) {
+    let parts: Vec<str> = []
+    for p in PIECES.split("~") { parts.push(p.clone()) }
+    let src = std.bytes.Bytes.new()
+    let count = t.pick(60)
+    for i in 0..count { src.push_str(parts[t.pick(parts.len())]) }
+    let html: str = src.to_str() ?? ""
+    let _ = t.show("html", html)
+    let a = run(html)
+    assert !a.content.contains("<script")
+    assert !a.content.contains("<style")
+    assert !a.content.contains("\"javascript:")
+    assert !a.content.contains(" onerror=\"")
+    assert !a.content.contains(" onload=\"")
+    let again = bleedability.dom.parse(a.content)
+    let one = bleedability.serialize_html.render(again, 0)
+    assert !one.contains("<script")
+    assert bleedability.render.json(a, false).len() > 0
+}

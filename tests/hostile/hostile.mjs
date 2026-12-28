@@ -55,6 +55,7 @@ const deep = (open, close) => doc(open.repeat(N) + "deep real text, with commas,
 for (const t of ["div", "b", "a", "p", "blockquote", "span", "font", "svg", "x-unknown"])
   stress(`deep-${t}`, () => deep(`<${t}>`, `</${t}>`));
 stress("deep-ul-li", () => deep("<ul><li>", "</li></ul>"));
+stress("long-title-headings", () => "<title>" + "w ".repeat(120000) + "</title>" + "<h2>q</h2>".repeat(120000));
 stress("deep-table", () => deep("<table><tr><td>", "</td></tr></table>"));
 stress("unknown-100k", () => doc("<zz>".repeat(100000) + "text"));
 for (const f of ["md", "html", "text"]) stress(`deep-div-${f}`, () => deep("<div>", "</div>"), f);

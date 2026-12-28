@@ -89,3 +89,16 @@ test "md single paragraph cells stay a table" {
 test "md escapes a delimiter split across nodes" {
     assert md("<span>*</span>a*") == "\\*a\\*\n"
 }
+
+test "md fence is never preceded by an open marker" {
+    let a = md("<div><em>a<pre>&lt;img src=x onerror=alert(1)&gt;</pre></em></div>")
+    assert a.contains("\n```\n<img src=x onerror=alert(1)>\n```")
+    let b = md("<div><a href=\"https://e.org/u\">a<pre>&lt;i&gt;</pre></a></div>")
+    assert b.contains("\n```\n<i>\n```")
+}
+
+test "md destinations cannot smuggle a scheme through entities" {
+    assert !md("<a href=\"&amp;#106;avascript:alert(1)\">x</a>").contains("(&#")
+    assert !md("<a href=\"javascript&amp;colon;alert(1)\">x</a>").contains("t&colon;")
+    assert md("<a href=\"https://e.org/?a=1&amp;b=2\">x</a>") == "[x](https://e.org/?a=1&b=2)\n"
+}
