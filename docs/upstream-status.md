@@ -301,6 +301,18 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1053](https://github.com/mozilla/readability/issues/1053) | PR, open | Preserve enclosing table when row or section becomes topCandidate | default | `a data table that won stays whole and top_candidates is honoured` |
 | [1056](https://github.com/mozilla/readability/issues/1056) | PR, open | Keep footnotes linked from a sibling block of article text | default | `cited footnotes beside the article are kept` |
 
+## Not from an upstream report
+
+| Change | Mode | Test |
+| --- | --- | --- |
+| Markdown table values stay under their headers across row groups, spans and several header rows | both (Markdown only) | `md rowspans end with their row group`, `md header rows become one` |
+| Entities in Markdown titles, blank last lines of listings | both (Markdown only) | `md titles keep entities as text`, `md listings keep blank last lines` |
+| Listing language from a GitHub `highlight-source-*` box or `data-lang` | default | `md listing languages from a GitHub box and data-lang` |
+| Inlined pictures over 1024 bytes leave only their alt text in Markdown | default | `md large inlined pictures leave their alt text` |
+| `--no-links`: text and structure without addresses; an image, linked or not, is its alt text | option | `md without links keeps text and structure` |
+| `--outline`: metadata and headings with their character offsets | option | `an outline gives the place of each heading in the full output` |
+| `--max-chars`: cut between blocks, note included in the limit | option | `a character limit cuts between blocks and counts its note` |
+
 ## Already covered (301)
 
 | # | Kind | Title | Reason |
