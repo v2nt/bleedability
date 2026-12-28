@@ -15,7 +15,8 @@ pub struct Grab {
 pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     let found = ""
     let titled = bleedability.types.NONE
-    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled)
+    let lost: u64 = 0
+    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost)
     found
 }
 
@@ -271,9 +272,11 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
 }
 
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
-pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str) -> Grab {
+/// `gone` is the `html` or `body` element that an earlier attempt removed, or NONE.
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32) -> Grab {
     let page = body_of(d)
     if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
+    if gone != bleedability.types.NONE { bleedability.arena.detach(mut d, gone) }
     let found = byline.clone()
     let titled = bleedability.types.NONE
     let thread = bleedability.types.NONE
@@ -281,7 +284,8 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         drop_controls(mut d, page)
         thread = mark_thread(mut d, page)
     }
-    let to_score = select(mut d, f, title, mut found, mut titled)
+    let lost: u64 = 0
+    let to_score = select(mut d, f, title, mut found, mut titled, mut lost)
     let candidates = score_elements(mut d, f, to_score)
     let top_list = rank(mut d, candidates)
 
@@ -356,7 +360,9 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
-    if whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500) {
+    let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
+    // Nor may an article that is shorter than the main column dropped as a sidebar.
+    if emptied || lost > bleedability.heuristics.inner_len(d, article) {
         let c = bleedability.arena.first_child(d, article)
         while c != bleedability.types.NONE {
             let next = bleedability.arena.next_sibling(d, c)
@@ -381,7 +387,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     Grab { article, byline: found, dir, detached_dir, widened }
 }
 
-priv fn body_of(d: bleedability.types.Doc) -> u32 {
+pub fn body_of(d: bleedability.types.Doc) -> u32 {
     let c = bleedability.arena.first_element(d, 0)
     while c != bleedability.types.NONE {
         if bleedability.arena.tag_of(d, c) == "body" { return c }
@@ -621,6 +627,24 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
+/// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", when they
+/// are at least half of the page's unlinked text, `page_text`; else 0. Scripts that keep a sidebar in view wrap
+/// the main column in the same way.
+priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u64) -> u64 {
+    let rest = bleedability.heuristics.lower(names)
+    if !rest.contains("sidebar") || bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest)) { return 0 }
+    let prose = bleedability.clean.prose_len(d, n)
+    if prose >= 500 && prose * 2 >= page_text { prose } else { 0 }
+}
+
+/// The length of the text below `n` that is not in links.
+priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
+    let linked: u64 = 0
+    for a in bleedability.arena.by_tag(d, n, "a") { linked += bleedability.heuristics.inner_len(d, a) }
+    let all = bleedability.heuristics.inner_len(d, n)
+    if linked < all { all - linked } else { 0 }
+}
+
 /// The panel of a consent service, which is never article text, not even on a retry.
 priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
@@ -734,8 +758,9 @@ priv fn alnum(s: str) -> str {
     out.to_str() ?? ""
 }
 
-/// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score.
-priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32) -> Vec<u32> {
+/// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score. `lost` counts the text
+/// of dropped blocks that may be the main column (see `column_prose`).
+priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
@@ -743,6 +768,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
     let looks: u64 = d.nodes.len() * 4
+    let page_text: u64 = 0
+    let measured = false
     // Blocks still to come keep their text, except when a byline is taken out of one.
     let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
@@ -808,6 +835,14 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     kept = true
                 } else {
                     kept = holds_article(d, node, mut looks)
+                    // A block that goes is not walked, so each one is measured once.
+                    if !kept && match_string.contains("idebar") {
+                        if !measured {
+                            page_text = unlinked_len(d, body_of(d))
+                            measured = true
+                        }
+                        lost += column_prose(d, node, match_string, page_text)
+                    }
                 }
             }
             if (unlikely && !kept) || role {

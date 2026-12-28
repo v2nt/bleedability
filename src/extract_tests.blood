@@ -868,3 +868,54 @@ test "a frameset replaces the body unless the page has content" {
     let a = run_compat(page_with("", "<br><frameset><frame></frameset><p>Still here.</p>"))
     assert a.content.contains("Still here.")
 }
+
+test "compat: an html or body that Readability removed stays away on the retry" {
+    // `<html>` goes as unlikely, and only body's children come back, so nothing is walked for a byline again.
+    let html = run_compat("<html class=header><body><a rel=author>Ann Lee</a><div class=comment>Aside.</div><p>A short text.</p></body></html>")
+    assert html.byline == ""
+    assert html.text_content.contains("Ann Lee")
+    assert html.text_content.contains("Aside.")
+    let body = run_compat("<html dir=rtl><body role=dialog><a rel=author>Ann Lee</a><p>A short text.</p></body></html>")
+    assert body.byline == ""
+    assert body.dir == ""
+    assert body.text_content.contains("Ann Lee")
+    // The body itself is no unlikely candidate, so here the retry finds the byline.
+    assert run_compat("<html><body class=header><a rel=author>Ann Lee</a><p>A short text.</p></body></html>").byline == "Ann Lee"
+    assert run("<html class=header><body><a rel=author>Ann Lee</a><p>A short text.</p></body></html>").byline == "Ann Lee"
+}
+
+test "compat: an object goes unless its own attributes name a video, as Readability compares tag names" {
+    let inner = page("<div><object><param name=movie value=\"https://www.youtube.com/v/abc\"></object></div>")
+    assert !run_compat(inner).content.contains("<object")
+    assert run(inner).content.contains("youtube.com/v/abc")
+    assert run_compat(page("<object data=\"https://www.youtube.com/v/abc\"></object>")).content.contains("<object")
+    // In SVG the tag name is lower case, except inside `foreignObject`.
+    let drawn = "<object><param value=\"https://www.youtube.com/v/abc\"></param></object>"
+    assert run_compat(page("<svg>$drawn</svg>")).content.contains("<object")
+    assert !run_compat(page("<svg><foreignObject>$drawn</foreignObject></svg>")).content.contains("<object")
+}
+
+test "compat: frames are kept, without script and data addresses or event attributes" {
+    let src = "<frameset onload=\"x()\"><frame src=menu.html name=a><frameset cols=1 onload=\"x()\"><frame src=\"javascript:x()\" onload=\"x()\"><frame src=\" java&#9;script:x()\"></frameset><frame src=\"data:text/html,x\" srcdoc=\"<b>\"><noframes>No frames here</noframes></frameset>"
+    let a = run_compat(src)
+    assert a.content.contains("<frame src=\"menu.html\" name=\"a\"><frameset cols=\"1\"><frame><frame></frameset><frame><noframes>No frames here</noframes>")
+    assert !run(src).content.contains("<frame")
+}
+
+test "a main column named as a sidebar is not lost to the teasers beside it" {
+    let teaser = "<article><h2><a href=/x>Another post with a much longer title, as posts often have</a></h2><p>A short teaser, with a comma, for another post on this site, which is not the article and ends.</p></article>"
+    let teasers = "<div>$teaser$teaser$teaser$teaser</div>"
+    let main = "${prose("Main")}${prose("Second")}"
+    let src = "<html><body><article><div class=theiaStickySidebar><div>$main</div></div>$teasers</article></body></html>"
+    let a = run(src)
+    assert a.text_content.contains("Main paragraph number 0")
+    assert a.text_content.contains("Second paragraph number 4")
+    assert !run_compat(src).text_content.contains("Main paragraph")
+    // A block named just "sidebar" is one, and a wrapper that holds little of the page's text is no main column.
+    let named = run("<html><body><div id=sidebar2>$main</div>$teasers</body></html>")
+    assert !named.text_content.contains("Main paragraph")
+    let long = "${prose("Story")}${prose("Tale")}${prose("Saga")}"
+    let beside = run("<html><body><article>$long</article><div class=theiaStickySidebar>${prose("Main")}</div></body></html>")
+    assert beside.text_content.contains("Story paragraph number 0")
+    assert !beside.text_content.contains("Main paragraph")
+}

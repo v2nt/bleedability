@@ -93,9 +93,13 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best = bleedability.arena.new_doc()
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
+    // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
+    let gone = bleedability.types.NONE
     loop (attempt: u64 = 0) {
         // Each attempt takes the signature out of the text, also when an earlier one read it.
-        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline })
+        let root = bleedability.arena.first_element(d, 0)
+        let page = bleedability.score.body_of(d)
+        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone)
         if g.article == bleedability.types.NONE { break }
         if d.tune.compat || !g.byline.is_empty() { byline = g.byline.clone() }
         if g.widened && byline.is_empty() {
@@ -107,6 +111,9 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // Readability restores only body's children between attempts, so `html` and `body` keep their
         // scores and, being initialized already, never become candidates again.
         limits = limits | d.limits
+        if d.tune.compat && gone == bleedability.types.NONE {
+            if bleedability.arena.parent(d, root) == bleedability.types.NONE { gone = root } else if bleedability.arena.parent(d, page) == bleedability.types.NONE { gone = page }
+        }
         let kept = root_scores(d)
         let len = bleedability.heuristics.inner_len(d, g.article)
         let enough = len >= threshold
