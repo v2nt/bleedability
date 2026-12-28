@@ -443,6 +443,7 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
     }
     if remove && !d.tune.compat {
         if img >= 2 && is_figure_only(d, node, 0) && !in_modal(d, node) { return false }
+        if tag == "div" && img == 0 && input == 0 && embeds == 0 && length < 25 && is_player(d, node) { return false }
         if tag == "div" && !is_list && img == 0 && input == 0 && embeds == 0 && (is_prose_link(d, node) || is_linked_sentence(d, node, link_density) || is_item_body(d, node)) { return false }
     }
     remove
@@ -703,6 +704,73 @@ priv fn drop_title_paragraph(mut d: bleedability.types.Doc, article: u32, title:
     }
 }
 
+/// Of two headings side by side whose classes differ only in "desktop" and "mobile", a page shows
+/// one at a time; the desktop one stays.
+priv fn drop_mobile_headings(mut d: bleedability.types.Doc, article: u32) {
+    for h in elements(d, article, HEADINGS) {
+        let class = bleedability.heuristics.lower(bleedability.arena.attr(d, h, "class"))
+        if !class.contains("mobile") || bleedability.arena.parent(d, h) == bleedability.types.NONE { continue }
+        for twin in [bleedability.arena.prev_element(d, h), bleedability.arena.next_element(d, h)] {
+            if twin == bleedability.types.NONE || bleedability.arena.tag_of(d, twin) != bleedability.arena.tag_of(d, h) { continue }
+            let other = bleedability.heuristics.lower(bleedability.arena.attr(d, twin, "class"))
+            if other.contains("mobile") || class.replace("mobile", "desktop") != other || text_shorter_than(d, twin, 3) { continue }
+            bleedability.arena.detach(mut d, h)
+            break
+        }
+    }
+}
+
+/// Cards that only advertise another page: a small linked picture, then a headline and a "read more"
+/// link, all to one address, with no other text. Returns each picture link with its card.
+priv fn teaser_cards(d: bleedability.types.Doc, article: u32) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    for img in elements(d, article, "|img|") {
+        let width = bleedability.arena.attr(d, img, "width").parse_u64() ?? 0
+        if width == 0 || width > 320 { continue }
+        let a = bleedability.arena.parent(d, img)
+        if !bleedability.arena.is_tag(d, a, "a") || bleedability.arena.attr(d, a, "href") == "" { continue }
+        let part = a
+        let up: u64 = 0
+        while up < 3 && bleedability.arena.parent(d, part) != article && bleedability.arena.next_element(d, part) == bleedability.types.NONE && bleedability.arena.prev_element(d, part) == bleedability.types.NONE {
+            part = bleedability.arena.parent(d, part)
+            up += 1
+        }
+        let card = bleedability.arena.parent(d, part)
+        if card == article || !bleedability.arena.is_tag(d, card, "div") { continue }
+        if is_teaser(d, card, bleedability.arena.attr(d, a, "href").to_owned()) { out.push((a, card)) }
+    }
+    out
+}
+
+/// Whether all of the few nodes in `card` with text sit in at least two text links to `href`.
+priv fn is_teaser(d: bleedability.types.Doc, card: u32, href: str) -> bool {
+    let links: u64 = 0
+    let seen: u64 = 0
+    let n = bleedability.arena.next_in(d, card, card)
+    while n != bleedability.types.NONE {
+        seen += 1
+        if seen > SMALL { return false }
+        if bleedability.arena.is_tag(d, n, "a") {
+            if bleedability.arena.attr(d, n, "href") != href { return false }
+            if !text_shorter_than(d, n, 1) && !bleedability.heuristics.is_blank_tree(d, n) { links += 1 }
+            n = bleedability.arena.next_skip(d, card, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) && !bleedability.heuristics.is_whitespace(d, n) { return false }
+        n = bleedability.arena.next_in(d, card, n)
+    }
+    links >= 2
+}
+
+/// A video or audio player whose controls are gone: media with an address or a poster.
+priv fn is_player(d: bleedability.types.Doc, node: u32) -> bool {
+    if bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) { return false }
+    for m in elements(d, node, "|video|audio|") {
+        if bleedability.arena.attr(d, m, "poster") != "" || bleedability.arena.attr(d, m, "src") != "" || has_any_descendant(d, m, "|source|") { return true }
+    }
+    false
+}
+
 priv fn is_text_control(d: bleedability.types.Doc, n: u32) -> bool {
     if !bleedability.arena.is_element(d, n) { return false }
     if bleedability.arena.is_tag(d, n, "textarea") || bleedability.arena.is_tag(d, n, "select") { return true }
@@ -890,9 +958,12 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         unwrap_headings(mut d, article)
         drop_comment_links(mut d, article)
         drop_title_paragraph(mut d, article, title)
+        drop_mobile_headings(mut d, article)
     }
     fix_lazy_images(mut d, article)
+    let cards: Vec<(u32, u32)> = []
     if better {
+        cards = teaser_cards(d, article)
         promote_lazy_sources(mut d, article)
         drop_signup_blocks(mut d, article)
         drop_orphan_labels(mut d, article)
@@ -920,6 +991,10 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
     clean_conditionally(mut d, article, "table", f)
     clean_conditionally(mut d, article, "ul", f)
     clean_conditionally(mut d, article, "div", f)
+    for i in 0..cards.len() {
+        let (picture, card) = cards[i]
+        if bleedability.heuristics.is_blank_tree(d, card) { bleedability.arena.detach(mut d, picture) }
+    }
     for h in elements(d, article, "|h1|") {
         bleedability.arena.set_tag(mut d, h, "h2")
     }

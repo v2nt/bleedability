@@ -556,3 +556,30 @@ test "issue 741: gists beside the article and compat mode add nothing" {
     assert !page_with("", "<div class=\"sidebar\">${gist}</div>", false).content.contains("gist")
     assert !page_with(gist, "", true).content.contains("gist")
 }
+
+test "a player keeps its video when its controls go" {
+    let a = page("<div class=\"player\"><video poster=\"https://site.test/p.jpg\" src=\"https://site.test/v.mp4\"></video><div class=\"vjs-control-bar\"><span>Play Video</span></div></div>")
+    assert a.content.contains("<video") && a.content.contains("p.jpg") && !a.content.contains("Play Video")
+    assert !page("<div class=\"promo\"><video src=\"https://site.test/v.mp4\"></video><div class=\"vjs-control-bar\"><span>Play Video</span></div></div>").content.contains("<video")
+    assert !page("<div class=\"player\"><video></video><div class=\"vjs-control-bar\"><span>Play Video</span></div></div>").content.contains("<video")
+}
+
+test "only the desktop one of two twin headings is kept" {
+    for order in [true, false] {
+        let desk = "<h2 class=\"x1 desktop\">Frequently asked questions</h2>"
+        let phone = "<h2 class=\"x1 mobile\">Short questions</h2>"
+        let a = page("<div>${if order { desk } else { phone }}${if order { phone } else { desk }}</div>${PROSE}")
+        assert a.content.contains("Frequently asked questions") && !a.content.contains("Short questions")
+    }
+    let a = page("<h2 class=\"x1 desktop\">Using a desktop</h2>${PROSE}<h2 class=\"x1 mobile\">Using a phone</h2>${PROSE}<h2 class=\"mobile\">Mobile first</h2><h2 class=\"wide\">Wide next</h2>${PROSE}")
+    assert a.content.contains("Using a desktop") && a.content.contains("Using a phone") && a.content.contains("Mobile first")
+}
+
+test "a teaser card leaves no picture behind but a captioned thumbnail stays" {
+    let thumb = "<a href=\"/other\"><img src=\"https://site.test/t.jpg\" width=\"245\" height=\"138\"></a>"
+    let a = page("<div class=\"card\">${thumb}<div><a href=\"/other\">Another story to read</a> <a href=\"/other\">Read More</a></div></div>")
+    assert !a.content.contains("t.jpg") && !a.content.contains("Another story")
+    for body in ["<div>${thumb}<p>Our own words about this picture, which was taken in May.</p></div>", "<div>${thumb}</div>", "<div>${thumb}<div><a href=\"/other\">The harbour in May</a></div></div>"] {
+        assert page(body).content.contains("t.jpg")
+    }
+}
