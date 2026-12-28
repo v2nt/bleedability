@@ -280,3 +280,11 @@ test "table cells inside a listing stay apart" {
     assert a.markdown.contains("```\nDiffstat:\nM\ttest/a.js 25\nb.js\t7\n```")
     assert a.text.contains("Diffstat:\nM\ttest/a.js 25\nb.js\t7\n")
 }
+
+test "a drawing between words leaves a space" {
+    let body = "<p>Won <b>NED</b><svg></svg><span>Wednesday</span>, see <a href=\"https://e.example/\">out<svg></svg></a>, 日<svg></svg>本 and a <svg></svg> b.</p>"
+    let a = page(body, bleedability.types.Options {})
+    assert a.text.contains("Won NED Wednesday, see out, 日本 and a b.")
+    assert a.markdown.contains("Won **NED** Wednesday, see [out](https://e.example/), 日本 and a b.")
+    assert page(body, compat()).markdown.contains("**NED**Wednesday")
+}

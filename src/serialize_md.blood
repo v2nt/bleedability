@@ -64,6 +64,8 @@ priv struct Writer {
     formula: bool = false
     /// That formula's element ended in whitespace, which separates it from a word.
     gap: bool = false
+    /// A picture that left no text ended here: it kept the words around it apart.
+    pictured: bool = false
     lead: str = ""
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
@@ -274,7 +276,9 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
     match tag {
         "script" | "style" | "template" | "noscript" | "head" | "rp" => return false,
         "svg" => {
+            let before = w.out.len()
             drawing(mut w, d, n)
+            if w.out.len() == before && !d.tune.compat { w.pictured = true }
             return false
         },
         "p" | "div" | "section" | "article" | "aside" | "header" | "footer" | "nav" | "main" => brk(mut w, 2),
@@ -1368,6 +1372,7 @@ priv fn raw(mut w: Writer, s: str) {
     w.br = false
     w.space = false
     w.bol = false
+    w.pictured = false
     w.fresh = false
     w.low = w.frames.len()
     let from = flank(mut w, s)
@@ -1506,6 +1511,7 @@ priv fn words(mut w: Writer, s: str) {
 priv fn word(mut w: Writer, s: str, last: bool) {
     if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
+    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && is_alnum(w.out.view_of()[w.out.len() - 1]) && spaced_script(s.byte(0)) { w.space = true }
     if w.plain {
         raw(mut w, s)
         return
@@ -1519,6 +1525,12 @@ priv fn word(mut w: Writer, s: str, last: bool) {
     escape_word(s, start, linked, w.table != bleedability.types.NONE, last, w.joined, w.dollars, mut e)
     let done: str = e.to_str() ?? ""
     raw(mut w, done)
+}
+
+/// Whether `c` starts a letter or digit of a script that puts spaces between words: not Latin-1
+/// signs, general punctuation, kana or ideographs.
+priv fn spaced_script(c: u8) -> bool {
+    is_alnum(c) && c != 194 && (c < 226 || c > 233)
 }
 
 priv fn is_alnum(c: u8) -> bool {
