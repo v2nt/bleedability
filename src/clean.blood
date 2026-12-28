@@ -95,10 +95,11 @@ priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
     }
 }
 
-/// Readability _nextNode: skips non-elements that are blank.
+/// Readability _nextNode: skips non-elements that are blank. It stops at a comment that says something, which a reader never sees.
 priv fn skip_blank(d: bleedability.types.Doc, start: u32) -> u32 {
     let n = start
     while n != bleedability.types.NONE && !bleedability.arena.is_element(d, n) && bleedability.heuristics.is_blank_tree(d, n) {
+        if d.tune.compat && bleedability.arena.is_remark(d, n) { break }
         n = bleedability.arena.next_sibling(d, n)
     }
     n

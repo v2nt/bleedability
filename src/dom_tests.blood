@@ -103,3 +103,11 @@ test "only open and closed declare a shadow root" {
         assert roots.len() == (if i < 4 { 1 } else { 0 })
     }
 }
+
+test "loose text in a table goes before it, ahead of the inline tags that follow" {
+    let d = bleedability.dom.parse_with("<table>one <i>two</i></table>three", 0, true)
+    let i = bleedability.arena.by_tag(d, 0, "i")[0]
+    let t = bleedability.arena.by_tag(d, 0, "table")[0]
+    assert bleedability.arena.is_text(d, d.nodes[i.to_u64()].prev) && d.nodes[d.nodes[i.to_u64()].prev.to_u64()].text == "one "
+    assert bleedability.arena.next_sibling(d, i) == t
+}

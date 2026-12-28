@@ -677,3 +677,22 @@ test "the discussion after a comments heading is not taken in when widening" {
     let a = run(loose("<div><h2>Harbour news</h2><div>${filler("first", 6)}</div></div><h3>9 Comments</h3><div>${remarks}</div>"))
     assert a.content.contains("The first report") && !a.content.contains("The remark report")
 }
+
+test "a hidden comment between two line breaks does not stop them from ending a paragraph" {
+    let prose = ""
+    for i in 0..8 { prose = "${prose}The harbour reopened on Tuesday, after a long winter, and the crews went back to work. " }
+    let kinds: Vec<str> = ["<!-- ad slot -->", "<!ad>", "<?ad ?>", "</ ad>"]
+    for i in 0..kinds.len() {
+        let html = page("<div><p>${prose}one end<br>${kinds[i]}<br>two start ${prose}</p></div>")
+        let ours = run(html)
+        assert ours.content.contains("one end</p><p>two start") && !ours.content.contains("<br")
+        // Readability takes such a comment for content, so both breaks stay.
+        assert run_compat(html).content.contains("one end<br><br>two start")
+    }
+    // It does skip a comment of blanks only.
+    for i in 0..2 {
+        let blank = if i == 0 { "<!-- -->" } else { "<!---->" }
+        let a = run_compat(page("<div><p>${prose}one end<br>${blank}<br>two start ${prose}</p></div>"))
+        assert a.content.contains("one end</p><p>two start")
+    }
+}

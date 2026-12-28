@@ -1,6 +1,6 @@
 namespace bleedability.tokenizer
 
-/// kind: 0 eof, 1 text, 2 start tag, 3 end tag, 4 doctype, 5 comment (data dropped)
+/// kind: 0 eof, 1 text, 2 start tag, 3 end tag, 4 doctype, 5 comment (`closed` when it says anything but blanks; data dropped)
 pub struct Token {
     pub kind: u32 = 0
     pub name: str = ""
@@ -158,6 +158,13 @@ priv fn comment_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
     }
 }
 
+/// A comment token for the text in `from..to`.
+priv fn remark(x: bleedability.tokenizer.Lexer, from: u64, to: u64) -> bleedability.tokenizer.Token {
+    let stop = if to > x.b.len() { x.b.len() } else { to }
+    let said = stop > from && !bleedability.heuristics.is_blank(x.src[from..stop])
+    bleedability.tokenizer.Token { kind: 5, closed: said }
+}
+
 /// Next token in the data state. `foreign` enables CDATA sections.
 pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.tokenizer.Token {
     let n = x.b.len()
@@ -176,12 +183,18 @@ pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.
         if alpha(c) { return tag(mut x, p + 1, 2) }
         if c == 47 {
             if alpha(at(x, p + 2)) { return tag(mut x, p + 2, 3) }
-            x.pos = if at(x, p + 2) == 62 { p + 3 } else { find(x, p + 2, 62) + 1 }
-            continue
+            if at(x, p + 2) == 62 {
+                x.pos = p + 3
+                continue
+            }
+            let shut = find(x, p + 2, 62)
+            x.pos = shut + 1
+            return remark(x, p + 2, shut)
         }
         if c == 33 && at(x, p + 2) == 45 && at(x, p + 3) == 45 {
             x.pos = comment_end(x, p + 4)
-            return bleedability.tokenizer.Token { kind: 5 }
+            let tail: u64 = if x.pos >= p + 8 && at(x, x.pos - 2) == 33 { 4 } else { 3 }
+            return remark(x, p + 4, if x.pos > p + 4 + tail { x.pos - tail } else { p + 4 })
         }
         let e = find(x, p + 2, 62)
         if foreign && p + 9 <= n && x.b[p + 2] == 91 && prefix(x, p + 3, "cdata") && x.b[p + 8] == 91 {
@@ -197,7 +210,7 @@ pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.
             let stop = if e < n { e } else { n }
             return bleedability.tokenizer.Token { kind: 4, data: lower(x, p + 9, stop) }
         }
-        return bleedability.tokenizer.Token { kind: 5 }
+        return remark(x, p + 1, e)
     }
 }
 

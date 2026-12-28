@@ -25,15 +25,19 @@ pub fn is_element(d: bleedability.types.Doc, n: u32) -> bool {
     n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element
 }
 
-/// A comment is an empty text node tagged `#comment`, so it adds nothing to any text or output.
-pub fn new_comment(mut d: bleedability.types.Doc) -> u32 {
+/// A comment is an empty text node tagged `#comment`, or `#remark` when it says something, so it adds nothing to any text or output.
+pub fn new_comment(mut d: bleedability.types.Doc, said: bool) -> u32 {
     let id = new_text(mut d, "")
-    d.nodes[id.to_u64()].tag = "#comment"
+    d.nodes[id.to_u64()].tag = if said { "#remark" } else { "#comment" }
     id
 }
 
 pub fn is_comment(d: bleedability.types.Doc, n: u32) -> bool {
-    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Text && d.nodes[n.to_u64()].tag == "#comment"
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Text && (d.nodes[n.to_u64()].tag == "#comment" || is_remark(d, n))
+}
+
+pub fn is_remark(d: bleedability.types.Doc, n: u32) -> bool {
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].tag == "#remark"
 }
 
 pub fn is_text(d: bleedability.types.Doc, n: u32) -> bool {

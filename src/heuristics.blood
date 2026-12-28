@@ -291,7 +291,7 @@ priv fn has_text_beside_svg(d: bleedability.types.Doc, root: u32) -> bool {
     false
 }
 
-priv fn is_blank(s: str) -> bool {
+pub fn is_blank(s: str) -> bool {
     for c in s.chars() {
         if !bleedability.arena.is_space(c) { return false }
     }

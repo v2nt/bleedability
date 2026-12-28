@@ -189,9 +189,9 @@ priv fn text(mut p: P, s: str) {
 }
 
 /// Comments are never foster-parented; they only matter because they split runs of text and phrasing content.
-priv fn comment(mut p: P) {
+priv fn comment(mut p: P, said: bool) {
     if p.open.is_empty() { return }
-    let n = bleedability.arena.new_comment(mut p.d)
+    let n = bleedability.arena.new_comment(mut p.d, said)
     bleedability.arena.append(mut p.d, cur(p), n)
 }
 
@@ -835,7 +835,7 @@ priv fn table_part(n: str) -> bool {
 priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
     let k = t.kind
     if k == 5 {
-        comment(mut p)
+        comment(mut p, t.closed)
         return false
     }
     let n = t.name.clone()
