@@ -1,4 +1,626 @@
+/// Ports of Readability's metadata passes: JSON-LD, meta tags, the document title and html lang.
+///
+/// `dir` is deliberately left empty: Readability derives it from the ancestors of the chosen
+/// article node (`_articleDir`), which only the scorer knows.
 namespace bleedability.metadata
 
+/// Deepest JSON nesting accepted; anything deeper is ignored like invalid JSON.
+priv const JSON_DEPTH: u64 = 128
+
+priv struct Ld {
+    title: str = ""
+    byline: str = ""
+    excerpt: str = ""
+    site_name: str = ""
+    date: str = ""
+}
+
 /// Readability _getJSONLD + _getArticleMetadata + _getArticleTitle, plus html lang. Runs before scripts are removed.
-pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata { bleedability.types.Metadata {} }
+pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
+    let ld = json_ld(d)
+    let values: Map<str, str> = Map.new()
+    let lang: str = ""
+    let seen_html = false
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "noscript") || bleedability.arena.is_tag(d, n, "script") {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if !seen_html && bleedability.arena.is_tag(d, n, "html") {
+            seen_html = true
+            lang = bleedability.arena.attr(d, n, "lang").to_owned()
+        }
+        if bleedability.arena.is_tag(d, n, "meta") { meta(mut values, d, n) }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+
+    let title = first_of([ld.title, value(values, "dc:title"), value(values, "dcterm:title"), value(values, "og:title"), value(values, "weibo:article:title"), value(values, "weibo:webpage:title"), value(values, "title"), value(values, "twitter:title"), value(values, "parsely-title")])
+    if title.is_empty() { title = article_title(d) }
+    let author = value(values, "article:author")
+    if bleedability.url.is_absolute(author) { author = "" }
+    let byline = first_of([ld.byline, value(values, "dc:creator"), value(values, "dcterm:creator"), value(values, "author"), value(values, "parsely-author"), author])
+    let excerpt = first_of([ld.excerpt, value(values, "dc:description"), value(values, "dcterm:description"), value(values, "og:description"), value(values, "weibo:article:description"), value(values, "weibo:webpage:description"), value(values, "description"), value(values, "twitter:description")])
+    let site_name = first_of([ld.site_name, value(values, "og:site_name")])
+    let published = first_of([ld.date, value(values, "article:published_time"), value(values, "parsely-pub-date")])
+
+    bleedability.types.Metadata {
+        title: unescape(title),
+        byline: unescape(byline),
+        site_name: unescape(site_name),
+        published_time: unescape(published),
+        excerpt: unescape(excerpt),
+        lang: lang,
+    }
+}
+
+priv fn value(values: Map<str, str>, key: str) -> str { values.lookup(key.clone()) ?? "" }
+
+/// The first non-empty string, like a JavaScript `||` chain.
+priv fn first_of(all: Vec<str>) -> str {
+    for i in 0..all.len() {
+        if !all[i].is_empty() { return all[i].clone() }
+    }
+    ""
+}
+
+/// JavaScript `String.prototype.trim`.
+priv fn js_trim(s: str) -> str {
+    let a: u64 = s.len()
+    let z: u64 = 0
+    let at: u64 = 0
+    for c in s.chars() {
+        let w: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        if !bleedability.arena.is_space(c) {
+            if at < a { a = at }
+            z = at + w
+        }
+        at += w
+    }
+    if z == 0 { return "" }
+    let out: view str = s[a..z]
+    out.to_owned()
+}
+
+/// Byte width of the JavaScript whitespace character at `i`, or 0.
+priv fn space_at(s: str, i: u64) -> u64 {
+    if i >= s.len() { return 0 }
+    let b = s.byte(i)
+    if b < 0x80 { return if b == 32 || (b >= 9 && b <= 13) { 1 } else { 0 } }
+    if !s.is_char_boundary(i) { return 0 }
+    let w: u64 = if b >= 0xf0 { 4 } else if b >= 0xe0 { 3 } else { 2 }
+    let piece: view str = s[i..i + w]
+    for c in piece.chars() {
+        if bleedability.arena.is_space(c) { return w }
+    }
+    0
+}
+
+priv fn skip_space(s: str, i: u64) -> u64 {
+    let j = i
+    loop {
+        let w = space_at(s, j)
+        if w == 0 { break }
+        j += w
+    }
+    j
+}
+
+/// ASCII-lowercases and drops whitespace; `dots` also turns `.` into `:`.
+priv fn squash(s: str, dots: bool) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let w = space_at(s, i)
+        if w > 0 {
+            i += w
+            continue
+        }
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            out.push_byte(c + 32)
+        } else if dots && c == '.' {
+            out.push_byte(':')
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Whether the ASCII-lowercase `word` occurs in `s` at `i`, ignoring ASCII case.
+priv fn word_at(s: str, i: u64, word: str) -> bool {
+    if i + word.len() > s.len() { return false }
+    for k in 0..word.len() {
+        let c = s.byte(i + k)
+        let l: u8 = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if l != word.byte(k) { return false }
+    }
+    true
+}
+
+/// The first match of the property pattern in `p`, squashed to `prefix:key`.
+priv fn property_key(p: str) -> str {
+    let prefixes: Vec<str> = ["article", "dc", "dcterm", "og", "twitter"]
+    let keys: Vec<str> = ["author", "creator", "description", "published_time", "title", "site_name"]
+    for i in 0..p.len() {
+        for a in 0..prefixes.len() {
+            if !word_at(p, i, prefixes[a]) { continue }
+            let j = skip_space(p, i + prefixes[a].len())
+            if j >= p.len() || p.byte(j) != ':' { continue }
+            let k = skip_space(p, j + 1)
+            for b in 0..keys.len() {
+                if word_at(p, k, keys[b]) {
+                    let pre = prefixes[a].clone()
+                    let key = keys[b].clone()
+                    return "$pre:$key"
+                }
+            }
+        }
+    }
+    ""
+}
+
+/// Whether the whole of `s` (from `i`) is one of the name keys plus trailing space.
+priv fn is_name_key(s: str, i: u64) -> bool {
+    let keys: Vec<str> = ["author", "creator", "pub-date", "description", "title", "site_name"]
+    for b in 0..keys.len() {
+        if word_at(s, i, keys[b]) && skip_space(s, i + keys[b].len()) == s.len() { return true }
+    }
+    false
+}
+
+/// Readability's `name` attribute pattern.
+priv fn name_matches(s: str) -> bool {
+    let i = skip_space(s, 0)
+    if is_name_key(s, i) { return true }
+    let prefixes: Vec<str> = ["dc", "dcterm", "og", "twitter", "parsely", "weibo:article", "weibo:webpage"]
+    for a in 0..prefixes.len() {
+        if !word_at(s, i, prefixes[a]) { continue }
+        let j = skip_space(s, i + prefixes[a].len())
+        if j >= s.len() { continue }
+        let sep = s.byte(j)
+        if sep != '-' && sep != '.' && sep != ':' { continue }
+        if is_name_key(s, skip_space(s, j + 1)) { return true }
+    }
+    false
+}
+
+priv fn meta(mut values: Map<str, str>, d: bleedability.types.Doc, n: u32) {
+    let content = bleedability.arena.attr(d, n, "content").to_owned()
+    if content.is_empty() { return }
+    let property = bleedability.arena.attr(d, n, "property").to_owned()
+    if !property.is_empty() {
+        let key = property_key(property)
+        if !key.is_empty() {
+            values.insert(key, js_trim(content))
+            return
+        }
+    }
+    let name = bleedability.arena.attr(d, n, "name").to_owned()
+    if !name.is_empty() && name_matches(name) { values.insert(squash(name, true), js_trim(content)) }
+}
+
+/// The value of a numeric reference digit, or 16.
+priv fn digit(c: u8) -> u32 {
+    if c >= '0' && c <= '9' { return (c - '0').to_u32() }
+    if c >= 'a' && c <= 'f' { return (c - 'a').to_u32() + 10 }
+    if c >= 'A' && c <= 'F' { return (c - 'A').to_u32() + 10 }
+    16
+}
+
+/// Readability _unescapeHtmlEntities: five named references, then numeric ones, as two passes.
+/// `html.decode_entities` is not used because it decodes every named reference in one pass.
+priv fn unescape(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    numeric(named(s))
+}
+
+priv fn named(s: str) -> str {
+    let names: Vec<str> = ["&quot;", "&amp;", "&apos;", "&lt;", "&gt;"]
+    let chars: Vec<str> = ["\"", "&", "'", "<", ">"]
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        let used: u64 = 0
+        if c == '&' {
+            for k in 0..names.len() {
+                let end = i + names[k].len()
+                if end <= s.len() && s.is_char_boundary(end) && s[i..end] == names[k] {
+                    out.push_str(chars[k])
+                    used = names[k].len()
+                    break
+                }
+            }
+        }
+        if used == 0 {
+            out.push_byte(c)
+            used = 1
+        }
+        i += used
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn numeric(s: str) -> str {
+    let n = s.len()
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        if s.byte(i) == '&' && i + 2 < n && s.byte(i + 1) == '#' {
+            let hex = s.byte(i + 2) == 'x' || s.byte(i + 2) == 'X'
+            let radix: u32 = if hex { 16 } else { 10 }
+            let start: u64 = if hex { i + 3 } else { i + 2 }
+            let j = start
+            let num: u32 = 0
+            while j < n && digit(s.byte(j)) < radix {
+                if num <= 0x10ffff { num = num * radix + digit(s.byte(j)) }
+                j += 1
+            }
+            if j > start && j < n && s.byte(j) == ';' {
+                if num == 0 || num > 0x10ffff || (num >= 0xd800 && num <= 0xdfff) { num = 0xfffd }
+                push_char(mut out, num)
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.to_str() ?? s.clone()
+}
+
+/// Appends the UTF-8 encoding of a scalar value.
+priv fn push_char(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+        return
+    }
+    if c < 0x800 {
+        out.push_byte((0xc0 + c / 64).to_u8())
+    } else {
+        if c < 0x10000 {
+            out.push_byte((0xe0 + c / 4096).to_u8())
+        } else {
+            out.push_byte((0xf0 + c / 262144).to_u8())
+            out.push_byte((0x80 + (c / 4096) % 64).to_u8())
+        }
+        out.push_byte((0x80 + (c / 64) % 64).to_u8())
+    }
+    out.push_byte((0x80 + c % 64).to_u8())
+}
+
+/// JavaScript `split(/\s+/).length`.
+priv fn word_count(s: str) -> u64 {
+    let count: u64 = 1
+    let spaced = false
+    for c in s.chars() {
+        let w = bleedability.arena.is_space(c)
+        if w && !spaced { count += 1 }
+        spaced = w
+    }
+    count
+}
+
+/// Byte width of the title separator character at `i` (`| - \ / > »`), or 0.
+priv fn sep_at(s: str, i: u64) -> u64 {
+    if i >= s.len() { return 0 }
+    let c = s.byte(i)
+    if c == '|' || c == '-' || c == '\\' || c == '/' || c == '>' { return 1 }
+    if c == 0xc2 && i + 1 < s.len() && s.byte(i + 1) == 0xbb { return 2 }
+    0
+}
+
+/// `document.title`: the first non-SVG `title`, ASCII whitespace collapsed.
+priv fn document_title(d: bleedability.types.Doc) -> str {
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "noscript") || bleedability.arena.is_tag(d, n, "svg") {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if bleedability.arena.is_tag(d, n, "title") { break }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    if n == bleedability.types.NONE { return "" }
+    let raw = bleedability.arena.text_content(d, n)
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let gap = false
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c == 32 || c == 9 || c == 10 || c == 12 || c == 13 {
+            gap = true
+        } else {
+            if gap && !out.is_empty() { out.push_byte(' ') }
+            gap = false
+            out.push_byte(c)
+        }
+    }
+    js_trim(out.to_str() ?? "")
+}
+
+/// Readability _getArticleTitle.
+priv fn article_title(d: bleedability.types.Doc) -> str {
+    let orig = document_title(d)
+    let cur = orig.clone()
+    let hierarchical = false
+
+    let last = orig.len()
+    let i: u64 = 0
+    while i < orig.len() {
+        if orig.byte(i) == ' ' {
+            let w = sep_at(orig, i + 1)
+            if w > 0 && i + 1 + w < orig.len() && orig.byte(i + 1 + w) == ' ' {
+                last = i
+                let c = orig.byte(i + 1)
+                if c != '|' && c != '-' { hierarchical = true }
+                i += w + 2
+                continue
+            }
+        }
+        i += 1
+    }
+
+    if last < orig.len() {
+        let head: view str = orig[0..last]
+        cur = head.to_owned()
+        if word_count(cur) < 3 {
+            cur = orig.clone()
+            for k in 0..orig.len() {
+                let w = sep_at(orig, k)
+                if w > 0 {
+                    let rest: view str = orig[k + w..orig.len()]
+                    cur = rest.to_owned()
+                    break
+                }
+            }
+        }
+    } else if cur.contains(": ") {
+        if !has_heading(d, js_trim(cur)) {
+            let first: u64 = orig.len()
+            let final_colon: u64 = 0
+            for k in 0..orig.len() {
+                if orig.byte(k) == ':' {
+                    if first == orig.len() { first = k }
+                    final_colon = k
+                }
+            }
+            let tail: view str = orig[final_colon + 1..orig.len()]
+            cur = tail.to_owned()
+            if word_count(cur) < 3 {
+                let rest: view str = orig[first + 1..orig.len()]
+                cur = rest.to_owned()
+            } else {
+                let head: view str = orig[0..first]
+                if word_count(head.to_owned()) > 5 { cur = orig.clone() }
+            }
+        }
+    } else if bleedability.arena.js_len(cur) > 150 || bleedability.arena.js_len(cur) < 15 {
+        let ones = bleedability.arena.by_tag(d, 0, "h1")
+        if ones.len() == 1 && !in_noscript(d, ones[0]) { cur = bleedability.arena.inner_text(d, ones[0]) }
+    }
+
+    cur = bleedability.arena.normalize(cur)
+    let words = word_count(cur)
+    if words <= 4 {
+        let bare = std.bytes.Bytes.with_capacity(orig.len())
+        let k: u64 = 0
+        while k < orig.len() {
+            let w = sep_at(orig, k)
+            if w > 0 {
+                k += w
+                continue
+            }
+            bare.push_byte(orig.byte(k))
+            k += 1
+        }
+        if !hierarchical || words + 1 != word_count(bare.to_str() ?? "") { cur = orig.clone() }
+    }
+    cur
+}
+
+priv fn in_noscript(d: bleedability.types.Doc, n: u32) -> bool {
+    let p = bleedability.arena.parent(d, n)
+    while p != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, p, "noscript") { return true }
+        p = bleedability.arena.parent(d, p)
+    }
+    false
+}
+
+/// Whether some `h1` or `h2` has exactly this trimmed text. Headings nested in headings are not
+/// re-read, which keeps the pass linear.
+priv fn has_heading(d: bleedability.types.Doc, wanted: str) -> bool {
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "noscript") {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if bleedability.arena.is_tag(d, n, "h1") || bleedability.arena.is_tag(d, n, "h2") {
+            if js_trim(bleedability.arena.text_content(d, n)) == wanted { return true }
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    false
+}
+
+/// Removes a leading `<![CDATA[` and a trailing `]]>`.
+priv fn strip_cdata(s: str) -> str {
+    let t = js_trim(s)
+    let a: u64 = if t.starts_with("<![CDATA[") { 9 } else { 0 }
+    let z: u64 = t.len()
+    if t.ends_with("]]>") && z >= a + 3 { z -= 3 }
+    let out: view str = t[a..z]
+    out.to_owned()
+}
+
+/// The member `key`; the last duplicate wins, as in `JSON.parse`. `Null` when absent.
+priv fn field(v: std.json.Value, key: str) -> std.json.Value {
+    match v {
+        .Object { keys, values } => {
+            let i = keys.len()
+            while i > 0 {
+                i -= 1
+                if keys[i] == key { return values[i].clone() }
+            }
+            std.json.Value.Null
+        }
+        _ => std.json.Value.Null,
+    }
+}
+
+priv fn item(v: std.json.Value, i: u64) -> std.json.Value { v.at(i) ?? std.json.Value.Null }
+
+priv fn count(v: std.json.Value) -> u64 {
+    match v {
+        .List { items } => items.len(),
+        _ => 0,
+    }
+}
+
+priv fn string(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => .Some(value.clone()),
+        _ => .None,
+    }
+}
+
+priv fn truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Str { value } => !value.is_empty(),
+        _ => true,
+    }
+}
+
+/// Readability's jsonLdArticleTypes: only the first alternative is anchored at the start and
+/// only the last at the end.
+priv fn is_article_type(t: str) -> bool {
+    if t.starts_with("Article") || t.ends_with("APIReference") { return true }
+    let inner: Vec<str> = ["AdvertiserContentArticle", "NewsArticle", "AnalysisNewsArticle", "AskPublicNewsArticle", "BackgroundNewsArticle", "OpinionNewsArticle", "ReportageNewsArticle", "ReviewNewsArticle", "Report", "SatiricalArticle", "ScholarlyArticle", "MedicalScholarlyArticle", "SocialMediaPosting", "BlogPosting", "LiveBlogPosting", "DiscussionForumPosting", "TechArticle"]
+    for i in 0..inner.len() {
+        if t.contains(inner[i]) { return true }
+    }
+    false
+}
+
+priv fn is_schema_org(v: std.json.Value) -> bool {
+    let s = string(v) ?? ""
+    s == "http://schema.org" || s == "https://schema.org" || s == "http://schema.org/" || s == "https://schema.org/"
+}
+
+/// The first element of a list whose `@type` is an article type. `.None` when there is none or
+/// when JavaScript would have thrown on an earlier element.
+priv fn find_article(list: std.json.Value) -> Option<std.json.Value> {
+    for i in 0..count(list) {
+        let it = item(list, i)
+        match it {
+            .Null => { return .None }
+            _ => {}
+        }
+        let kind = field(it, "@type")
+        if !truthy(kind) { continue }
+        let .Some(t) = string(kind) else { return .None }
+        if is_article_type(t) { return .Some(it) }
+    }
+    .None
+}
+
+/// The article object of one JSON-LD script, if it has one.
+priv fn article_of(text: str) -> Option<std.json.Value> {
+    let parsed = std.json.Value.Null
+    try {
+        parsed = std.json.decode_value_bytes(std.bytes.of_str(strip_cdata(text)), JSON_DEPTH)?
+    } catch {
+        std.json.Bad {..} => { return .None }
+    }
+    if count(parsed) > 0 {
+        let .Some(found) = find_article(parsed) else { return .None }
+        parsed = found
+    }
+    let context = field(parsed, "@context")
+    if !is_schema_org(context) && !is_schema_org(field(context, "@vocab")) { return .None }
+    if !truthy(field(parsed, "@type")) {
+        let graph = field(parsed, "@graph")
+        if count(graph) > 0 {
+            let .Some(found) = find_article(graph) else { return .None }
+            parsed = found
+        }
+    }
+    let t = string(field(parsed, "@type")) ?? ""
+    if t.is_empty() || !is_article_type(t) { return .None }
+    .Some(parsed)
+}
+
+priv fn trimmed(v: std.json.Value) -> str { js_trim(string(v) ?? "") }
+
+priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value) -> Ld {
+    let name = string(field(article, "name"))
+    let headline = string(field(article, "headline"))
+    let title: str = ""
+    let both = name.is_some() && headline.is_some() && (name ?? "") != (headline ?? "")
+    if both {
+        let page = article_title(d)
+        let by_name = bleedability.heuristics.text_similarity(name ?? "", page) > 0.75
+        let by_headline = bleedability.heuristics.text_similarity(headline ?? "", page) > 0.75
+        title = if by_headline && !by_name { headline ?? "" } else { name ?? "" }
+    } else if name.is_some() {
+        title = js_trim(name ?? "")
+    } else {
+        title = js_trim(headline ?? "")
+    }
+
+    let author = field(article, "author")
+    let byline: str = ""
+    if string(field(author, "name")).is_some() {
+        byline = trimmed(field(author, "name"))
+    } else if string(field(item(author, 0), "name")).is_some() {
+        let names = std.bytes.Bytes.new()
+        let found = false
+        match author {
+            .List { items } => {
+                for i in 0..items.len() {
+                    let one = string(field(items[i], "name"))
+                    if one.is_some() {
+                        if found { names.push_str(", ") }
+                        found = true
+                        names.push_str(js_trim(one ?? ""))
+                    }
+                }
+            }
+            _ => {}
+        }
+        byline = names.to_str() ?? ""
+    }
+
+    Ld {
+        title: title,
+        byline: byline,
+        excerpt: trimmed(field(article, "description")),
+        site_name: trimmed(field(field(article, "publisher"), "name")),
+        date: trimmed(field(article, "datePublished")),
+    }
+}
+
+/// Readability _getJSONLD: the first `application/ld+json` script describing an article.
+priv fn json_ld(d: bleedability.types.Doc) -> Ld {
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "script") && bleedability.arena.attr(d, n, "type") == "application/ld+json" {
+            let found = article_of(bleedability.arena.text_content(d, n))
+            let .Some(article) = found else {
+                n = bleedability.arena.next_in(d, 0, n)
+                continue
+            }
+            return fields_of(d, article)
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    Ld {}
+}

@@ -1,0 +1,14 @@
+namespace bleedability.serialize_text
+
+priv fn txt(src: str) -> str {
+    let d = bleedability.dom.parse("<div id=r>${src}</div>")
+    render(d, bleedability.arena.by_tag(d, 0, "div")[0])
+}
+
+test "text rendering" {
+    assert txt("<h1>T</h1><p><b>a</b>  <a href=/x>*b*</a><br>c<img src=/i alt=no></p>") == "T\n\na *b*\nc\n"
+    assert txt("<ul><li>a</li></ul><ol><li>b<ul><li>c</li></ul></li></ol><blockquote>q</blockquote>") == "- a\n\n1. b\n   - c\n\nq\n"
+    assert txt("<table><tr><th>a</th><th>b</th></tr><tr><td></td><td><code>d</code></td></tr></table>") == "a\tb\n\td\n"
+    assert txt("<ul><li><table><tr><td>a </td><td> b</td></tr></table></li></ul>") == "- a\tb\n"
+    assert txt("<pre>  x\n\n  y\n</pre><p>z</p>") == "  x\n\n  y\n\nz\n"
+}

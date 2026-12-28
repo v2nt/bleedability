@@ -1,0 +1,510 @@
+//! Command line: argument parsing, input decoding, output and `--dir` batch mode.
+namespace bleedability.cmd
+
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Minimum article length (default 500)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found\n  --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error or no article with --strict, 2 invalid arguments.\n"
+
+priv const MAX_DEPTH: u64 = 64
+
+priv struct Config {
+    file: str = ""
+    has_file: bool = false
+    url: str = ""
+    format: bleedability.render.Format = .Md
+    out: str = ""
+    dir: str = ""
+    char_threshold: u64 = 500
+    no_images: bool = false
+    metadata_only: bool = false
+    strict: bool = false
+    help: bool = false
+    version: bool = false
+}
+
+/// Runs the tool on `args` (without the program name) and returns the exit status.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let c = Config {}
+    let problem = parse(args, mut c)
+    if !problem.is_empty() {
+        complain("$problem (see --help)")
+        return 2
+    }
+    if c.help {
+        return emit(HELP)
+    }
+    if c.version {
+        return emit("bleedability 0.1.0\n")
+    }
+    if !c.dir.is_empty() {
+        return batch(c)
+    }
+    single(c)
+}
+
+priv fn complain(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bleedability: $message")
+}
+
+/// Writes to stdout. A reader that went away is not a failure.
+priv fn emit(s: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(std.bytes.of_str(s))?
+        0
+    } catch {
+        std.sys.IoError { kind, .. } => match kind {
+            .BrokenPipe => 0,
+            _ => {
+                complain("cannot write output")
+                1
+            },
+        },
+    }
+}
+
+/// Fills `c` from `args`; returns a description of the first usage error, or "".
+priv fn parse(args: Vec<str>, mut c: Config) -> str {
+    let n = args.len()
+    let flags_done = false
+    loop (i: u64 = 0) {
+        if i >= n {
+            break
+        }
+        let arg = args.get_cloned(i).unwrap_or("")
+        if flags_done || arg == "-" || !arg.starts_with("-") {
+            if c.has_file {
+                return "unexpected argument '$arg'"
+            }
+            c.has_file = true
+            c.file = arg
+            continue(i + 1)
+        }
+        if arg == "--" {
+            flags_done = true
+            continue(i + 1)
+        }
+        let name = arg.clone()
+        let value = ""
+        let inline = false
+        let parts = arg.split("=")
+        if parts.len() > 1 {
+            name = parts.get_cloned(0).unwrap_or("")
+            value = arg[name.len() + 1..arg.len()].clone()
+            inline = true
+        }
+        if name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--help" || name == "--version" {
+            if inline {
+                return "$name takes no value"
+            }
+            if name == "--no-images" {
+                c.no_images = true
+            } else if name == "--metadata-only" {
+                c.metadata_only = true
+            } else if name == "--strict" {
+                c.strict = true
+            } else if name == "--help" {
+                c.help = true
+            } else {
+                c.version = true
+            }
+            continue(i + 1)
+        }
+        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" {
+            return "unknown option '$name'"
+        }
+        let next = i + 1
+        if !inline {
+            value = args.get_cloned(next).unwrap_or("")
+            if value.starts_with("--") {
+                return "$name needs a value"
+            }
+            next += 1
+        }
+        if value.is_empty() {
+            return "$name needs a value"
+        }
+        if name == "--url" {
+            c.url = value
+        } else if name == "--out" {
+            c.out = value
+        } else if name == "--dir" {
+            c.dir = value
+        } else if name == "--format" {
+            if value == "md" || value == "markdown" {
+                c.format = .Md
+            } else if value == "html" {
+                c.format = .Html
+            } else if value == "text" {
+                c.format = .Text
+            } else if value == "json" {
+                c.format = .Json
+            } else {
+                return "unknown format '$value'"
+            }
+        } else {
+            let parsed = number(value)
+            let .Some(threshold) = parsed else {
+                return "--char-threshold needs a non-negative integer, got '$value'"
+            }
+            c.char_threshold = threshold
+        }
+        continue(next)
+    }
+    if !c.dir.is_empty() {
+        if c.has_file {
+            return "--dir cannot be combined with FILE or stdin"
+        }
+        if c.out.is_empty() {
+            return "--dir needs --out"
+        }
+    }
+    ""
+}
+
+priv fn number(s: str) -> Option<u64> {
+    try {
+        .Some(std.num.parse_u64(s)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+priv fn options(c: Config) -> bleedability.types.Options {
+    bleedability.types.Options {
+        url: c.url.clone(),
+        char_threshold: c.char_threshold,
+        keep_images: !c.no_images,
+        metadata_only: c.metadata_only,
+    }
+}
+
+priv fn read_stdin() -> Vec<u8> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    loop {
+        if std.sys.Stdio.read_in(mut buf)? == 0 {
+            break
+        }
+    }
+    std.bytes.Bytes.into_vec(buf)
+}
+
+priv fn read_input(c: Config) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if c.has_file && c.file != "-" {
+        std.sys.Fs.read(c.file)?
+    } else {
+        read_stdin()?
+    }
+}
+
+priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let shown = if c.has_file && c.file != "-" { c.file.clone() } else { "stdin" }
+    let loaded = try read_input(c)
+    let .Ok(raw) = loaded else {
+        complain("cannot read $shown")
+        return 1
+    }
+    let article = bleedability.extract.extract(decode(raw.view_of()), options(c))
+    if c.strict && !article.ok {
+        complain("no readable article in $shown")
+        return 1
+    }
+    let text = bleedability.render.render(article, c.format, c.metadata_only)
+    if c.out.is_empty() {
+        return emit(text)
+    }
+    try {
+        save(c.out, text)?
+        0
+    } catch {
+        std.sys.IoError { .. } => {
+            complain("cannot write ${c.out}")
+            1
+        },
+    }
+}
+
+/// Writes through a sibling temporary file so a failure never leaves a partial target.
+/// Devices and pipes are written directly.
+priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let kind = try std.sys.Fs.lstat(path)
+    if kind is .Ok(st) {
+        match st.kind {
+            .File => {},
+            _ => {
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                return
+            },
+        }
+    }
+    let tmp = "$path.bleedability-tmp"
+    try {
+        std.sys.Fs.write(tmp, std.bytes.of_str(text))?
+        std.sys.Fs.rename(tmp, path)?
+    } catch {
+        std.sys.IoError { kind, path: at } => {
+            std.sys.Fs.remove(tmp) catch {
+                std.sys.IoError { .. } => complain("left a temporary file at $tmp"),
+            }
+            fail std.sys.IoError { kind: kind, path: at }
+        },
+    }
+}
+
+/// Decodes input bytes to UTF-8 and never fails: BOMs win, then valid UTF-8,
+/// then a declared Latin-1 charset, else lossy UTF-8.
+pub fn decode(b: [u8]) -> str {
+    let n = b.len()
+    if n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+        return std.text.from_utf8_lossy(b[3..n])
+    }
+    if n >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+        return decode_utf16(b, false)
+    }
+    if n >= 2 && b[0] == 0xFE && b[1] == 0xFF {
+        return decode_utf16(b, true)
+    }
+    let strict = try std.text.from_utf8_slice(b)
+    if strict is .Ok(s) {
+        return s.clone()
+    }
+    if declares_latin1(b) {
+        return decode_1252(b)
+    }
+    std.text.from_utf8_lossy(b)
+}
+
+priv fn declares_latin1(b: [u8]) -> bool {
+    let limit = std.num.min(b.len(), 1024)
+    let head = std.bytes.Bytes.new()
+    for i in 0..limit {
+        let x = b[i]
+        if x >= 65 && x <= 90 {
+            head.push_byte(x + 32)
+        } else if x < 128 && x != 34 && x != 39 && x != 32 {
+            head.push_byte(x)
+        }
+    }
+    let s = std.text.from_utf8_lossy(head.view_of())
+    s.contains("charset=windows-1252") || s.contains("charset=iso-8859-1") || s.contains("charset=latin1")
+}
+
+priv fn push_scalar(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(low(c))
+    } else if c < 0x800 {
+        out.push_byte(low(0xC0 + c / 64))
+        out.push_byte(low(0x80 + c % 64))
+    } else if c < 0x10000 {
+        out.push_byte(low(0xE0 + c / 4096))
+        out.push_byte(low(0x80 + c / 64 % 64))
+        out.push_byte(low(0x80 + c % 64))
+    } else {
+        out.push_byte(low(0xF0 + c / 262144))
+        out.push_byte(low(0x80 + c / 4096 % 64))
+        out.push_byte(low(0x80 + c / 64 % 64))
+        out.push_byte(low(0x80 + c % 64))
+    }
+}
+
+priv fn low(c: u32) -> u8 {
+    (c % 256).to_u8()
+}
+
+priv fn unit(b: [u8], i: u64, big: bool) -> u32 {
+    let first = b[i].to_u32()
+    let second = b[i + 1].to_u32()
+    if big { first * 256 + second } else { second * 256 + first }
+}
+
+priv fn decode_utf16(b: [u8], big: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = b.len()
+    loop (i: u64 = 2) {
+        if i + 1 >= n {
+            if i < n {
+                push_scalar(mut out, 0xFFFD)
+            }
+            break
+        }
+        let u = unit(b, i, big)
+        if u >= 0xD800 && u < 0xDC00 && i + 3 < n {
+            let v = unit(b, i + 2, big)
+            if v >= 0xDC00 && v < 0xE000 {
+                push_scalar(mut out, 0x10000 + (u - 0xD800) * 1024 + (v - 0xDC00))
+                continue(i + 4)
+            }
+        }
+        push_scalar(mut out, if u >= 0xD800 && u < 0xE000 { 0xFFFD } else { u })
+        continue(i + 2)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn decode_1252(b: [u8]) -> str {
+    let high: Vec<u32> = [0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178]
+    let out = std.bytes.Bytes.new()
+    for i in 0..b.len() {
+        let x = b[i].to_u32()
+        if x >= 0x80 && x < 0xA0 {
+            push_scalar(mut out, high.get_cloned((x - 0x80).to_u64()).unwrap_or(0xFFFD))
+        } else {
+            push_scalar(mut out, x)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv struct Pending {
+    rel: str
+    depth: u64
+}
+
+priv fn under(root: str, rel: str) -> str {
+    if rel.is_empty() { root.clone() } else { std.path.join(root, rel) }
+}
+
+/// Identifies a directory across spellings and junctions; "" where inodes are absent.
+priv fn identity(path: str) -> str needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat(path)
+    let .Ok(st) = found else {
+        return ""
+    }
+    if st.inode == 0 && st.inode_hi == 0 {
+        return ""
+    }
+    "${st.dev}:${st.inode_hi}:${st.inode}"
+}
+
+priv fn is_page(name: str) -> bool {
+    let lower = std.bytes.Bytes.new()
+    for i in 0..name.len() {
+        let x = name.byte(i)
+        lower.push_byte(if x >= 65 && x <= 90 { x + 32 } else { x })
+    }
+    let s = std.text.from_utf8_lossy(lower.view_of())
+    s.ends_with(".html") || s.ends_with(".htm") || s.ends_with(".xhtml")
+}
+
+/// `rel` with its final extension replaced by `ext`.
+priv fn retarget(rel: str, ext: str) -> str {
+    let cut = rel.len()
+    loop (i: u64 = rel.len()) {
+        if i == 0 {
+            break
+        }
+        if rel.byte(i - 1) == 46 {
+            cut = i - 1
+            break
+        }
+        continue(i - 1)
+    }
+    let out = rel[0..cut].clone()
+    out.push(ext)
+    out
+}
+
+/// Lists page files under `c.dir` (relative, sorted) without entering `c.out`.
+priv fn collect(c: Config, mut failed: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
+    let files: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let out_id = identity(c.out)
+    let out_norm = std.path.normalize(c.out)
+    let stack: Vec<Pending> = [Pending { rel: "", depth: 0 }]
+    loop {
+        let popped = try stack.pop()
+        let .Ok(next) = popped else {
+            break
+        }
+        let path = under(c.dir, next.rel)
+        let id = identity(path)
+        if !id.is_empty() && !seen.insert(id.clone()) {
+            continue
+        }
+        let listed = try std.sys.Fs.list(path)
+        let .Ok(entries) = listed else {
+            complain("cannot list $path")
+            failed = true
+            continue
+        }
+        for e in entries {
+            let rel = if next.rel.is_empty() { e.name.clone() } else { "${next.rel}/${e.name}" }
+            match e.kind {
+                .File => {
+                    if is_page(e.name) {
+                        files.push(rel)
+                    }
+                },
+                .Dir => {
+                    let child = under(c.dir, rel)
+                    let is_out = std.path.normalize(child) == out_norm || (!out_id.is_empty() && identity(child) == out_id)
+                    if !is_out && next.depth < MAX_DEPTH {
+                        stack.push(Pending { rel: rel, depth: next.depth + 1 })
+                    }
+                },
+                _ => {},
+            }
+        }
+    }
+    files.sort()
+    files
+}
+
+priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let listed = try std.sys.Fs.list(c.dir)
+    if listed is .Err(_) {
+        complain("cannot list ${c.dir}")
+        return 1
+    }
+    try {
+        std.sys.Fs.make_dir_all(c.out)?
+    } catch {
+        std.sys.IoError { .. } => {
+            complain("cannot create ${c.out}")
+            return 1
+        },
+    }
+    let in_id = identity(c.dir)
+    let same = std.path.normalize(c.dir) == std.path.normalize(c.out) || (!in_id.is_empty() && identity(c.out) == in_id)
+    if same {
+        complain("--out must differ from --dir")
+        return 2
+    }
+    let failed = false
+    let files = collect(c, mut failed)
+    let written: Set<str> = Set.new()
+    let ext = bleedability.render.extension(c.format, c.metadata_only)
+    for rel in files {
+        let source = under(c.dir, rel)
+        let target_rel = retarget(rel, ext)
+        if !written.insert(target_rel.clone()) {
+            complain("$source: another input already produced $target_rel")
+            failed = true
+            continue
+        }
+        let loaded = try std.sys.Fs.read(source)
+        let .Ok(raw) = loaded else {
+            complain("cannot read $source")
+            failed = true
+            continue
+        }
+        let article = bleedability.extract.extract(decode(raw.view_of()), options(c))
+        if c.strict && !article.ok {
+            complain("no readable article in $source")
+            failed = true
+            continue
+        }
+        let target = under(c.out, target_rel)
+        try {
+            let parent = try std.path.parent(target)
+            if parent is .Ok(p) {
+                std.sys.Fs.make_dir_all(p)?
+            }
+            save(target, bleedability.render.render(article, c.format, c.metadata_only))?
+        } catch {
+            std.sys.IoError { .. } => {
+                complain("cannot write $target")
+                failed = true
+            },
+        }
+    }
+    if failed { 1 } else { 0 }
+}

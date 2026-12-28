@@ -1,0 +1,41 @@
+namespace bleedability.serialize_html
+
+priv fn roundtrip(src: str) -> str {
+    let d = bleedability.dom.parse("<div id=r>${src}</div>")
+    render(d, bleedability.arena.parent(d, bleedability.arena.by_tag(d, 0, "div")[0]))
+}
+
+test "html escapes and voids" {
+    assert roundtrip("<p title='a\"&lt;'>x &amp; &lt;y&gt;\u{a0}<br><img src=/i></p>") == "<div id=\"r\"><p title=\"a&quot;&lt;\">x &amp; &lt;y&gt;&nbsp;<br><img src=\"/i\"></p></div>"
+    assert roundtrip("<pre>\n\nx</pre>") == "<div id=\"r\"><pre>\n\nx</pre></div>"
+}
+
+test "html drops hostile names and content" {
+    let d = bleedability.arena.new_doc()
+    let root = bleedability.arena.new_element(mut d, "div")
+    let odd = bleedability.arena.new_element(mut d, "a<img")
+    bleedability.arena.append(mut d, root, odd)
+    let s = bleedability.arena.new_element(mut d, "script")
+    bleedability.arena.append(mut d, odd, s)
+    let f = bleedability.arena.new_element(mut d, "iframe")
+    bleedability.arena.append(mut d, odd, f)
+    bleedability.arena.set_attr(mut d, f, "srcdoc", "x")
+    bleedability.arena.set_attr(mut d, f, "onload", "x")
+    bleedability.arena.set_attr(mut d, f, "a b", "x")
+    bleedability.arena.set_attr(mut d, f, "src", " Java\tScript:x")
+    let t = bleedability.arena.new_text(mut d, "</iframe><script>")
+    bleedability.arena.append(mut d, f, t)
+    assert render(d, root) == "<iframe>&lt;/iframe&gt;&lt;script&gt;</iframe>"
+}
+
+test "html deep nesting" {
+    let d = bleedability.arena.new_doc()
+    let root = bleedability.arena.new_element(mut d, "div")
+    let at = root
+    for _ in 0..50000 {
+        let c = bleedability.arena.new_element(mut d, "b")
+        bleedability.arena.append(mut d, at, c)
+        at = c
+    }
+    assert render(d, root).len() == 350000
+}

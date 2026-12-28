@@ -1,0 +1,97 @@
+namespace bleedability.cmd
+
+priv fn seed(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+test "usage errors exit 2 with a prefixed message" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let cases: Vec<Vec<str>> = [["--nope"], ["--format"], ["--format", "pdf"], ["--url", "--strict"], ["--out="], ["--strict=1"], ["a", "b"], ["--dir", "d"], ["--dir", "d", "--out", "o", "f"], ["--dir", "d", "--out", "o", "-"], ["--char-threshold", "-1"], ["--char-threshold", "99999999999999999999999"]]
+        for c in cases {
+            assert run(c.clone()) == 2
+        }
+        assert std.sys.Stdio.Capture.stderr_text()?.starts_with("bleedability: ")
+        assert std.sys.Stdio.Capture.stdout_bytes().is_empty()
+    }
+}
+
+test "version, help, and flags after double dash" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert run(["--version"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "bleedability 0.1.0\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["--help"]) == 0
+        let help = std.sys.Stdio.Capture.stdout_text()?
+        for flag in ["--url", "--format", "--out", "--dir", "--char-threshold", "--no-images", "--metadata-only", "--strict", "--version", "--help"] {
+            assert help.contains(flag)
+        }
+        assert run(["--", "--help"]) == 1
+    }
+}
+
+test "stdin without an article: empty body, ok false json, strict fails" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert run([]) == 0
+        assert std.sys.Stdio.Capture.stdout_bytes().is_empty()
+        assert run(["--format=json", "-"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.starts_with("{\"ok\":false,")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["--strict"]) == 1
+        assert std.sys.Stdio.Capture.stdout_bytes().is_empty()
+    }
+}
+
+test "out file is written, and left alone when input is missing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed("in.html", "")?
+        seed("out.json", "old")?
+        assert run(["missing.html", "--out", "out.json"]) == 1
+        assert std.sys.Fs.read_text("out.json")? == "old"
+        assert run(["in.html", "--format", "json", "--out", "out.json"]) == 0
+        assert std.sys.Fs.read_text("out.json")?.starts_with("{\"ok\":false")
+        assert !std.sys.Fs.exists("out.json.bleedability-tmp")?
+    }
+}
+
+test "dir mode mirrors paths, skips other files and the nested out" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("in/sub")?
+        std.sys.Fs.make_dir_all("in/out")?
+        seed("in/a.HTML", "")?
+        seed("in/sub/b.xhtml", "")?
+        seed("in/notes.txt", "")?
+        seed("in/out/old.html", "")?
+        assert run(["--dir", "in", "--out", "in/out", "--format", "text"]) == 0
+        assert std.sys.Fs.exists("in/out/a.txt")?
+        assert std.sys.Fs.exists("in/out/sub/b.txt")?
+        assert !std.sys.Fs.exists("in/out/notes.txt")?
+        assert !std.sys.Fs.exists("in/out/old.txt")?
+        assert !std.sys.Fs.exists("in/out/out/old.txt")?
+    }
+}
+
+test "dir mode reports a bad file and continues" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("in")?
+        seed("in/a.htm", "")?
+        seed("in/a.html", "")?
+        seed("in/b.html", "")?
+        assert run(["--dir", "in", "--out", "o"]) == 1
+        assert std.sys.Fs.exists("o/b.md")?
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("a.html")
+        assert run(["--dir", "nowhere", "--out", "o"]) == 1
+        assert run(["--dir", "in", "--out", "in"]) == 2
+    }
+}
+
+test "decode handles BOMs, UTF-16, windows-1252 and junk" {
+    assert decode([0xEF, 0xBB, 0xBF, 0x61]) == "a"
+    assert decode([0xFF, 0xFE, 0x61, 0x00, 0x3D, 0xD8, 0x00, 0xDE]) == "a😀"
+    assert decode([0xFE, 0xFF, 0x00, 0x61, 0xD8, 0x00]) == "a�"
+    let latin = std.bytes.of_str("<meta charset='windows-1252'>")
+    latin.push(0x93)
+    latin.push(0xE9)
+    assert decode(latin.view_of()) == "<meta charset='windows-1252'>“é"
+    assert decode([0x61, 0xFF]) == "a�"
+    assert decode([]) == ""
+}

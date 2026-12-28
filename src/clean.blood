@@ -1,8 +1,771 @@
 namespace bleedability.clean
 
+/// Node visits _cleanConditionally may spend per call, so hostile nesting stays bounded.
+priv const WORK_BUDGET: u64 = 50000000
+
+/// An owned copy, so a value outlives later arena edits.
+priv fn own(s: str) -> str { "${s}" }
+
+/// Descendant elements of `root` whose tag is listed in `tags` (`|a|b|`), in document order.
+priv fn elements(d: bleedability.types.Doc, root: u32, tags: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && tags.contains("|${bleedability.arena.tag_of(d, n)}|") { out.push(n) }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    out
+}
+
+priv fn remove_all(mut d: bleedability.types.Doc, root: u32, tags: str) {
+    for n in elements(d, root, tags) {
+        bleedability.arena.detach(mut d, n)
+    }
+}
+
+/// Readability _isSingleImage. Blank text at the top implies blank text all the way down.
+priv fn is_single_image(d: bleedability.types.Doc, root: u32) -> bool {
+    if bleedability.arena.is_tag(d, root, "img") { return true }
+    if !bleedability.heuristics.is_blank_tree(d, root) { return false }
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "img") { return true }
+        let only = bleedability.arena.first_element(d, n)
+        if only == bleedability.types.NONE || bleedability.arena.next_element(d, only) != bleedability.types.NONE { return false }
+        n = only
+    }
+    false
+}
+
+priv fn has_image_extension(v: str) -> bool { bleedability.heuristics.has_any(bleedability.heuristics.lower(v), ".jpg|.jpeg|.png|.webp") }
+
+/// Readability _unwrapNoscriptImages.
+priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
+    for img in elements(d, 0, "|img|") {
+        let keep = false
+        for i in 0..d.nodes[img.to_u64()].attrs.len() {
+            let name: view str = d.nodes[img.to_u64()].attrs[i].name
+            if name == "src" || name == "srcset" || name == "data-src" || name == "data-srcset" || has_image_extension(d.nodes[img.to_u64()].attrs[i].value) {
+                keep = true
+                break
+            }
+        }
+        if !keep { bleedability.arena.detach(mut d, img) }
+    }
+    for noscript in elements(d, 0, "|noscript|") {
+        if !is_single_image(d, noscript) { continue }
+        let prev = bleedability.arena.prev_element(d, noscript)
+        if prev == bleedability.types.NONE || !is_single_image(d, prev) { continue }
+        let prev_img = if bleedability.arena.is_tag(d, prev, "img") { prev } else { elements(d, prev, "|img|").get_cloned(0) ?? bleedability.types.NONE }
+        let new_img = elements(d, noscript, "|img|").get_cloned(0) ?? bleedability.types.NONE
+        let first = bleedability.arena.first_element(d, noscript)
+        if prev_img == bleedability.types.NONE || new_img == bleedability.types.NONE || first == bleedability.types.NONE { continue }
+        for i in 0..d.nodes[prev_img.to_u64()].attrs.len() {
+            let name = d.nodes[prev_img.to_u64()].attrs[i].name.clone()
+            let value = d.nodes[prev_img.to_u64()].attrs[i].value.clone()
+            if value == "" { continue }
+            if name == "src" || name == "srcset" || has_image_extension(value) {
+                if bleedability.arena.has_attr(d, new_img, name) && bleedability.arena.attr(d, new_img, name) == value { continue }
+                let target = if bleedability.arena.has_attr(d, new_img, name) { "data-old-${name}" } else { name }
+                bleedability.arena.set_attr(mut d, new_img, target, value)
+            }
+        }
+        bleedability.arena.replace(mut d, prev, first)
+    }
+}
+
+/// Readability _nextNode: skips non-elements that are blank.
+priv fn skip_blank(d: bleedability.types.Doc, start: u32) -> u32 {
+    let n = start
+    while n != bleedability.types.NONE && !bleedability.arena.is_element(d, n) && bleedability.heuristics.is_blank_tree(d, n) {
+        n = bleedability.arena.next_sibling(d, n)
+    }
+    n
+}
+
+/// Readability _replaceBrs.
+priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
+    for br in elements(d, body, "|br|") {
+        let next = bleedability.arena.next_sibling(d, br)
+        let replaced = false
+        loop {
+            next = skip_blank(d, next)
+            if next == bleedability.types.NONE || !bleedability.arena.is_tag(d, next, "br") { break }
+            replaced = true
+            let sibling = bleedability.arena.next_sibling(d, next)
+            bleedability.arena.detach(mut d, next)
+            next = sibling
+        }
+        if !replaced || bleedability.arena.parent(d, br) == bleedability.types.NONE { continue }
+        let p = bleedability.arena.new_element(mut d, "p")
+        bleedability.arena.replace(mut d, br, p)
+        next = bleedability.arena.next_sibling(d, p)
+        while next != bleedability.types.NONE {
+            if bleedability.arena.is_tag(d, next, "br") {
+                let after = skip_blank(d, bleedability.arena.next_sibling(d, next))
+                if after != bleedability.types.NONE && bleedability.arena.is_tag(d, after, "br") { break }
+            }
+            if !bleedability.heuristics.is_phrasing(d, next) { break }
+            let sibling = bleedability.arena.next_sibling(d, next)
+            bleedability.arena.append(mut d, p, next)
+            next = sibling
+        }
+        while bleedability.arena.last_child(d, p) != bleedability.types.NONE && bleedability.heuristics.is_whitespace(d, bleedability.arena.last_child(d, p)) {
+            let last = bleedability.arena.last_child(d, p)
+            bleedability.arena.detach(mut d, last)
+        }
+        let outer = bleedability.arena.parent(d, p)
+        if bleedability.arena.is_tag(d, outer, "p") { bleedability.arena.set_tag(mut d, outer, "div") }
+    }
+}
+
 /// _unwrapNoscriptImages, _removeScripts, then _prepDocument.
-pub fn prep_document(mut d: bleedability.types.Doc) {}
-/// Readability _prepArticle.
-pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability.types.Flags, title: str) {}
+pub fn prep_document(mut d: bleedability.types.Doc) {
+    unwrap_noscript_images(mut d)
+    remove_all(mut d, 0, "|script|noscript|")
+    remove_all(mut d, 0, "|style|")
+    let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
+    if body != bleedability.types.NONE { replace_brs(mut d, body) }
+    for font in elements(d, 0, "|font|") {
+        bleedability.arena.set_tag(mut d, font, "span")
+    }
+}
+
+/// Readability _cleanStyles.
+priv fn clean_styles(mut d: bleedability.types.Doc, root: u32) {
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "svg") {
+            n = bleedability.arena.next_skip(d, root, n)
+            continue
+        }
+        if bleedability.arena.is_element(d, n) {
+            let sized = "|table|th|td|hr|pre|".contains("|${bleedability.arena.tag_of(d, n)}|")
+            d.nodes[n.to_u64()].attrs.retain({ a => !"|align|background|bgcolor|border|cellpadding|cellspacing|frame|hspace|rules|style|valign|vspace|".contains("|${a.name}|") && !(sized && (a.name == "width" || a.name == "height")) })
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+}
+
+priv fn has_any_descendant(d: bleedability.types.Doc, root: u32, tags: str) -> bool {
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && tags.contains("|${bleedability.arena.tag_of(d, n)}|") { return true }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    false
+}
+
+/// The data-table verdict of _markDataTables for one table.
+priv fn is_data_table(d: bleedability.types.Doc, table: u32) -> bool {
+    if bleedability.arena.attr(d, table, "role") == "presentation" { return false }
+    if bleedability.arena.attr(d, table, "datatable") == "0" { return false }
+    if bleedability.arena.attr(d, table, "summary") != "" { return true }
+    let n = bleedability.arena.next_in(d, table, table)
+    while n != bleedability.types.NONE && !bleedability.arena.is_tag(d, n, "caption") {
+        n = bleedability.arena.next_in(d, table, n)
+    }
+    if n != bleedability.types.NONE && bleedability.arena.first_child(d, n) != bleedability.types.NONE { return true }
+    if has_any_descendant(d, table, "|col|colgroup|tfoot|thead|th|") { return true }
+    if has_any_descendant(d, table, "|table|") { return false }
+    let size = bleedability.heuristics.row_column_count(d, table)
+    if size.columns == 1 || size.rows == 1 { return false }
+    if size.rows >= 10 || size.columns > 4 { return true }
+    size.rows * size.columns > 10
+}
+
+/// Readability _markDataTables.
+priv fn mark_data_tables(mut d: bleedability.types.Doc, root: u32) {
+    for table in elements(d, root, "|table|") {
+        let data = is_data_table(d, table)
+        d.nodes[table.to_u64()].data_table = data
+    }
+}
+
+/// The match length of REGEXPS.b64DataUrl and its media type, if `v` matches.
+priv fn b64_prefix(v: str) -> Option<(u64, str)> {
+    let l = bleedability.heuristics.lower(v)
+    if !l.starts_with("data:") { return .None }
+    let i = skip_ascii_space(l, 5)
+    let start = i
+    while i < l.len() && !is_ascii_space(l.byte(i)) && l.byte(i) != ';' && l.byte(i) != ',' { i += 1 }
+    if i == start { return .None }
+    let mime: view str = l[start..i]
+    i = skip_ascii_space(l, i)
+    if i >= l.len() || l.byte(i) != ';' { return .None }
+    i = skip_ascii_space(l, i + 1)
+    if i + 6 > l.len() { return .None }
+    for k in 0..6 {
+        if l.byte(i + k) != "base64".byte(k) { return .None }
+    }
+    i = skip_ascii_space(l, i + 6)
+    if i >= l.len() || l.byte(i) != ',' { return .None }
+    .Some((i + 1, "${mime}"))
+}
+
+priv fn is_ascii_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) }
+
+priv fn skip_ascii_space(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() && is_ascii_space(s.byte(i)) { i += 1 }
+    i
+}
+
+/// `/\.(jpg|jpeg|png|webp)\s+\d/`, case-sensitive.
+priv fn looks_like_srcset(v: str) -> bool {
+    for ext in ".jpg|.jpeg|.png|.webp".split("|") {
+        let first = true
+        for piece in v.split(ext) {
+            if !first {
+                let i = skip_ascii_space(piece, 0)
+                if i > 0 && i < piece.len() && piece.byte(i) >= '0' && piece.byte(i) <= '9' { return true }
+            }
+            first = false
+        }
+    }
+    false
+}
+
+/// `/^\s*\S+\.(jpg|jpeg|png|webp)\S*\s*$/`, case-sensitive.
+priv fn looks_like_src(v: str) -> bool {
+    let t = v.trim()
+    if t == "" { return false }
+    for i in 0..t.len() {
+        if is_ascii_space(t.byte(i)) { return false }
+    }
+    let rest: view str = t[1..t.len()]
+    if t.byte(0) >= 0x80 { return bleedability.heuristics.has_any(t, ".jpg|.jpeg|.png|.webp") }
+    bleedability.heuristics.has_any(rest, ".jpg|.jpeg|.png|.webp")
+}
+
+/// Readability _fixLazyImages.
+priv fn fix_lazy_images(mut d: bleedability.types.Doc, root: u32) {
+    for elem in elements(d, root, "|img|picture|figure|") {
+        let at = elem.to_u64()
+        let img = bleedability.arena.is_tag(d, elem, "img")
+        if img {
+            let src = own(bleedability.arena.attr(d, elem, "src"))
+            match b64_prefix(src) {
+                .Some((matched, mime)) => {
+                    if mime == "image/svg+xml" { continue }
+                    let removable = false
+                    for i in 0..d.nodes[at].attrs.len() {
+                        if d.nodes[at].attrs[i].name != "src" && has_image_extension(d.nodes[at].attrs[i].value) { removable = true }
+                    }
+                    if removable && src.len() - matched < 133 { bleedability.arena.remove_attr(mut d, elem, "src") }
+                }
+                .None => {}
+            }
+            let srcset: view str = bleedability.arena.attr(d, elem, "srcset")
+            if (bleedability.arena.attr(d, elem, "src") != "" || (srcset != "" && srcset != "null")) && !bleedability.heuristics.lower(bleedability.arena.attr(d, elem, "class")).contains("lazy") { continue }
+        }
+        let j: u64 = 0
+        while j < d.nodes[at].attrs.len() {
+            let name = d.nodes[at].attrs[j].name.clone()
+            let value = d.nodes[at].attrs[j].value.clone()
+            j += 1
+            if name == "src" || name == "srcset" || name == "alt" { continue }
+            let target = if looks_like_srcset(value) { "srcset" } else if looks_like_src(value) { "src" } else { "" }
+            if target == "" { continue }
+            if img || bleedability.arena.is_tag(d, elem, "picture") {
+                bleedability.arena.set_attr(mut d, elem, target, value)
+            } else if !has_any_descendant(d, elem, "|img|picture|") {
+                let fresh = bleedability.arena.new_element(mut d, "img")
+                bleedability.arena.set_attr(mut d, fresh, target, value)
+                bleedability.arena.append(mut d, elem, fresh)
+            }
+        }
+    }
+}
+
+priv fn has_video_attr(d: bleedability.types.Doc, n: u32) -> bool {
+    for i in 0..d.nodes[n.to_u64()].attrs.len() {
+        if bleedability.heuristics.is_video(d.nodes[n.to_u64()].attrs[i].value) { return true }
+    }
+    false
+}
+
+/// The allowed-video test on an embed's attributes and, for objects, its inner markup.
+priv fn is_allowed_embed(d: bleedability.types.Doc, n: u32) -> bool {
+    if has_video_attr(d, n) { return true }
+    if !bleedability.arena.is_tag(d, n, "object") { return false }
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if has_video_attr(d, c) || (bleedability.arena.is_text(d, c) && bleedability.heuristics.is_video(d.nodes[c.to_u64()].text)) { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
+/// Readability _clean.
+priv fn clean_tag(mut d: bleedability.types.Doc, root: u32, tag: str) {
+    let embed = tag == "object" || tag == "embed" || tag == "iframe"
+    let found = bleedability.arena.by_tag(d, root, tag)
+    let i = found.len()
+    while i > 0 {
+        i -= 1
+        let n = found.get_cloned(i) ?? bleedability.types.NONE
+        if bleedability.arena.parent(d, n) == bleedability.types.NONE || (embed && is_allowed_embed(d, n)) { continue }
+        bleedability.arena.detach(mut d, n)
+    }
+}
+
+priv fn comma_count_reaches(d: bleedability.types.Doc, root: u32, limit: u64) -> bool {
+    let k: u64 = 0
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            let t: view str = d.nodes[n.to_u64()].text
+            for i in 0..t.len() {
+                if t.byte(i) == ',' {
+                    k += 1
+                    if k >= limit { return true }
+                }
+            }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    false
+}
+
+priv fn count_tag(d: bleedability.types.Doc, root: u32, tag: str) -> u64 {
+    let k: u64 = 0
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, tag) { k += 1 }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    k
+}
+
+/// REGEXPS.adWords or REGEXPS.loadingWords over the whole inner text.
+priv fn is_ad_or_loading(text: str) -> bool {
+    let t = bleedability.heuristics.lower(text)
+    if "|ad|advertising|advertisement|pub|publicité|publicitÉ|werb|werbung|广告|Реклама|реклама|anuncio|".contains("|${t}|") && !t.contains("|") && t != "" { return true }
+    for word in "loading|正在加载|Загрузка|загрузка|chargement|cargando".split("|") {
+        if t == word || t == "${word}…" || t == "${word}..." { return true }
+    }
+    false
+}
+
+/// The removal test of _cleanConditionally, after the table and code exemptions.
+priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
+    let weight = bleedability.heuristics.class_weight(d, node, f)
+    if weight < 0.0 { return true }
+    if comma_count_reaches(d, node, 10) { return false }
+    let length = bleedability.heuristics.inner_len(d, node)
+    let is_list = tag == "ul" || tag == "ol"
+    if !is_list && length > 0 {
+        let listed: u64 = 0
+        for list in elements(d, node, "|ul|ol|") {
+            listed += bleedability.heuristics.inner_len(d, list)
+        }
+        is_list = listed.to_f64() / length.to_f64() > 0.9
+    }
+    let p = count_tag(d, node, "p")
+    let img = count_tag(d, node, "img")
+    let lis = count_tag(d, node, "li")
+    let li = lis.to_i64() - 100
+    let input = count_tag(d, node, "input")
+    let heading_density = bleedability.heuristics.text_density(d, node, "|h1|h2|h3|h4|h5|h6|")
+    let embeds: u64 = 0
+    for e in elements(d, node, "|object|embed|iframe|") {
+        if is_allowed_embed(d, e) { return false }
+        embeds += 1
+    }
+    // The longest ad or loading word is well under 40 UTF-16 units.
+    if length > 0 && length < 40 && is_ad_or_loading(bleedability.arena.inner_text(d, node)) { return true }
+    let link_density = bleedability.heuristics.link_density(d, node)
+    let text_density = bleedability.heuristics.text_density(d, node, "|span|li|td|blockquote|dl|div|img|ol|p|pre|table|ul|")
+    let figure_child = bleedability.heuristics.has_ancestor(d, node, "figure", 3)
+    let remove = (!figure_child && img > 1 && p.to_f64() / img.to_f64() < 0.5) || (!is_list && li > p.to_i64()) || input > p / 3 || (!is_list && !figure_child && heading_density < 0.9 && length < 25 && (img == 0 || img > 2) && link_density > 0.0) || (!is_list && weight < 25.0 && link_density > 0.2) || (weight >= 25.0 && link_density > 0.5) || (embeds == 1 && length < 75) || embeds > 1 || (img == 0 && text_density == 0.0)
+    if is_list && remove {
+        let child = bleedability.arena.first_element(d, node)
+        while child != bleedability.types.NONE {
+            if bleedability.arena.element_count(d, child) > 1 { return true }
+            child = bleedability.arena.next_element(d, child)
+        }
+        if img == lis { return false }
+    }
+    remove
+}
+
+/// Readability _cleanConditionally.
+priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, f: bleedability.types.Flags) {
+    if !f.clean_conditionally { return }
+    let found = bleedability.arena.by_tag(d, root, tag)
+    if found.len() == 0 { return }
+    // One pass each for "inside a data table", "contains a data table" and subtree size.
+    // Removal only drops whole subtrees without data tables, so these stay exact.
+    let inside: Vec<bool> = []
+    let holds: Vec<bool> = []
+    let size: Vec<u64> = []
+    let one: u64 = 1
+    for i in 0..d.nodes.len() {
+        inside.push(false)
+        holds.push(false)
+        size.push(one)
+    }
+    let order: Vec<u32> = []
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        order.push(n)
+        let up = bleedability.arena.parent(d, n)
+        if up != bleedability.types.NONE {
+            let under = inside.get_cloned(up.to_u64()) ?? false
+            inside[n.to_u64()] = under || (bleedability.arena.is_tag(d, up, "table") && d.nodes[up.to_u64()].data_table)
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    // `root` may be detached from the document; walk it as well.
+    if !bleedability.arena.is_inside(d, root, 0) {
+        n = root
+        while n != bleedability.types.NONE {
+            order.push(n)
+            let up = bleedability.arena.parent(d, n)
+            if up != bleedability.types.NONE {
+                let under = inside.get_cloned(up.to_u64()) ?? false
+                inside[n.to_u64()] = under || (bleedability.arena.is_tag(d, up, "table") && d.nodes[up.to_u64()].data_table)
+            }
+            n = bleedability.arena.next_in(d, root, n)
+        }
+    }
+    let k = order.len()
+    while k > 0 {
+        k -= 1
+        let c = order.get_cloned(k) ?? 0
+        let up = bleedability.arena.parent(d, c)
+        if up == bleedability.types.NONE { continue }
+        let own = size.get_cloned(c.to_u64()) ?? 1
+        size[up.to_u64()] += own
+        let held = holds.get_cloned(c.to_u64()) ?? false
+        if held || (bleedability.arena.is_tag(d, c, "table") && d.nodes[c.to_u64()].data_table) { holds[up.to_u64()] = true }
+    }
+    let work: u64 = 0
+    let i = found.len()
+    while i > 0 {
+        i -= 1
+        let node = found.get_cloned(i) ?? bleedability.types.NONE
+        if bleedability.arena.parent(d, node) == bleedability.types.NONE { continue }
+        let at = node.to_u64()
+        if tag == "table" && d.nodes[at].data_table { continue }
+        if inside.get_cloned(at) ?? false { continue }
+        if bleedability.heuristics.has_ancestor(d, node, "code", 3) { continue }
+        if holds.get_cloned(at) ?? false { continue }
+        if bleedability.heuristics.class_weight(d, node, f) >= 0.0 {
+            work += size.get_cloned(at) ?? 1
+            if work > WORK_BUDGET { continue }
+        }
+        if should_remove(d, node, tag, f) { bleedability.arena.detach(mut d, node) }
+    }
+}
+
+/// Whether `textContent.length` is below `limit`, stopping as soon as it is not.
+priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> bool {
+    let total: u64 = 0
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            total += bleedability.arena.js_len(d.nodes[n.to_u64()].text)
+            if total >= limit { return false }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    true
+}
+
+/// _cleanMatchedNodes with the share-element filter of _prepArticle.
+priv fn clean_share(mut d: bleedability.types.Doc, top: u32) {
+    let n = bleedability.arena.next_in(d, top, top)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && bleedability.heuristics.is_share("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}") && text_shorter_than(d, n, 500) {
+            let next = bleedability.arena.next_skip(d, top, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+        } else {
+            n = bleedability.arena.next_in(d, top, n)
+        }
+    }
+}
+
+/// Readability _prepArticle. The title-header check belongs to grabbing (`bleedability.heuristics.header_duplicates_title`).
+pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability.types.Flags, title: str) {
+    clean_styles(mut d, article)
+    mark_data_tables(mut d, article)
+    fix_lazy_images(mut d, article)
+    clean_conditionally(mut d, article, "form", f)
+    clean_conditionally(mut d, article, "fieldset", f)
+    clean_tag(mut d, article, "object")
+    clean_tag(mut d, article, "embed")
+    clean_tag(mut d, article, "footer")
+    clean_tag(mut d, article, "link")
+    clean_tag(mut d, article, "aside")
+    let top = bleedability.arena.first_element(d, article)
+    while top != bleedability.types.NONE {
+        clean_share(mut d, top)
+        top = bleedability.arena.next_element(d, top)
+    }
+    clean_tag(mut d, article, "iframe")
+    clean_tag(mut d, article, "input")
+    clean_tag(mut d, article, "textarea")
+    clean_tag(mut d, article, "select")
+    clean_tag(mut d, article, "button")
+    for h in elements(d, article, "|h1|h2|") {
+        if bleedability.heuristics.class_weight(d, h, f) < 0.0 { bleedability.arena.detach(mut d, h) }
+    }
+    clean_conditionally(mut d, article, "table", f)
+    clean_conditionally(mut d, article, "ul", f)
+    clean_conditionally(mut d, article, "div", f)
+    for h in elements(d, article, "|h1|") {
+        bleedability.arena.set_tag(mut d, h, "h2")
+    }
+    for p in elements(d, article, "|p|") {
+        if !has_any_descendant(d, p, "|img|embed|object|iframe|") && bleedability.heuristics.is_blank_tree(d, p) { bleedability.arena.detach(mut d, p) }
+    }
+    for br in elements(d, article, "|br|") {
+        let next = skip_blank(d, bleedability.arena.next_sibling(d, br))
+        if next != bleedability.types.NONE && bleedability.arena.is_tag(d, next, "p") { bleedability.arena.detach(mut d, br) }
+    }
+    for table in elements(d, article, "|table|") {
+        let body = if bleedability.heuristics.has_single_tag(d, table, "tbody") { bleedability.arena.first_element(d, table) } else { table }
+        if !bleedability.heuristics.has_single_tag(d, body, "tr") { continue }
+        let row = bleedability.arena.first_element(d, body)
+        if !bleedability.heuristics.has_single_tag(d, row, "td") { continue }
+        let cell = bleedability.arena.first_element(d, row)
+        let phrasing = true
+        let c = bleedability.arena.first_child(d, cell)
+        while c != bleedability.types.NONE && phrasing {
+            phrasing = bleedability.heuristics.is_phrasing(d, c)
+            c = bleedability.arena.next_sibling(d, c)
+        }
+        bleedability.arena.set_tag(mut d, cell, if phrasing { "p" } else { "div" })
+        bleedability.arena.replace(mut d, table, cell)
+    }
+}
+
+/// Appends `url` resolved against `base`; `#fragment` stays when the base is the document itself.
+priv fn absolute(base: str, doc_url: str, href: str) -> str {
+    if base == doc_url && href.starts_with("#") { return own(href) }
+    own(bleedability.url.resolve(base, href))
+}
+
+/// The srcset rewrite done with REGEXPS.srcsetUrl.
+priv fn resolve_srcset(base: str, doc_url: str, v: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = v.len()
+    let copied: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if is_ascii_space(v.byte(i)) {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < n && !is_ascii_space(v.byte(end)) { end += 1 }
+        let url_end = end
+        let stop = srcset_tail(v, end)
+        let j = skip_ascii_space(v, end)
+        let digits = j
+        while digits < n && (v.byte(digits) == '.' || (v.byte(digits) >= '0' && v.byte(digits) <= '9')) { digits += 1 }
+        if j > end && digits > j && digits < n && (v.byte(digits) == 'x' || v.byte(digits) == 'w' || v.byte(digits) == 'X' || v.byte(digits) == 'W') && srcset_tail(v, digits + 1) > 0 {
+            stop = srcset_tail(v, digits + 1)
+        }
+        if stop == 0 {
+            let comma = end - 1
+            while comma > i && v.byte(comma) != ',' { comma -= 1 }
+            if comma == i {
+                i = end
+                continue
+            }
+            url_end = comma
+            stop = comma + 1
+        }
+        let before: view str = v[copied..i]
+        out.push_str(before)
+        let link: view str = v[i..url_end]
+        out.push_str(absolute(base, doc_url, "${link}"))
+        let rest: view str = v[url_end..stop]
+        out.push_str(rest)
+        copied = stop
+        i = stop
+    }
+    let tail: view str = v[copied..n]
+    out.push_str(tail)
+    out.to_str() ?? ""
+}
+
+/// Where `\s*(,|$)` starting at `at` ends, or 0 when it does not match.
+priv fn srcset_tail(v: str, at: u64) -> u64 {
+    let i = skip_ascii_space(v, at)
+    if i == v.len() { return i }
+    if v.byte(i) == ',' { return i + 1 }
+    0
+}
+
+/// Readability _fixRelativeUris. Without a document URL only the javascript: links are rewritten.
+priv fn fix_relative_uris(mut d: bleedability.types.Doc, article: u32, doc_url: str) {
+    let base = own(doc_url)
+    if doc_url != "" {
+        for b in elements(d, 0, "|base|") {
+            if bleedability.arena.has_attr(d, b, "href") {
+                let found = own(bleedability.arena.attr(d, b, "href"))
+                base = own(bleedability.url.resolve(doc_url, found))
+                break
+            }
+        }
+    }
+    for link in elements(d, article, "|a|") {
+        let href = own(bleedability.arena.attr(d, link, "href"))
+        if href == "" { continue }
+        if href.starts_with("javascript:") {
+            let only = bleedability.arena.first_child(d, link)
+            if only != bleedability.types.NONE && only == bleedability.arena.last_child(d, link) && bleedability.arena.is_text(d, only) {
+                bleedability.arena.replace(mut d, link, only)
+            } else {
+                let span = bleedability.arena.new_element(mut d, "span")
+                bleedability.arena.move_children(mut d, link, span)
+                bleedability.arena.replace(mut d, link, span)
+            }
+        } else if doc_url != "" {
+            bleedability.arena.set_attr(mut d, link, "href", absolute(base, doc_url, href))
+        }
+    }
+    if doc_url == "" { return }
+    for media in elements(d, article, "|img|picture|figure|video|audio|source|") {
+        for name in "src|poster|srcset".split("|") {
+            let value = own(bleedability.arena.attr(d, media, name))
+            if value == "" { continue }
+            let next = if name == "srcset" { resolve_srcset(base, doc_url, value) } else { absolute(base, doc_url, value) }
+            bleedability.arena.set_attr(mut d, media, name, next)
+        }
+    }
+}
+
+/// Most attributes a collapsed wrapper chain may accumulate on one element.
+priv const MAX_MERGED_ATTRS: u64 = 256
+
+/// Readability _simplifyNestedElements; `article` itself is never touched.
+priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) {
+    let node = bleedability.arena.next_in(d, article, article)
+    while node != bleedability.types.NONE {
+        if (bleedability.arena.is_tag(d, node, "div") || bleedability.arena.is_tag(d, node, "section")) && !bleedability.arena.attr(d, node, "id").starts_with("readability") {
+            if bleedability.heuristics.is_empty_element(d, node) {
+                let next = bleedability.arena.next_skip(d, article, node)
+                bleedability.arena.detach(mut d, node)
+                node = next
+                continue
+            }
+            if bleedability.heuristics.has_single_tag(d, node, "div") || bleedability.heuristics.has_single_tag(d, node, "section") {
+                let child = bleedability.arena.first_element(d, node)
+                for i in 0..d.nodes[node.to_u64()].attrs.len() {
+                    let name = d.nodes[node.to_u64()].attrs[i].name.clone()
+                    let value = d.nodes[node.to_u64()].attrs[i].value.clone()
+                    if d.nodes[child.to_u64()].attrs.len() < MAX_MERGED_ATTRS { bleedability.arena.set_attr(mut d, child, name, value) }
+                }
+                bleedability.arena.replace(mut d, node, child)
+                node = child
+                continue
+            }
+        }
+        node = bleedability.arena.next_in(d, article, node)
+    }
+}
+
+/// Readability _cleanClasses, also keeping code-language classes on pre and code.
+priv fn clean_classes(mut d: bleedability.types.Doc, article: u32) {
+    let n = article
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && bleedability.arena.has_attr(d, n, "class") {
+            let code = bleedability.arena.is_tag(d, n, "pre") || bleedability.arena.is_tag(d, n, "code")
+            let kept = std.bytes.Bytes.new()
+            let value = own(bleedability.arena.attr(d, n, "class"))
+            for word in value.split_whitespace() {
+                if word == "page" || (code && (word.starts_with("language-") || word.starts_with("lang-"))) {
+                    if !kept.is_empty() { kept.push_byte(' ') }
+                    kept.push_str(word)
+                }
+            }
+            if kept.is_empty() { bleedability.arena.remove_attr(mut d, n, "class") } else { bleedability.arena.set_attr(mut d, n, "class", kept.to_str() ?? "") }
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+}
+
+priv fn is_safe_link(value: str, image: bool) -> bool {
+    if html.is_safe_url(value) { return true }
+    if !image { return false }
+    let i: u64 = 0
+    while i < value.len() && value.byte(i) <= 32 { i += 1 }
+    let rest: view str = value[i..value.len()]
+    let l = bleedability.heuristics.lower(rest)
+    l.starts_with("data:image/") && !l.starts_with("data:image/svg")
+}
+
+/// Checks every candidate URL of a srcset, split the way browsers split it.
+priv fn is_safe_srcset(v: str, image: bool) -> bool {
+    let n = v.len()
+    let i: u64 = 0
+    while i < n {
+        if is_ascii_space(v.byte(i)) || v.byte(i) == ',' {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < n && !is_ascii_space(v.byte(end)) { end += 1 }
+        let last = end
+        while last > i && v.byte(last - 1) == ',' { last -= 1 }
+        let link: view str = v[i..last]
+        if !is_safe_link(link, image) { return false }
+        i = end
+        if last == end {
+            while i < n && v.byte(i) != ',' { i += 1 }
+        }
+    }
+    true
+}
+
+priv fn is_safe_attr(tag: str, name: str, value: str) -> bool {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= 32 || b == '"' || b == '\'' || b == '<' || b == '>' || b == '/' || b == '=' { return false }
+    }
+    let key = bleedability.heuristics.lower(name)
+    if key.starts_with("on") || key == "srcdoc" || key == "ping" { return false }
+    if key == "srcset" || key == "imagesrcset" { return is_safe_srcset(value, tag == "img") }
+    if "|href|src|poster|action|formaction|xlink:href|data|cite|background|".contains("|${key}|") && !key.contains("|") { return is_safe_link(value, tag == "img" && key == "src") }
+    true
+}
+
+/// Removes active content; applies whether or not there is a base URL.
+priv fn sanitize(mut d: bleedability.types.Doc, article: u32) {
+    // SVG animation elements can rewrite an href to a script URL, so they go too.
+    remove_all(mut d, article, "|script|style|noscript|template|link|meta|base|animate|animatemotion|animatetransform|set|")
+    let n = article
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) {
+            let tag = d.nodes[n.to_u64()].tag.clone()
+            d.nodes[n.to_u64()].attrs.retain({ a => is_safe_attr(tag, a.name, a.value) })
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+}
+
+priv fn drop_images(mut d: bleedability.types.Doc, article: u32) {
+    remove_all(mut d, article, "|img|picture|")
+    let figures = elements(d, article, "|figure|")
+    let i = figures.len()
+    while i > 0 {
+        i -= 1
+        let figure = figures.get_cloned(i) ?? bleedability.types.NONE
+        if bleedability.heuristics.is_blank_tree(d, figure) && !has_any_descendant(d, figure, "|video|audio|iframe|embed|object|svg|math|canvas|table|") { bleedability.arena.detach(mut d, figure) }
+    }
+}
+
 /// Readability _postProcessContent (URIs, nested elements, classes) plus unsafe markup removal.
-pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedability.types.Options) {}
+pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedability.types.Options) {
+    fix_relative_uris(mut d, article, opts.url)
+    simplify_nested(mut d, article)
+    clean_classes(mut d, article)
+    sanitize(mut d, article)
+    if !opts.keep_images { drop_images(mut d, article) }
+}

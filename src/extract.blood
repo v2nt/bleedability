@@ -1,4 +1,107 @@
 namespace bleedability.extract
 
 /// Runs the whole pipeline with Readability's retry flags.
-pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article { bleedability.types.Article {} }
+pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
+    let d = bleedability.dom.parse(src)
+    let meta = bleedability.metadata.read(d)
+    let lang = html_lang(d)
+    if lang.is_empty() { lang = meta.lang.clone() }
+    let out = bleedability.types.Article {
+        title: meta.title.clone(),
+        byline: meta.byline.clone(),
+        site_name: meta.site_name.clone(),
+        published_time: meta.published_time.clone(),
+        excerpt: meta.excerpt.clone(),
+        lang,
+        dir: meta.dir.clone(),
+    }
+    if opts.metadata_only {
+        out.ok = true
+        return out
+    }
+    bleedability.clean.prep_document(mut d)
+
+    let flags = bleedability.types.Flags {}
+    let byline = meta.byline.clone()
+    let dir = ""
+    let best = bleedability.arena.new_doc()
+    let best_article = bleedability.types.NONE
+    let best_len: u64 = 0
+    loop (attempt: u64 = 0) {
+        let g = bleedability.score.grab(mut d, flags, meta.title, byline)
+        if g.article == bleedability.types.NONE { break }
+        byline = g.byline.clone()
+        dir = g.dir.clone()
+        let len = bleedability.arena.js_len(bleedability.arena.inner_text(d, g.article))
+        let enough = len >= opts.char_threshold
+        if enough || len > best_len {
+            best = d
+            best_article = g.article
+            best_len = len
+            d = bleedability.arena.new_doc()
+        }
+        if enough { break }
+        if flags.strip_unlikely {
+            flags.strip_unlikely = false
+        } else if flags.weight_classes {
+            flags.weight_classes = false
+        } else if flags.clean_conditionally {
+            flags.clean_conditionally = false
+        } else {
+            break
+        }
+        // Every attempt starts from an unmodified prepared document.
+        d = bleedability.dom.parse(src)
+        bleedability.clean.prep_document(mut d)
+        continue(attempt + 1)
+    }
+    if best_article == bleedability.types.NONE { return out }
+
+    bleedability.clean.post_process(mut best, best_article, opts)
+    if out.excerpt.is_empty() {
+        let paragraphs = bleedability.arena.by_tag(best, best_article, "p")
+        if !paragraphs.is_empty() { out.excerpt = bleedability.score.js_trim(bleedability.arena.text_content(best, paragraphs[0])) }
+    }
+    if out.byline.is_empty() { out.byline = byline }
+    if !dir.is_empty() { out.dir = dir }
+    out.text_content = bleedability.arena.text_content(best, best_article)
+    out.length = bleedability.arena.js_len(out.text_content)
+    out.reading_time_min = reading_time(out.text_content)
+    out.content = bleedability.serialize_html.render(best, best_article)
+    out.markdown = bleedability.serialize_md.render(best, best_article, opts)
+    out.text = bleedability.serialize_text.render(best, best_article)
+    out.ok = true
+    out
+}
+
+priv fn html_lang(d: bleedability.types.Doc) -> str {
+    let c = bleedability.arena.first_element(d, 0)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.tag_of(d, c) == "html" { return bleedability.arena.attr(d, c, "lang").to_owned() }
+        c = bleedability.arena.next_element(d, c)
+    }
+    ""
+}
+
+priv fn is_cjk(c: u32) -> bool {
+    (c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff)
+}
+
+/// Minutes at 200 words (or 400 CJK characters) per minute, rounded up.
+pub fn reading_time(text: str) -> u64 {
+    let words: u64 = 0
+    let cjk: u64 = 0
+    let in_word = false
+    for c in text.chars() {
+        if is_cjk(c) {
+            cjk += 1
+            in_word = false
+        } else if bleedability.arena.is_space(c) {
+            in_word = false
+        } else if !in_word {
+            words += 1
+            in_word = true
+        }
+    }
+    (words * 2 + cjk + 399) / 400
+}

@@ -1,3 +1,127 @@
 namespace bleedability.serialize_html
 
-pub fn render(d: bleedability.types.Doc, root: u32) -> str { "" }
+/// `innerHTML`-style serialisation of `root`'s children, safe against hostile names and text.
+pub fn render(d: bleedability.types.Doc, root: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = bleedability.arena.first_child(d, root)
+    while n != bleedability.types.NONE {
+        let descend = open(d, n, mut out)
+        if descend && bleedability.arena.first_child(d, n) != bleedability.types.NONE {
+            n = bleedability.arena.first_child(d, n)
+            continue
+        }
+        if descend { close(d, n, mut out) }
+        while bleedability.arena.next_sibling(d, n) == bleedability.types.NONE && bleedability.arena.parent(d, n) != root {
+            n = bleedability.arena.parent(d, n)
+            close(d, n, mut out)
+        }
+        n = bleedability.arena.next_sibling(d, n)
+    }
+    out.to_str() ?? ""
+}
+
+/// Writes text or a start tag; returns whether the node's children and `close` are wanted.
+priv fn open(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) -> bool {
+    let i = n.to_u64()
+    if bleedability.arena.is_text(d, n) {
+        escape(d.nodes[i].text, mut out)
+        return false
+    }
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    if tag == "script" || tag == "style" { return false }
+    if !named(tag) { return true }
+    out.push_byte(60)
+    out.push_str(tag)
+    for k in 0..d.nodes[i].attrs.len() {
+        if !keep_attr(d.nodes[i].attrs[k].name, d.nodes[i].attrs[k].value) { continue }
+        out.push_byte(32)
+        out.push_str(d.nodes[i].attrs[k].name)
+        out.push_str("=\"")
+        escape(d.nodes[i].attrs[k].value, mut out)
+        out.push_byte(34)
+    }
+    out.push_byte(62)
+    if is_void(tag) { return false }
+    if tag == "pre" || tag == "textarea" || tag == "listing" {
+        let c = bleedability.arena.first_child(d, n)
+        if c != bleedability.types.NONE && bleedability.arena.is_text(d, c) && d.nodes[c.to_u64()].text.len() > 0 {
+            if d.nodes[c.to_u64()].text.byte(0) == 10 { out.push_byte(10) }
+        }
+    }
+    true
+}
+
+priv fn close(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) {
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    if !named(tag) || is_void(tag) { return }
+    out.push_str("</")
+    out.push_str(tag)
+    out.push_byte(62)
+}
+
+/// Whether `tag` can be written as markup; other elements are unwrapped.
+priv fn named(tag: str) -> bool {
+    if tag.len() == 0 || tag == "plaintext" { return false }
+    for i in 0..tag.len() {
+        let c = tag.byte(i)
+        let letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c >= 128
+        if letter { continue }
+        if i == 0 { return false }
+        if !((c >= 48 && c <= 57) || c == 45 || c == 95 || c == 58 || c == 46) { return false }
+    }
+    true
+}
+
+priv fn is_void(tag: str) -> bool {
+    match tag {
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" => true,
+        "link" | "meta" | "source" | "track" | "wbr" | "param" | "keygen" => true,
+        _ => false,
+    }
+}
+
+priv fn keep_attr(name: str, value: str) -> bool {
+    if !html.is_valid_attr_name(name) || name.contains("<") { return false }
+    if name.len() >= 2 && (name.byte(0) | 32) == 111 && (name.byte(1) | 32) == 110 { return false }
+    if name == "srcdoc" { return false }
+    match name {
+        "href" | "src" | "action" | "formaction" | "xlink:href" | "data" => !script_url(value),
+        _ => true,
+    }
+}
+
+/// Whether a URL runs script once a browser drops its controls and spaces.
+pub fn script_url(url: str) -> bool {
+    let head = std.bytes.Bytes.new()
+    for i in 0..url.len() {
+        let c = url.byte(i)
+        if c <= 32 { continue }
+        if c >= 65 && c <= 90 { head.push_byte(c + 32) } else { head.push_byte(c) }
+        if head.len() >= 14 { break }
+    }
+    let h: str = head.to_str() ?? ""
+    h.starts_with("javascript:") || h.starts_with("vbscript:") || h.starts_with("data:text/html")
+}
+
+/// `html` escaping plus `innerHTML`'s `&nbsp;`, and `&#13;` so CR survives a reparse.
+priv fn escape(s: str, mut out: std.bytes.Bytes) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let nbsp = s.byte(i) == 194 && i + 1 < s.len() && s.byte(i + 1) == 160
+        if nbsp || s.byte(i) == 13 {
+            html.escape_text_into(s[from..i], mut out)
+            if nbsp {
+                out.push_str("&nbsp;")
+                i += 2
+            } else {
+                out.push_str("&#13;")
+                i += 1
+            }
+            from = i
+        } else {
+            i += 1
+        }
+    }
+    html.escape_text_into(s[from..s.len()], mut out)
+}

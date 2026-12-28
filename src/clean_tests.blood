@@ -1,0 +1,174 @@
+namespace bleedability.clean
+
+priv fn el(mut d: bleedability.types.Doc, p: u32, tag: str) -> u32 {
+    let n = bleedability.arena.new_element(mut d, tag)
+    bleedability.arena.append(mut d, p, n)
+    n
+}
+
+priv fn tx(mut d: bleedability.types.Doc, p: u32, s: str) -> u32 {
+    let n = bleedability.arena.new_text(mut d, s)
+    bleedability.arena.append(mut d, p, n)
+    n
+}
+
+priv fn count(d: bleedability.types.Doc, tag: str) -> u64 { bleedability.arena.by_tag(d, 0, tag).len() }
+
+priv fn link(mut d: bleedability.types.Doc, p: u32, href: str) -> u32 {
+    let a = el(mut d, p, "a")
+    bleedability.arena.set_attr(mut d, a, "href", href)
+    let _ = tx(mut d, a, "go")
+    a
+}
+
+test "prep_document unwraps noscript images, replaces br chains and font" {
+    let d = bleedability.arena.new_doc()
+    let body = el(mut d, 0, "body")
+    let lazy = el(mut d, body, "img")
+    bleedability.arena.set_attr(mut d, lazy, "src", "spinner.gif")
+    bleedability.arena.set_attr(mut d, lazy, "data-x", "real.jpg")
+    let ns = el(mut d, body, "noscript")
+    let real = el(mut d, ns, "img")
+    bleedability.arena.set_attr(mut d, real, "src", "a.jpg")
+    let _ = el(mut d, body, "script")
+    let _ = el(mut d, body, "style")
+    let font = el(mut d, body, "font")
+    let _ = el(mut d, font, "br")
+    let _ = tx(mut d, font, " ")
+    let _ = el(mut d, font, "br")
+    let _ = tx(mut d, font, "para")
+    let _ = el(mut d, font, "br")
+    prep_document(mut d)
+    assert count(d, "noscript") == 0 && count(d, "script") == 0 && count(d, "style") == 0
+    assert count(d, "font") == 0 && count(d, "br") == 0 && count(d, "p") == 1
+    assert count(d, "img") == 1
+    assert bleedability.arena.attr(d, real, "data-x") == "real.jpg"
+    assert bleedability.arena.attr(d, real, "data-old-src") == "spinner.gif"
+}
+
+test "prep_article strips junk, keeps videos, unwraps single cell tables" {
+    let d = bleedability.arena.new_doc()
+    let art = el(mut d, 0, "div")
+    let top = el(mut d, art, "div")
+    let share = el(mut d, top, "div")
+    bleedability.arena.set_attr(mut d, share, "class", "share")
+    let _ = tx(mut d, share, "tweet")
+    let h = el(mut d, top, "h1")
+    let _ = tx(mut d, h, "Title")
+    let bad = el(mut d, top, "h2")
+    bleedability.arena.set_attr(mut d, bad, "class", "sidebar")
+    let _ = el(mut d, top, "p")
+    let video = el(mut d, top, "iframe")
+    bleedability.arena.set_attr(mut d, video, "src", "https://youtube.com/embed/1")
+    let _ = el(mut d, top, "iframe")
+    let _ = el(mut d, top, "aside")
+    let table = el(mut d, top, "table")
+    let tbody = el(mut d, table, "tbody")
+    let tr = el(mut d, tbody, "tr")
+    let td = el(mut d, tr, "td")
+    bleedability.arena.set_attr(mut d, td, "width", "5")
+    let _ = tx(mut d, td, "one, two, three, four, five, six, seven, eight, nine, ten, eleven")
+    prep_article(mut d, art, bleedability.types.Flags { clean_conditionally: false }, "Title")
+    assert bleedability.arena.parent(d, share) == bleedability.types.NONE
+    assert bleedability.arena.parent(d, bad) == bleedability.types.NONE
+    assert bleedability.arena.is_tag(d, h, "h2") && count(d, "iframe") == 1 && count(d, "aside") == 0
+    assert count(d, "table") == 0 && bleedability.arena.is_tag(d, td, "p") && !bleedability.arena.has_attr(d, td, "width")
+}
+
+test "conditional cleaning drops link lists and keeps data tables" {
+    let d = bleedability.arena.new_doc()
+    let art = el(mut d, 0, "div")
+    let junk = el(mut d, art, "div")
+    let _ = link(mut d, junk, "/x")
+    let table = el(mut d, art, "table")
+    bleedability.arena.set_attr(mut d, table, "summary", "s")
+    let tr = el(mut d, table, "tr")
+    let td = el(mut d, tr, "td")
+    let inner = el(mut d, td, "div")
+    let _ = link(mut d, inner, "/y")
+    let _ = el(mut d, tr, "td")
+    let ad = el(mut d, art, "div")
+    let _ = tx(mut d, ad, "Advertisement")
+    prep_article(mut d, art, bleedability.types.Flags {}, "")
+    assert bleedability.arena.parent(d, junk) == bleedability.types.NONE
+    assert bleedability.arena.parent(d, ad) == bleedability.types.NONE
+    assert bleedability.arena.parent(d, inner) == td && count(d, "table") == 1
+}
+
+test "lazy images gain src and srcset" {
+    let d = bleedability.arena.new_doc()
+    let art = el(mut d, 0, "div")
+    let img = el(mut d, art, "img")
+    bleedability.arena.set_attr(mut d, img, "src", "data:image/gif;base64,AAAA")
+    bleedability.arena.set_attr(mut d, img, "data-src", "real.png")
+    let fig = el(mut d, art, "figure")
+    bleedability.arena.set_attr(mut d, fig, "data-set", "a.jpg 2x")
+    fix_lazy_images(mut d, art)
+    assert bleedability.arena.attr(d, img, "src") == "real.png"
+    assert count(d, "img") == 2
+    assert bleedability.arena.attr(d, bleedability.arena.first_element(d, fig), "srcset") == "a.jpg 2x"
+}
+
+test "post_process removes active content without a base url" {
+    let d = bleedability.arena.new_doc()
+    let art = el(mut d, 0, "div")
+    let bad = ["JaVa\tScript:alert(1)", "  javascript:alert(1)", "vbscript:x", "data:text/html,<script>", "data:image/png;base64,AA", "java\nscript:1"]
+    let links: Vec<u32> = []
+    for href in bad { links.push(link(mut d, art, href)) }
+    let good = link(mut d, art, "mailto:a@b.c")
+    let img = el(mut d, art, "img")
+    bleedability.arena.set_attr(mut d, img, "src", "DATA:image/png;base64,AA")
+    bleedability.arena.set_attr(mut d, img, "onerror", "alert(1)")
+    bleedability.arena.set_attr(mut d, img, "srcset", "a.png 1x, javascript:alert(1) 2x")
+    let svg = el(mut d, art, "img")
+    bleedability.arena.set_attr(mut d, svg, "src", "data:image/svg+xml,<svg>")
+    let frame = el(mut d, art, "iframe")
+    bleedability.arena.set_attr(mut d, frame, "srcdoc", "<script>")
+    let _ = el(mut d, art, "script")
+    let _ = el(mut d, art, "meta")
+    post_process(mut d, art, bleedability.types.Options {})
+    for a in links { assert !bleedability.arena.has_attr(d, a, "href") }
+    assert bleedability.arena.has_attr(d, good, "href") && bleedability.arena.has_attr(d, img, "src")
+    assert !bleedability.arena.has_attr(d, img, "onerror") && !bleedability.arena.has_attr(d, img, "srcset")
+    assert !bleedability.arena.has_attr(d, svg, "src") && !bleedability.arena.has_attr(d, frame, "srcdoc")
+    assert count(d, "script") == 0 && count(d, "meta") == 0
+}
+
+test "post_process rewrites script links, nesting, classes and images" {
+    let d = bleedability.arena.new_doc()
+    let art = el(mut d, 0, "div")
+    let _ = link(mut d, art, "javascript:void(0)")
+    let outer = el(mut d, art, "div")
+    bleedability.arena.set_attr(mut d, outer, "id", "keep")
+    let inner = el(mut d, outer, "div")
+    let code = el(mut d, inner, "code")
+    bleedability.arena.set_attr(mut d, code, "class", "page language-rust other")
+    let fig = el(mut d, art, "figure")
+    let _ = el(mut d, fig, "img")
+    let _ = el(mut d, art, "section")
+    post_process(mut d, art, bleedability.types.Options { keep_images: false })
+    assert count(d, "a") == 0 && count(d, "img") == 0 && count(d, "figure") == 0 && count(d, "section") == 0
+    assert bleedability.arena.parent(d, inner) == art && bleedability.arena.attr(d, inner, "id") == "keep"
+    assert bleedability.arena.attr(d, code, "class") == "page language-rust"
+}
+
+test "srcset rewriting keeps descriptors and separators" {
+    assert resolve_srcset("", "", "") == ""
+    assert srcset_tail("a ,", 1) == 3
+    assert is_safe_srcset("data:image/png;base64,AA 1x, b.png 2x", true)
+    assert !is_safe_srcset("a.png,  vbscript:x", true)
+    assert looks_like_src(" a.webp?x ") && !looks_like_src(".png") && !looks_like_srcset("a.png")
+}
+
+test "post_process resolves against base href" {
+    let d = bleedability.arena.new_doc()
+    let base = el(mut d, 0, "base")
+    bleedability.arena.set_attr(mut d, base, "href", "/dir/")
+    let art = el(mut d, 0, "div")
+    let a = link(mut d, art, "p.html")
+    let img = el(mut d, art, "img")
+    bleedability.arena.set_attr(mut d, img, "srcset", "a.png 1x, b.png 2x")
+    post_process(mut d, art, bleedability.types.Options { url: "https://e.com/x" })
+    assert bleedability.arena.attr(d, a, "href") == "https://e.com/dir/p.html"
+    assert bleedability.arena.attr(d, img, "srcset") == "https://e.com/dir/a.png 1x, https://e.com/dir/b.png 2x"
+}

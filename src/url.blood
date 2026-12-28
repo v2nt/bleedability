@@ -1,7 +1,319 @@
+/// A WHATWG-style URL resolver covering what `new URL(href, base).href` does for web links.
+///
+/// Gaps: non-ASCII hosts are left as written (no IDNA/punycode), hosts are not percent-decoded,
+/// and IPv4 and IPv6 literals are not canonicalised.
 namespace bleedability.url
 
 /// Resolves `href` against `base` like the WHATWG URL parser; returns `href` unchanged when it cannot.
-pub fn resolve(base: str, href: str) -> str { href.clone() }
+pub fn resolve(base: str, href: str) -> str {
+    let r = clean(href)
+    let k = scheme_len(r)
+    let b = clean(base)
+    let bk = scheme_len(b)
+    let base_scheme: str = if bk > 0 { lower(b[0..bk]) } else { "" }
+    if k > 0 {
+        let scheme = lower(r[0..k])
+        let rest: view str = r[k + 1..r.len()]
+        if !is_special(scheme) { return opaque(scheme, rest) }
+        let relative = scheme == base_scheme && !(rest.len() >= 2 && is_slash(rest.byte(0)) && is_slash(rest.byte(1)))
+        if !relative {
+            let a = absolute(scheme, rest)
+            return if a.is_empty() { href.clone() } else { a }
+        }
+        let out = join(b, base_scheme, rest)
+        return if out.is_empty() { href.clone() } else { out }
+    }
+    if bk == 0 { return href.clone() }
+    if !is_special(base_scheme) {
+        if !r.starts_with("#") { return href.clone() }
+        let cut = b.find("#") ?? b.len()
+        let out = std.bytes.Bytes.new()
+        out.push_str(b[0..cut])
+        encode(mut out, r, 1)
+        return out.to_str() ?? href.clone()
+    }
+    let out = join(b, base_scheme, r)
+    if out.is_empty() { href.clone() } else { out }
+}
 
 /// Whether `s` parses as an absolute URL.
-pub fn is_absolute(s: str) -> bool { false }
+pub fn is_absolute(s: str) -> bool {
+    let r = clean(s)
+    let k = scheme_len(r)
+    if k == 0 { return false }
+    let scheme = lower(r[0..k])
+    if !is_special(scheme) { return true }
+    !absolute(scheme, r[k + 1..r.len()]).is_empty()
+}
+
+/// Strips outer C0-or-space and every tab and newline.
+priv fn clean(s: str) -> str {
+    let a: u64 = 0
+    let z: u64 = s.len()
+    while a < z && s.byte(a) <= 32 { a += 1 }
+    while z > a && s.byte(z - 1) <= 32 { z -= 1 }
+    let out = std.bytes.Bytes.with_capacity(z - a)
+    for i in a..z {
+        let c = s.byte(i)
+        if c != 9 && c != 10 && c != 13 { out.push_byte(c) }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn scheme_len(s: str) -> u64 {
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == ':' { return i }
+        let alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        let other = (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'
+        if !alpha && !(i > 0 && other) { return 0 }
+    }
+    0
+}
+
+priv fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    out.to_str() ?? ""
+}
+
+priv fn is_special(s: str) -> bool { s == "http" || s == "https" || s == "ws" || s == "wss" || s == "ftp" || s == "file" }
+
+priv fn is_slash(c: u8) -> bool { c == '/' || c == '\\' }
+
+priv fn default_port(scheme: str) -> u64 {
+    if scheme == "http" || scheme == "ws" { 80 } else if scheme == "https" || scheme == "wss" { 443 } else if scheme == "ftp" { 21 } else { 65536 }
+}
+
+/// Percent-encode sets: 0 C0, 1 fragment, 2 query, 3 special query, 4 path, 5 userinfo.
+priv fn must_encode(c: u8, set: u8) -> bool {
+    if c < 32 || c > 126 { return true }
+    if set == 0 { return false }
+    if c == 32 || c == '"' || c == '<' || c == '>' { return true }
+    if set == 1 { return c == '`' }
+    if c == '#' { return true }
+    if set == 2 { return false }
+    if set == 3 { return c == '\'' }
+    if c == '?' || c == '`' || c == '{' || c == '}' || c == '^' { return true }
+    if set == 4 { return false }
+    c == '/' || c == ':' || c == ';' || c == '=' || c == '@' || c == '[' || c == '\\' || c == ']' || c == '|'
+}
+
+priv fn encode(mut out: std.bytes.Bytes, s: str, set: u8) {
+    let hex = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if must_encode(c, set) {
+            out.push_byte('%')
+            out.push_byte(hex.byte((c / 16).to_u64()))
+            out.push_byte(hex.byte((c % 16).to_u64()))
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+
+/// Opaque and other non-special schemes: kept, with only the required escapes.
+priv fn opaque(scheme: str, rest: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(scheme)
+    out.push_byte(':')
+    let h = rest.find("#") ?? rest.len()
+    let head: view str = rest[0..h]
+    let q = head.find("?") ?? h
+    encode(mut out, head[0..q], 0)
+    if q < h {
+        out.push_byte('?')
+        encode(mut out, head[q + 1..h], 2)
+    }
+    if h < rest.len() {
+        out.push_byte('#')
+        encode(mut out, rest[h + 1..rest.len()], 1)
+    }
+    out.to_str() ?? ""
+}
+
+/// Parses what follows `scheme:` of a special URL; empty when invalid.
+priv fn absolute(scheme: str, rest: str) -> str {
+    let n = rest.len()
+    let a: u64 = 0
+    while a < n && is_slash(rest.byte(a)) { a += 1 }
+    if scheme == "file" { a = if n >= 2 && is_slash(rest.byte(0)) && is_slash(rest.byte(1)) { 2 } else { 0 } }
+    let z = a
+    while z < n && !is_slash(rest.byte(z)) && rest.byte(z) != '?' && rest.byte(z) != '#' { z += 1 }
+    let origin = authority(scheme, rest[a..z])
+    if origin.is_empty() { return "" }
+    let out = std.bytes.Bytes.new()
+    out.push_str(origin)
+    let none: Vec<str> = Vec.new()
+    tail(mut out, move none, rest[z..n])
+    out.to_str() ?? ""
+}
+
+/// Serialises `scheme://[user[:password]@]host[:port]`; empty when invalid.
+priv fn authority(scheme: str, auth: str) -> str {
+    let n = auth.len()
+    let start: u64 = 0
+    for i in 0..n {
+        if auth.byte(i) == '@' { start = i + 1 }
+    }
+    let host_end = n
+    let bracket = false
+    let i = start
+    while i < n {
+        let c = auth.byte(i)
+        if c == '[' { bracket = true }
+        if c == ']' { bracket = false }
+        if c == ':' && !bracket {
+            host_end = i
+            break
+        }
+        i += 1
+    }
+    let host = lower(auth[start..host_end])
+    if host.is_empty() && scheme != "file" { return "" }
+    let v6 = host.starts_with("[")
+    if v6 && !host.ends_with("]") { return "" }
+    for j in 0..host.len() {
+        let c = host.byte(j)
+        if c <= 32 || c == 127 || c == '<' || c == '>' || c == '^' || c == '|' || c == '%' { return "" }
+        if !v6 && (c == '[' || c == ']' || c == ':') { return "" }
+    }
+    let port: u64 = 65536
+    if host_end + 1 < n {
+        port = 0
+        for j in host_end + 1..n {
+            let c = auth.byte(j)
+            if c < '0' || c > '9' { return "" }
+            port = port * 10 + (c - '0').to_u64()
+            if port > 65535 { return "" }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(scheme)
+    out.push_str("://")
+    if start > 1 {
+        let user: view str = auth[0..start - 1]
+        let colon = user.find(":") ?? user.len()
+        let name: view str = user[0..colon]
+        let pass: view str = if colon < user.len() { user[colon + 1..user.len()] } else { user[0..0] }
+        encode(mut out, name, 5)
+        if !pass.is_empty() {
+            out.push_byte(':')
+            encode(mut out, pass, 5)
+        }
+        if !name.is_empty() || !pass.is_empty() { out.push_byte('@') }
+    }
+    if !(scheme == "file" && host == "localhost") { out.push_str(host) }
+    if port < 65536 && port != default_port(scheme) {
+        out.push_byte(':')
+        out.push_u64(port)
+    }
+    out.to_str() ?? ""
+}
+
+/// Resolves a scheme-less reference against a special base; empty when either is invalid.
+priv fn join(base: str, scheme: str, r: str) -> str {
+    let n = r.len()
+    if n >= 2 && is_slash(r.byte(0)) && is_slash(r.byte(1)) { return absolute(scheme, r) }
+    let rest: view str = base[scheme.len() + 1..base.len()]
+    let m = rest.len()
+    let a: u64 = 0
+    while a < m && is_slash(rest.byte(a)) { a += 1 }
+    let z = a
+    while z < m && !is_slash(rest.byte(z)) && rest.byte(z) != '?' && rest.byte(z) != '#' { z += 1 }
+    let origin = authority(scheme, rest[a..z])
+    if origin.is_empty() { return "" }
+    let h = z
+    while h < m && rest.byte(h) != '#' { h += 1 }
+    let q = z
+    while q < h && rest.byte(q) != '?' { q += 1 }
+    let out = std.bytes.Bytes.new()
+    out.push_str(origin)
+    let segs: Vec<str> = Vec.new()
+    let path: view str = rest[z..q]
+    if n > 0 && is_slash(r.byte(0)) {
+        tail(mut out, move segs, r)
+    } else if n == 0 || r.byte(0) == '?' || r.byte(0) == '#' {
+        walk(mut segs, path)
+        write_path(mut out, segs)
+        if n == 0 || r.byte(0) == '#' {
+            if q < h {
+                out.push_byte('?')
+                encode(mut out, rest[q + 1..h], 3)
+            }
+        }
+        suffix(mut out, r)
+    } else {
+        walk(mut segs, path)
+        let _ = segs.pop() ?? ""
+        tail(mut out, move segs, r)
+    }
+    out.to_str() ?? ""
+}
+
+/// Appends the normalised path of `r` on top of `segs`, then its query and fragment.
+priv fn tail(mut out: std.bytes.Bytes, move segs: Vec<str>, r: str) {
+    let n = r.len()
+    let p: u64 = 0
+    while p < n && r.byte(p) != '?' && r.byte(p) != '#' { p += 1 }
+    let stack = segs
+    walk(mut stack, r[0..p])
+    write_path(mut out, stack)
+    suffix(mut out, r[p..n])
+}
+
+/// Writes `?query#fragment`, where `s` is empty or starts at either mark.
+priv fn suffix(mut out: std.bytes.Bytes, s: str) {
+    let h = s.find("#") ?? s.len()
+    if h > 0 && s.byte(0) == '?' {
+        out.push_byte('?')
+        encode(mut out, s[1..h], 3)
+    }
+    if h < s.len() {
+        out.push_byte('#')
+        encode(mut out, s[h + 1..s.len()], 1)
+    }
+}
+
+priv fn write_path(mut out: std.bytes.Bytes, segs: Vec<str>) {
+    if segs.is_empty() { out.push_byte('/') }
+    for i in 0..segs.len() {
+        out.push_byte('/')
+        encode(mut out, segs[i], 4)
+    }
+}
+
+/// Splits a path on slashes into `segs`, applying dot segments. A leading slash is a separator.
+priv fn walk(mut segs: Vec<str>, path: str) {
+    let n = path.len()
+    if n == 0 { return }
+    let a: u64 = if is_slash(path.byte(0)) { 1 } else { 0 }
+    let i = a
+    while i <= n {
+        if i == n || is_slash(path.byte(i)) {
+            let s: view str = path[a..i]
+            let d = dots(s)
+            if d == 2 { let _ = segs.pop() ?? "" }
+            if d == 0 {
+                segs.push(s.to_owned())
+            } else if i == n {
+                segs.push("")
+            }
+            a = i + 1
+        }
+        i += 1
+    }
+}
+
+/// 1 for a `.` segment, 2 for `..` (either may be written `%2e`), else 0.
+priv fn dots(s: str) -> u64 {
+    if s.is_empty() || s.len() > 6 { return 0 }
+    let t = lower(s)
+    if t == "." || t == "%2e" { return 1 }
+    if t == ".." || t == ".%2e" || t == "%2e." || t == "%2e%2e" { return 2 }
+    0
+}

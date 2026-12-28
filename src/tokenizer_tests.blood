@@ -1,0 +1,10 @@
+namespace bleedability.tokenizer_tests
+
+test "first_duplicate_attribute_wins" {
+    let x = bleedability.tokenizer.lexer("<A X=1 y x=2 z=&amp;>")
+    let t = bleedability.tokenizer.next(mut x, false)
+    assert(t.name == "a")
+    assert(t.attrs.len() == 3)
+    assert(t.attrs[0].value == "1")
+    assert(t.attrs[2].value == "&")
+}

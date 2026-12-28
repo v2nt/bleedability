@@ -7,5 +7,395 @@ pub struct Grab {
     pub dir: str = ""
 }
 
-/// One attempt of Readability _grabArticle on a prepared document (no retry; calls clean.prep_article).
-pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str) -> Grab { Grab {} }
+/// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str) -> Grab {
+    let page = body_of(d)
+    if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
+    let found = byline.clone()
+    let to_score = select(mut d, f, title, mut found)
+    let candidates = score_elements(mut d, f, to_score)
+    let top_list = rank(mut d, candidates)
+
+    let top = if top_list.is_empty() { bleedability.types.NONE } else { top_list[0] }
+    let synthetic = top == bleedability.types.NONE || bleedability.arena.tag_of(d, top) == "body"
+    if synthetic {
+        top = bleedability.arena.new_element(mut d, "div")
+        bleedability.arena.move_children(mut d, page, top)
+        bleedability.arena.append(mut d, page, top)
+        initialize(mut d, top, f)
+    } else {
+        top = promote(mut d, f, top, top_list)
+    }
+
+    let holder = bleedability.arena.parent(d, top)
+    let article = bleedability.arena.new_element(mut d, "div")
+    merge_siblings(mut d, holder, top, article)
+    bleedability.clean.prep_article(mut d, article, f, title)
+
+    if synthetic {
+        bleedability.arena.set_attr(mut d, top, "id", "readability-page-1")
+        bleedability.arena.set_attr(mut d, top, "class", "page")
+    } else {
+        let wrap = bleedability.arena.new_element(mut d, "div")
+        bleedability.arena.set_attr(mut d, wrap, "id", "readability-page-1")
+        bleedability.arena.set_attr(mut d, wrap, "class", "page")
+        bleedability.arena.move_children(mut d, article, wrap)
+        bleedability.arena.append(mut d, article, wrap)
+    }
+
+    let dir = direction(d, holder, top)
+    Grab { article, byline: found, dir }
+}
+
+priv fn body_of(d: bleedability.types.Doc) -> u32 {
+    let c = bleedability.arena.first_element(d, 0)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.tag_of(d, c) == "body" { return c }
+        if bleedability.arena.tag_of(d, c) == "html" {
+            c = bleedability.arena.first_element(d, c)
+        } else {
+            c = bleedability.arena.next_element(d, c)
+        }
+    }
+    bleedability.types.NONE
+}
+
+/// Next element in document order; `skip` ignores `n`'s descendants.
+priv fn walk(d: bleedability.types.Doc, n: u32, skip: bool) -> u32 {
+    if !skip {
+        let c = bleedability.arena.first_element(d, n)
+        if c != bleedability.types.NONE { return c }
+    }
+    let at = n
+    while at != bleedability.types.NONE && at != 0 {
+        let s = bleedability.arena.next_element(d, at)
+        if s != bleedability.types.NONE { return s }
+        at = bleedability.arena.parent(d, at)
+    }
+    bleedability.types.NONE
+}
+
+priv fn remove_and_next(mut d: bleedability.types.Doc, n: u32) -> u32 {
+    let next = walk(d, n, true)
+    bleedability.arena.detach(mut d, n)
+    next
+}
+
+priv fn is_unlikely_role(role: str) -> bool {
+    role == "menu" || role == "menubar" || role == "complementary" || role == "navigation" || role == "alert" || role == "alertdialog" || role == "dialog"
+}
+
+priv fn is_heading(tag: str) -> bool {
+    tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6"
+}
+
+priv fn is_default_scored(tag: str) -> bool {
+    tag == "section" || tag == "p" || tag == "td" || tag == "pre" || (tag != "h1" && is_heading(tag))
+}
+
+/// `String.prototype.trim`.
+pub fn js_trim(s: str) -> str {
+    let at: u64 = 0
+    let from: u64 = 0
+    let to: u64 = 0
+    let seen = false
+    for c in s.chars() {
+        let width: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        if !bleedability.arena.is_space(c) {
+            if !seen {
+                from = at
+                seen = true
+            }
+            to = at + width
+        }
+        at += width
+    }
+    if !seen { return "" }
+    s[from..to].clone()
+}
+
+/// The trimmed byline text when `n` is a valid byline, else empty.
+priv fn byline_of(d: bleedability.types.Doc, n: u32, match_string: str) -> str {
+    let marked = bleedability.arena.attr(d, n, "rel") == "author" || bleedability.arena.attr(d, n, "itemprop").contains("author") || bleedability.heuristics.is_byline(match_string)
+    if !marked { return "" }
+    let text = js_trim(bleedability.arena.text_content(d, n))
+    let len = bleedability.arena.js_len(text)
+    if len == 0 || len >= 100 { return "" }
+    let end = walk(d, n, true)
+    let next = walk(d, n, false)
+    while next != bleedability.types.NONE && next != end {
+        if bleedability.arena.attr(d, next, "itemprop").contains("name") { return js_trim(bleedability.arena.text_content(d, next)) }
+        next = walk(d, next, false)
+    }
+    text
+}
+
+/// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score.
+priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let take_byline = byline.is_empty()
+    let remove_title = true
+    let node = bleedability.arena.first_element(d, 0)
+    while node != bleedability.types.NONE {
+        let match_string = "${bleedability.arena.attr(d, node, "class")} ${bleedability.arena.attr(d, node, "id")}"
+        if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
+            node = remove_and_next(mut d, node)
+            continue
+        }
+        if take_byline {
+            let text = byline_of(d, node, match_string)
+            if !text.is_empty() {
+                byline = text
+                take_byline = false
+                node = remove_and_next(mut d, node)
+                continue
+            }
+        }
+        let tag = bleedability.arena.tag_of(d, node).to_owned()
+        if remove_title && (tag == "h1" || tag == "h2") && bleedability.heuristics.text_similarity(title, bleedability.arena.inner_text(d, node)) > 0.75 {
+            remove_title = false
+            node = remove_and_next(mut d, node)
+            continue
+        }
+        if f.strip_unlikely {
+            let unlikely = bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
+            if unlikely || is_unlikely_role(bleedability.arena.attr(d, node, "role")) {
+                node = remove_and_next(mut d, node)
+                continue
+            }
+        }
+        if (tag == "div" || tag == "section" || tag == "header" || is_heading(tag)) && bleedability.heuristics.is_empty_element(d, node) {
+            node = remove_and_next(mut d, node)
+            continue
+        }
+        if is_default_scored(tag) { out.push(node) }
+        if tag == "div" {
+            wrap_phrasing(mut d, node)
+            if bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
+                let only = bleedability.arena.first_element(d, node)
+                bleedability.arena.replace(mut d, node, only)
+                node = only
+                out.push(node)
+            } else if !bleedability.heuristics.has_child_block(d, node) {
+                bleedability.arena.set_tag(mut d, node, "p")
+                out.push(node)
+            }
+        }
+        node = walk(d, node, false)
+    }
+    out
+}
+
+/// Puts each run of phrasing content inside a DIV into its own paragraph.
+priv fn wrap_phrasing(mut d: bleedability.types.Doc, div: u32) {
+    let p = bleedability.types.NONE
+    let child = bleedability.arena.first_child(d, div)
+    while child != bleedability.types.NONE {
+        let next = bleedability.arena.next_sibling(d, child)
+        if bleedability.heuristics.is_phrasing(d, child) {
+            if p != bleedability.types.NONE {
+                bleedability.arena.append(mut d, p, child)
+            } else if !bleedability.heuristics.is_whitespace(d, child) {
+                p = bleedability.arena.new_element(mut d, "p")
+                bleedability.arena.replace(mut d, child, p)
+                bleedability.arena.append(mut d, p, child)
+            }
+        } else if p != bleedability.types.NONE {
+            trim_tail(mut d, p)
+            p = bleedability.types.NONE
+        }
+        child = next
+    }
+}
+
+priv fn trim_tail(mut d: bleedability.types.Doc, p: u32) {
+    let last = bleedability.arena.last_child(d, p)
+    while last != bleedability.types.NONE && bleedability.heuristics.is_whitespace(d, last) {
+        bleedability.arena.detach(mut d, last)
+        last = bleedability.arena.last_child(d, p)
+    }
+}
+
+priv fn initialize(mut d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) {
+    let tag = bleedability.arena.tag_of(d, n).to_owned()
+    let base: f64 = if tag == "div" {
+        5.0
+    } else if tag == "pre" || tag == "td" || tag == "blockquote" {
+        3.0
+    } else if tag == "address" || tag == "ol" || tag == "ul" || tag == "dl" || tag == "dd" || tag == "dt" || tag == "li" || tag == "form" {
+        -3.0
+    } else if tag == "th" || is_heading(tag) {
+        -5.0
+    } else {
+        0.0
+    }
+    let score = base + bleedability.heuristics.class_weight(d, n, f)
+    d.nodes[n.to_u64()].score = score
+    d.nodes[n.to_u64()].scored = true
+}
+
+priv fn comma_count(s: str) -> u64 {
+    let k: u64 = 0
+    for c in s.chars() {
+        if c == 0x2c || c == 0x60c || c == 0xfe50 || c == 0xfe10 || c == 0xfe11 || c == 0x2e41 || c == 0x2e34 || c == 0x2e32 || c == 0xff0c { k += 1 }
+    }
+    k
+}
+
+priv fn score_elements(mut d: bleedability.types.Doc, f: bleedability.types.Flags, elements: Vec<u32>) -> Vec<u32> {
+    let candidates: Vec<u32> = []
+    for i in 0..elements.len() {
+        let e = elements[i]
+        let up = bleedability.arena.parent(d, e)
+        if up == bleedability.types.NONE || !bleedability.arena.is_element(d, up) { continue }
+        let text = bleedability.arena.inner_text(d, e)
+        let len = bleedability.arena.js_len(text)
+        if len < 25 { continue }
+        let bonus = if len / 100 < 3 { len / 100 } else { 3 }
+        let points = (2 + comma_count(text) + bonus).to_f64()
+        let a = up
+        let level: u64 = 0
+        while a != bleedability.types.NONE && level < 5 {
+            let above = bleedability.arena.parent(d, a)
+            if bleedability.arena.is_element(d, a) && above != bleedability.types.NONE && bleedability.arena.is_element(d, above) {
+                if !d.nodes[a.to_u64()].scored {
+                    initialize(mut d, a, f)
+                    candidates.push(a)
+                }
+                let divider: f64 = if level == 0 { 1.0 } else if level == 1 { 2.0 } else { (level * 3).to_f64() }
+                d.nodes[a.to_u64()].score = d.nodes[a.to_u64()].score + points / divider
+            }
+            a = above
+            level += 1
+        }
+    }
+    candidates
+}
+
+/// Scales scores by link density and returns the best five, best first.
+priv fn rank(mut d: bleedability.types.Doc, candidates: Vec<u32>) -> Vec<u32> {
+    let top: Vec<u32> = []
+    for i in 0..candidates.len() {
+        let c = candidates[i]
+        let score = d.nodes[c.to_u64()].score * (1.0 - bleedability.heuristics.link_density(d, c))
+        d.nodes[c.to_u64()].score = score
+        let at: u64 = 0
+        while at < top.len() && !(score > d.nodes[top[at].to_u64()].score) {
+            at += 1
+        }
+        if at >= 5 { continue }
+        let next: Vec<u32> = []
+        for t in 0..at {
+            next.push(top[t])
+        }
+        next.push(c)
+        for t in at..top.len() {
+            if next.len() < 5 { next.push(top[t]) }
+        }
+        top = next
+    }
+    top
+}
+
+priv fn below_body(d: bleedability.types.Doc, n: u32) -> bool {
+    n != bleedability.types.NONE && bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) != "body"
+}
+
+/// Moves the top candidate up to a better ancestor.
+priv fn promote(mut d: bleedability.types.Doc, f: bleedability.types.Flags, first: u32, list: Vec<u32>) -> u32 {
+    let top = first
+    let best = d.nodes[top.to_u64()].score
+    // How many strong alternatives share each ancestor.
+    let shared: Vec<u8> = Vec.filled(d.nodes.len(), 0)
+    let lists: u64 = 0
+    for i in 1..list.len() {
+        if best != 0.0 && d.nodes[list[i].to_u64()].score / best >= 0.75 {
+            lists += 1
+            let a = bleedability.arena.parent(d, list[i])
+            while a != bleedability.types.NONE {
+                shared[a.to_u64()] = shared[a.to_u64()] + 1
+                a = bleedability.arena.parent(d, a)
+            }
+        }
+    }
+    if lists >= 3 {
+        let p = bleedability.arena.parent(d, top)
+        while below_body(d, p) {
+            if shared[p.to_u64()] >= 3 {
+                top = p
+                break
+            }
+            p = bleedability.arena.parent(d, p)
+        }
+    }
+    if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
+
+    let p = bleedability.arena.parent(d, top)
+    let last = d.nodes[top.to_u64()].score
+    let threshold = last / 3.0
+    while below_body(d, p) {
+        if d.nodes[p.to_u64()].scored {
+            let score = d.nodes[p.to_u64()].score
+            if score < threshold { break }
+            if score > last {
+                top = p
+                break
+            }
+            last = score
+        }
+        p = bleedability.arena.parent(d, p)
+    }
+
+    p = bleedability.arena.parent(d, top)
+    while below_body(d, p) && bleedability.arena.element_count(d, p) == 1 {
+        top = p
+        p = bleedability.arena.parent(d, top)
+    }
+    if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
+    top
+}
+
+/// Moves the top candidate and its related siblings into `article`.
+priv fn merge_siblings(mut d: bleedability.types.Doc, holder: u32, top: u32, article: u32) {
+    let top_score = d.nodes[top.to_u64()].score
+    let threshold: f64 = if top_score * 0.2 > 10.0 { top_score * 0.2 } else { 10.0 }
+    let class_name = bleedability.arena.attr(d, top, "class").to_owned()
+    let s = bleedability.arena.first_element(d, holder)
+    while s != bleedability.types.NONE {
+        let next = bleedability.arena.next_element(d, s)
+        let take = s == top
+        if !take {
+            let bonus: f64 = if !class_name.is_empty() && bleedability.arena.attr(d, s, "class") == class_name { top_score * 0.2 } else { 0.0 }
+            if d.nodes[s.to_u64()].scored && d.nodes[s.to_u64()].score + bonus >= threshold {
+                take = true
+            } else if bleedability.arena.tag_of(d, s) == "p" {
+                let density = bleedability.heuristics.link_density(d, s)
+                let text = bleedability.arena.inner_text(d, s)
+                let len = bleedability.arena.js_len(text)
+                if len > 80 && density < 0.25 {
+                    take = true
+                } else if len < 80 && len > 0 && density == 0.0 && (text.contains(". ") || text.ends_with(".")) {
+                    take = true
+                }
+            }
+        }
+        if take {
+            let tag = bleedability.arena.tag_of(d, s).to_owned()
+            if !(tag == "div" || tag == "article" || tag == "section" || tag == "p" || tag == "ol" || tag == "ul") { bleedability.arena.set_tag(mut d, s, "div") }
+            bleedability.arena.append(mut d, article, s)
+        }
+        s = next
+    }
+}
+
+priv fn direction(d: bleedability.types.Doc, holder: u32, top: u32) -> str {
+    if holder == bleedability.types.NONE { return "" }
+    if !bleedability.arena.attr(d, holder, "dir").is_empty() { return bleedability.arena.attr(d, holder, "dir").to_owned() }
+    if !bleedability.arena.attr(d, top, "dir").is_empty() { return bleedability.arena.attr(d, top, "dir").to_owned() }
+    let a = bleedability.arena.parent(d, holder)
+    while a != bleedability.types.NONE {
+        if !bleedability.arena.attr(d, a, "dir").is_empty() { return bleedability.arena.attr(d, a, "dir").to_owned() }
+        a = bleedability.arena.parent(d, a)
+    }
+    ""
+}

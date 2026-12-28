@@ -1,0 +1,48 @@
+namespace bleedability.extract_tests
+
+priv fn run(html: str) -> bleedability.types.Article {
+    bleedability.extract.extract(html, bleedability.types.Options {})
+}
+
+test "empty document is not ok" {
+    let a = run("")
+    assert !a.ok
+    assert a.length == 0
+}
+
+test "metadata only keeps metadata" {
+    let o = bleedability.types.Options { metadata_only: true }
+    let a = bleedability.extract.extract("<html lang=\"fr\"><head><title>A page title for testing</title></head><body></body></html>", o)
+    assert a.ok
+    assert a.lang == "fr"
+    assert a.title == "A page title for testing"
+}
+
+test "short page is found by the last retry" {
+    let a = run("<body><div class=\"sidebar\"><p>Only a short paragraph inside an unlikely container.</p></div></body>")
+    assert a.ok
+    assert a.text_content.contains("unlikely container")
+    assert a.length < 500
+    assert a.excerpt == "Only a short paragraph inside an unlikely container."
+    assert a.reading_time_min == 1
+}
+
+test "article page has byline and dir" {
+    let p = "This is a long sentence of article text, with a comma. This is another sentence, also with a comma. "
+    let a = run("<body dir=\"ltr\"><article><p class=\"byline\">By Sam</p><p>$p$p</p><p>$p$p</p><p>$p$p</p></article></body>")
+    assert a.ok
+    assert a.byline == "By Sam"
+    assert a.dir == "ltr"
+    assert a.length >= 500
+}
+
+test "reading time rounds up and counts cjk" {
+    assert bleedability.extract.reading_time("") == 0
+    assert bleedability.extract.reading_time("one") == 1
+    let s = ""
+    for _i in 0..201 {
+        s.push("word ")
+    }
+    assert bleedability.extract.reading_time(s) == 2
+    assert bleedability.extract.reading_time("漢字") == 1
+}

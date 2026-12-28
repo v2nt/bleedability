@@ -1,0 +1,112 @@
+//! Output rendering: the JSON writer and the per-format document text.
+namespace bleedability.render
+
+@derive(Copy)
+pub enum Format { Md, Html, Text, Json }
+
+/// The bytes written for one article. Non-JSON formats use LF line ends only.
+pub fn render(a: bleedability.types.Article, format: Format, metadata_only: bool) -> str {
+    if metadata_only {
+        return json(a, true)
+    }
+    match format {
+        .Json => json(a, false),
+        .Md => body(a.ok, a.markdown),
+        .Html => body(a.ok, a.content),
+        .Text => body(a.ok, a.text),
+    }
+}
+
+/// File extension used by `--dir`, including the dot.
+pub fn extension(format: Format, metadata_only: bool) -> str {
+    if metadata_only {
+        return ".json"
+    }
+    match format {
+        .Md => ".md",
+        .Html => ".html",
+        .Text => ".txt",
+        .Json => ".json",
+    }
+}
+
+priv fn body(ok: bool, s: str) -> str {
+    if ok { s.replace("\r\n", "\n").replace("\r", "\n") } else { "" }
+}
+
+/// One JSON object with a trailing newline, in the PLAN.md key order.
+pub fn json(a: bleedability.types.Article, metadata_only: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(if a.ok { "{\"ok\":true" } else { "{\"ok\":false" })
+    field(mut out, "title", a.title)
+    field(mut out, "byline", a.byline)
+    field(mut out, "siteName", a.site_name)
+    field(mut out, "publishedTime", a.published_time)
+    field(mut out, "excerpt", a.excerpt)
+    field(mut out, "lang", a.lang)
+    field(mut out, "dir", a.dir)
+    if !metadata_only {
+        out.push_str(",\"length\":")
+        out.push_u64(a.length)
+        out.push_str(",\"readingTimeMin\":")
+        out.push_u64(a.reading_time_min)
+        out.push_str(",\"textContent\":")
+        quoted(mut out, a.text_content)
+        out.push_str(",\"content\":")
+        quoted(mut out, a.content)
+        out.push_str(",\"markdown\":")
+        quoted(mut out, a.markdown)
+    }
+    out.push_str("}\n")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// A metadata member; an absent (empty) value is `null`.
+priv fn field(mut out: std.bytes.Bytes, key: str, value: str) {
+    out.push_str(",\"")
+    out.push_str(key)
+    out.push_str("\":")
+    if value.is_empty() {
+        out.push_str("null")
+    } else {
+        quoted(mut out, value)
+    }
+}
+
+/// Appends `s` as a JSON string literal.
+priv fn quoted(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34)
+    let n = s.len()
+    loop (i: u64 = 0) {
+        if i >= n {
+            break
+        }
+        let b = s.byte(i)
+        if b == 34 {
+            out.push_str("\\\"")
+        } else if b == 92 {
+            out.push_str("\\\\")
+        } else if b == 10 {
+            out.push_str("\\n")
+        } else if b == 13 {
+            out.push_str("\\r")
+        } else if b == 9 {
+            out.push_str("\\t")
+        } else if b < 32 {
+            out.push_str("\\u00")
+            out.push_byte(hex(b / 16))
+            out.push_byte(hex(b % 16))
+        } else if b == 0xE2 && i + 2 < n && s.byte(i + 1) == 0x80 && (s.byte(i + 2) == 0xA8 || s.byte(i + 2) == 0xA9) {
+            out.push_str(if s.byte(i + 2) == 0xA8 { "\\u2028" } else { "\\u2029" })
+            continue(i + 3)
+        } else {
+            out.push_byte(b)
+        }
+        continue(i + 1)
+    }
+    out.push_byte(34)
+}
+
+priv fn hex(n: u8) -> u8 {
+    if n < 10 { 48 + n } else { 87 + n }
+}

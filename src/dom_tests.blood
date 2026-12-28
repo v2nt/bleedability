@@ -1,0 +1,67 @@
+namespace bleedability.dom_tests
+
+priv fn dump(src: str) -> str {
+    let d = bleedability.dom.parse(src)
+    let out = ""
+    let n: u32 = 0
+    loop {
+        n = bleedability.arena.next_in(d, 0, n)
+        if n == bleedability.types.NONE { break }
+        let at = n.to_u64()
+        if d.nodes[at].kind == .Text {
+            out.push("'")
+            out.push(d.nodes[at].text)
+            out.push("'")
+        } else {
+            out.push("<")
+            out.push(d.nodes[at].tag)
+            out.push(">")
+        }
+    }
+    out
+}
+
+test "synthesises_structure" {
+    assert(dump("") == "<html><head><body>")
+    assert(dump("<p>a<div>b</p>") == "<html><head><body><p>'a'<div>'b'<p>")
+}
+
+test "tables_and_formatting" {
+    assert(dump("<table>x<tr><td>a</table>") == "<html><head><body>'x'<table><tbody><tr><td>'a'")
+    assert(dump("<b>1<p>2</b>3") == "<html><head><body><b>'1'<p><b>'2''3'")
+}
+
+test "entities_and_raw_text" {
+    assert(dump("&nbsp;<title>a&amp;</title>") == "<html><head><body>'\u{A0}'<title>'a&'")
+    assert(dump("<script><!--<script></script>--></SCRIPT>y") == "<html><head><script>'<!--<script></script>-->'<body>'y'")
+}
+
+test "hostile_input_terminates" {
+    let _ = dump("&#9999999999;&#x;&bogus\0<a b='")
+    let _ = dump("<!--")
+    let _ = dump("<script>")
+    let _ = dump("<style></sty")
+    let _ = dump("</")
+    let _ = dump("<!doctype")
+    let _ = dump("<svg><![CDATA[x")
+    for unit in ["<div>", "<b>", "<p>", "<table>", "<a>x", "<b><p></b>", "<svg>"] {
+        let s = ""
+        for _i in 0..20000 { s.push(unit) }
+        assert(bleedability.dom.parse(s).nodes.len() > 3)
+    }
+}
+
+test "svg names keep their case" {
+    assert(dump("<svg viewbox=1><clippath></clippath>x</svg>") == "<html><head><body><svg><clipPath>'x'")
+}
+
+test "truncated and non-ascii markup declarations" {
+    for s in ["<!abcdefé", "<!abcé", "<svg><![cdaté", "<!do", "<a \u{1}=1 \u{1}=2 b\u{1}c=3>", "<p>é</é>", "<"] {
+        assert(bleedability.dom.parse(s).nodes.len() > 3)
+    }
+    let s = "<b x='"
+    for _i in 0..2000 { s.push("aaaaaaaaaa") }
+    s.push("'>")
+    for _i in 0..3000 { s.push("<p>x</p>") }
+    assert(bleedability.dom.parse(s).nodes.len() > 3000)
+}

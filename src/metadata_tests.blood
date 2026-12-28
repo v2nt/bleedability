@@ -1,0 +1,129 @@
+namespace bleedability.metadata
+
+priv fn el(mut d: bleedability.types.Doc, p: u32, tag: str, text: str) -> u32 {
+    let e = bleedability.arena.new_element(mut d, tag)
+    bleedability.arena.append(mut d, p, e)
+    if !text.is_empty() {
+        let t = bleedability.arena.new_text(mut d, text)
+        bleedability.arena.append(mut d, e, t)
+    }
+    e
+}
+
+priv fn tag(mut d: bleedability.types.Doc, key: str, name: str, content: str) {
+    let m = el(mut d, 0, "meta", "")
+    bleedability.arena.set_attr(mut d, m, key, name)
+    bleedability.arena.set_attr(mut d, m, "content", content)
+}
+
+priv fn script(mut d: bleedability.types.Doc, json: str) {
+    let s = el(mut d, 0, "script", json)
+    bleedability.arena.set_attr(mut d, s, "type", "application/ld+json")
+}
+
+priv fn title_of(title: str, heading: str, level: str) -> str {
+    let d = bleedability.arena.new_doc()
+    let _ = el(mut d, 0, "title", title)
+    if !heading.is_empty() {
+        let _ = el(mut d, 0, level, heading)
+    }
+    read(d).title
+}
+
+test "meta sources follow precedence" {
+    let d = bleedability.arena.new_doc()
+    let h = el(mut d, 0, "html", "")
+    bleedability.arena.set_attr(mut d, h, "lang", "en-GB")
+    tag(mut d, "name", "parsely-title", "p")
+    assert read(d).title == "p"
+    tag(mut d, "name", "twitter:title", "tw")
+    assert read(d).title == "tw"
+    tag(mut d, "name", " Title ", "plain")
+    assert read(d).title == "plain"
+    tag(mut d, "name", "weibo:webpage:title", "ww")
+    tag(mut d, "property", "x og : title y", " og ")
+    assert read(d).title == "og"
+    tag(mut d, "name", "DC.Title", "dc")
+    let m = read(d)
+    assert m.title == "dc" && m.lang == "en-GB" && m.dir == ""
+}
+
+test "byline excerpt site and date" {
+    let d = bleedability.arena.new_doc()
+    tag(mut d, "property", "article:author", "https://facebook.com/someone")
+    assert read(d).byline == ""
+    tag(mut d, "property", "article:author", "Jane Doe")
+    assert read(d).byline == "Jane Doe"
+    tag(mut d, "name", "parsely-author", "P")
+    assert read(d).byline == "P"
+    tag(mut d, "name", "author", "A")
+    assert read(d).byline == "A"
+    tag(mut d, "name", "dc.creator", "C")
+    tag(mut d, "name", "twitter:description", "t")
+    tag(mut d, "name", "description", "plain")
+    tag(mut d, "property", "og:site_name", "Site")
+    tag(mut d, "name", "parsely-pub-date", "2001")
+    let m = read(d)
+    assert m.byline == "C" && m.excerpt == "plain" && m.site_name == "Site" && m.published_time == "2001"
+    tag(mut d, "property", "article:published_time", "2002")
+    assert read(d).published_time == "2002"
+}
+
+test "entities are unescaped in two passes" {
+    assert unescape("&amp;#39;a&amp;amp; &#x1F600;&#0; &nbsp; &#; &#99999999999;") == "'a&amp; \u{1f600}\u{fffd} &nbsp; &#; \u{fffd}"
+    assert unescape("é&é&#233;&#x20AC") == "é&éé&#x20AC"
+}
+
+test "json-ld wins over meta" {
+    let d = bleedability.arena.new_doc()
+    tag(mut d, "property", "og:title", "meta title")
+    script(mut d, "<![CDATA[ {\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\" Head \",\"author\":[{\"name\":\"A\"},{\"x\":1},{\"name\":\" B \"}],\"description\":\"D\",\"publisher\":{\"name\":\"Pub\"},\"datePublished\":\"2020\"} ]]>")
+    let m = read(d)
+    assert m.title == "Head" && m.byline == "A, B" && m.excerpt == "D"
+    assert m.site_name == "Pub" && m.published_time == "2020"
+}
+
+test "json-ld graph, vocab and top-level arrays" {
+    let d = bleedability.arena.new_doc()
+    script(mut d, "{\"@context\":{\"@vocab\":\"http://schema.org/\"},\"@graph\":[{\"@type\":\"WebSite\"},{\"@type\":\"BlogPosting\",\"name\":\"N\",\"author\":{\"name\":\"Solo\"}}]}")
+    let m = read(d)
+    assert m.title == "N" && m.byline == "Solo"
+    let e = bleedability.arena.new_doc()
+    script(mut e, "[{\"@type\":\"Person\"},{\"@context\":\"http://schema.org\",\"@type\":\"Article\",\"name\":\"Listed\"}]")
+    assert read(e).title == "Listed"
+}
+
+test "hostile and foreign json-ld is ignored" {
+    let d = bleedability.arena.new_doc()
+    let deep = std.bytes.Bytes.new()
+    for i in 0..200000 {
+        deep.push_byte('[')
+    }
+    script(mut d, deep.to_str() ?? "")
+    script(mut d, "{not json")
+    script(mut d, "null")
+    script(mut d, "[null]")
+    script(mut d, "]]>")
+    script(mut d, "<![CDATA[]]>")
+    script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":[\"Article\"],\"name\":\"array type\"}")
+    script(mut d, "{\"@context\":\"https://example.org\",\"@type\":\"Article\",\"name\":\"foreign\"}")
+    assert read(d).title == ""
+    script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"name\":\"good\"}")
+    assert read(d).title == "good"
+}
+
+test "title separators" {
+    assert title_of("One two three four five | Site", "", "h1") == "One two three four five"
+    assert title_of("Site » A much longer article name here", "", "h1") == "A much longer article name here"
+    assert title_of("  Short   one - Site ", "", "h1") == "Short one - Site"
+    assert title_of("Alpha beta gamma delta / Site", "", "h1") == "Alpha beta gamma delta"
+    assert title_of("Alpha beta gamma delta | Site", "", "h1") == "Alpha beta gamma delta | Site"
+}
+
+test "title colons and headings" {
+    assert title_of("Site name: the actual article headline here", "", "h1") == "the actual article headline here"
+    assert title_of("Site: the actual article headline here", "Site: the actual article headline here", "h2") == "Site: the actual article headline here"
+    assert title_of("one two three four five six: seven eight nine ten eleven", "", "h1") == "one two three four five six: seven eight nine ten eleven"
+    assert title_of("Tiny", "The only heading of this page", "h1") == "The only heading of this page"
+    assert title_of("", "", "h1") == ""
+}

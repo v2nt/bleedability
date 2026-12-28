@@ -1,0 +1,69 @@
+namespace bleedability.score_tests
+
+priv fn prepared(html: str) -> bleedability.types.Doc {
+    let d = bleedability.dom.parse(html)
+    bleedability.clean.prep_document(mut d)
+    d
+}
+
+priv fn sentence(n: u64) -> str {
+    let s = ""
+    for _i in 0..n {
+        s.push("This is a long sentence of article text, with a comma. ")
+    }
+    s
+}
+
+priv fn attempt(mut d: bleedability.types.Doc, title: str, byline: str) -> bleedability.score.Grab {
+    bleedability.score.grab(mut d, bleedability.types.Flags {}, title, byline)
+}
+
+test "empty document gives no article" {
+    let d = bleedability.arena.new_doc()
+    let g = attempt(mut d, "", "")
+    assert g.article == bleedability.types.NONE
+}
+
+test "byline and direction are captured" {
+    let p = sentence(6)
+    let d = prepared("<html><body dir=\"rtl\"><div id=\"main\"><p class=\"byline\"> Jane Doe </p><p>$p</p><p>$p</p></div></body></html>")
+    let g = attempt(mut d, "", "")
+    assert g.article != bleedability.types.NONE
+    assert g.byline == "Jane Doe"
+    assert g.dir == "rtl"
+    assert !bleedability.arena.text_content(d, g.article).contains("Jane Doe")
+}
+
+test "a given byline is kept" {
+    let p = sentence(6)
+    let d = prepared("<body><div><p class=\"byline\">Jane Doe</p><p>$p</p></div></body>")
+    let g = attempt(mut d, "", "Metadata Author")
+    assert g.byline == "Metadata Author"
+}
+
+test "related siblings are merged and unrelated ones dropped" {
+    let p = sentence(8)
+    let d = prepared("<body><section><div class=\"c\"><p>$p</p><p>$p</p><p>$p</p></div><p>A short closing sibling paragraph.</p><ul><li><a href=\"/x\">menu link</a></li></ul></section></body>")
+    let g = attempt(mut d, "", "")
+    let text = bleedability.arena.text_content(d, g.article)
+    assert text.contains("closing sibling")
+    assert !text.contains("menu link")
+    let page = bleedability.arena.first_element(d, g.article)
+    assert bleedability.arena.attr(d, page, "id") == "readability-page-1"
+}
+
+test "deeply nested input terminates" {
+    let html = "<body>"
+    for _i in 0..1500 {
+        html.push("<div>x")
+    }
+    html.push(sentence(3))
+    let d = prepared(html)
+    let g = attempt(mut d, "", "")
+    assert g.article != bleedability.types.NONE
+}
+
+test "js_trim handles unicode space and empty input" {
+    assert bleedability.score.js_trim("\u{a0} é x \u{3000}") == "é x"
+    assert bleedability.score.js_trim(" \n ") == ""
+}

@@ -1,0 +1,69 @@
+namespace bleedability.serialize_md
+
+priv fn md(src: str) -> str {
+    let d = bleedability.dom.parse("<div id=r>${src}</div>")
+    let root = bleedability.arena.by_tag(d, 0, "div")[0]
+    let opts = bleedability.types.Options {}
+    render(d, root, opts)
+}
+
+test "md blocks and inline" {
+    assert md("") == ""
+    assert md("<h2>A <em>b</em></h2>\n <p>x\u{a0}\n  y</p><hr><p>z</p>") == "## A *b*\n\nx y\n\n---\n\nz\n"
+    assert md("<p>a<strong> b </strong>c <b></b><i>d</i> <del>e</del></p>") == "a **b** c *d* ~~e~~\n"
+    assert md("<p><b>a</b><b>b</b> <b><strong>c</strong></b></p>") == "**ab** **c**\n"
+    assert md("<p>a<br>b<br></p><p>c<br><br>d</p>") == "a\\\nb\n\nc\n\nd\n"
+    assert md("<p>x <code>a`b</code> <code>`</code> y</p>") == "x ``a`b`` `` ` `` y\n"
+    assert md("<p>H<sub>2</sub>O<sup>1</sup></p><dl><dt>t</dt><dd>d</dd></dl>") == "H2O1\n\nt\nd\n"
+}
+
+test "md lists, quotes and code" {
+    assert md("<ul><li>a<ul><li>b</li></ul></li><li><p>c</p></li></ul>") == "- a\n  - b\n- c\n"
+    assert md("<ol start=9><li>a</li><li>b<ul><li>c</li></ul></li></ol>") == "9. a\n10. b\n    - c\n"
+    assert md("<blockquote><p>a</p><blockquote><ul><li>b</li></ul></blockquote></blockquote><p>c</p>") == "> a\n>\n> > - b\n\nc\n"
+    assert md("<pre><code class=\"x language-rust\">fn a()\n\n```\n</code></pre>") == "````rust\nfn a()\n\n```\n````\n"
+    assert md("<ul><li><pre class=lang-js>a\nb</pre></li></ul>") == "- ```js\n  a\n  b\n  ```\n"
+}
+
+test "md tables" {
+    assert md("<table><thead><tr><th>a</th><th>b|c</th></tr></thead><tbody><tr><td>1<br>2</td></tr></tbody></table>") == "| a | b\\|c |\n| --- | --- |\n| 1 2 | |\n"
+    assert md("<table><tr><td><p>a</p></td><td>b</td></tr></table>") == "a\n\nb\n"
+    assert md("<table><tr><td><table><tr><td>a</td><td>b</td></tr></table></td></tr></table>") == "| a | b |\n| --- | --- |\n"
+}
+
+test "md links, images and media" {
+    assert md("<p><a href=\"/a b(1)\" title='say \"x\"'> t </a>.</p>") == "[t](/a%20b%281%29 \"say \\\"x\\\"\") .\n"
+    assert md("<p><a>n</a> <a href=javascript:x>j</a> <a href=/e></a>!<a href=/u>u</a></p>") == "n j ! [u](/u)\n"
+    assert md("<a href=/u><p>a</p><p>b</p></a>") == "[a](/u)\n\n[b](/u)\n"
+    assert md("<figure><img src=/i.png alt=\"a]b\"><figcaption>cap</figcaption></figure>") == "![a\\]b](/i.png)\n\ncap\n"
+    assert md("<video><source src=/v.mp4></video>") == "[video](/v.mp4)\n"
+}
+
+test "md escaping" {
+    assert md("<p># h</p><p>&gt; q</p><p>- i</p><p>+ j</p><p>12. k</p>") == "\\# h\n\n\\> q\n\n\\- i\n\n\\+ j\n\n12\\. k\n"
+    assert md("<p>&lt;script&gt; *a* a_b _c_ [d] \\ `</p>") == "\\<script> \\*a\\* a_b \\_c\\_ \\[d] \\\\ \\`\n"
+    assert md("<p>#tag e-mail 3 &lt; 4 &amp; &amp;amp; 1.5 *</p>") == "#tag e-mail 3 < 4 & \\&amp; 1.5 *\n"
+    assert md("<p>&lt;<span>script</span></p>") == "\\<script\n"
+}
+
+test "md images off and deep nesting" {
+    let d = bleedability.arena.new_doc()
+    let root = bleedability.arena.new_element(mut d, "div")
+    let at = root
+    for i in 0..50000 {
+        let c = bleedability.arena.new_element(mut d, if i % 2 == 0 { "blockquote" } else { "ul" })
+        bleedability.arena.append(mut d, at, c)
+        let li = bleedability.arena.new_element(mut d, if i % 2 == 0 { "em" } else { "li" })
+        bleedability.arena.append(mut d, c, li)
+        let t = bleedability.arena.new_text(mut d, "x")
+        bleedability.arena.append(mut d, li, t)
+        at = li
+    }
+    let img = bleedability.arena.new_element(mut d, "img")
+    bleedability.arena.set_attr(mut d, img, "src", "/i")
+    bleedability.arena.append(mut d, root, img)
+    let opts = bleedability.types.Options { keep_images: false }
+    let out = render(d, root, opts)
+    assert out.len() < 4000000
+    assert !out.contains("![")
+}

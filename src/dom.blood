@@ -1,4 +1,1191 @@
 namespace bleedability.dom
 
+// Tree construction after WHATWG HTML 13.2.6, as parse5 does it with scripting disabled.
+// The open-element stack is capped at MAX_DEPTH and the formatting list at MAX_FMT, so
+// every scan is bounded and hostile nesting stays linear.
+
+priv const MAX_DEPTH: u64 = 512
+priv const MAX_FMT: u64 = 24
+priv const NONE: u32 = 4294967295
+
+@derive(Copy, Eq)
+priv enum Mode {
+    Initial
+    BeforeHtml
+    BeforeHead
+    InHead
+    AfterHead
+    InBody
+    InTable
+    InCaption
+    InColumns
+    InTableBody
+    InRow
+    InCell
+    InSelect
+    AfterBody
+}
+
+priv struct P {
+    d: bleedability.types.Doc
+    x: bleedability.tokenizer.Lexer
+    open: Vec<u32> = []
+    ns: Vec<u32> = []
+    fmt: Vec<u32> = []
+    mode: Mode = .Initial
+    head: u32 = NONE
+    body: u32 = NONE
+    form: u32 = NONE
+    quirks: bool = true
+    foster: bool = false
+    skip_nl: bool = false
+    // Bytes that formatting-element clones may still use; bounds reconstruction.
+    budget: u64 = 0
+}
+
+priv fn name_of(p: P, n: u32) -> str { p.d.nodes[n.to_u64()].tag.clone() }
+
+priv fn cur(p: P) -> u32 { if p.open.is_empty() { NONE } else { p.open[p.open.len() - 1] } }
+
+priv fn cur_ns(p: P) -> u32 { if p.ns.is_empty() { 0 } else { p.ns[p.ns.len() - 1] } }
+
+priv fn tag(p: P) -> str { if p.open.is_empty() { "" } else { name_of(p, cur(p)) } }
+
+priv fn heading(t: str) -> bool { match t { "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true, _ => false } }
+
+priv fn formatting(t: str) -> bool {
+    match t { "a" | "b" | "big" | "code" | "em" | "font" | "i" | "nobr" | "s" | "small" | "strike" | "strong" | "tt" | "u" => true, _ => false }
+}
+
+priv fn special(t: str) -> bool {
+    if heading(t) { return true }
+    match t {
+        "address" | "applet" | "area" | "article" | "aside" | "base" | "basefont" | "bgsound" | "blockquote" | "body" | "br" | "button" | "caption" | "center" | "col" | "colgroup" | "dd" | "details" | "dir" | "div" | "dl" | "dt" | "embed" | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "frame" | "frameset" | "head" | "header" | "hgroup" | "hr" | "html" | "iframe" | "img" | "input" | "keygen" | "li" | "link" | "listing" | "main" | "marquee" | "menu" | "meta" | "nav" | "noembed" | "noframes" | "noscript" | "object" | "ol" | "p" | "param" | "plaintext" | "pre" | "script" | "section" | "select" | "source" | "style" | "summary" | "table" | "tbody" | "td" | "template" | "textarea" | "tfoot" | "th" | "thead" | "title" | "tr" | "track" | "ul" | "wbr" | "xmp" => true,
+        _ => false,
+    }
+}
+
+priv fn closes_p(t: str) -> bool {
+    match t {
+        "address" | "article" | "aside" | "blockquote" | "center" | "details" | "dialog" | "dir" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "header" | "hgroup" | "main" | "menu" | "nav" | "ol" | "p" | "search" | "section" | "summary" | "ul" => true,
+        _ => false,
+    }
+}
+
+priv fn barrier(t: str) -> bool {
+    match t { "applet" | "caption" | "html" | "table" | "td" | "th" | "marquee" | "object" | "template" => true, _ => false }
+}
+
+/// Stack index of `t` in the given scope (0 default, 1 list item, 2 button, 3 table).
+priv fn in_scope(p: P, t: str, kind: u32) -> Option<u64> {
+    let i = p.open.len()
+    while i > 0 {
+        i -= 1
+        let e = name_of(p, p.open[i])
+        if e == t && p.ns[i] == 0 { return .Some(i) }
+        let stop = if kind == 3 { e == "html" || e == "table" || e == "template" } else {
+            barrier(e) || (kind == 1 && (e == "ol" || e == "ul")) || (kind == 2 && e == "button") || (p.ns[i] != 0 && (e == "foreignObject" || e == "desc" || e == "title" || e == "mi" || e == "mo" || e == "mn" || e == "ms" || e == "mtext"))
+        }
+        if stop { return .None }
+    }
+    .None
+}
+
+priv fn pop(mut p: P) {
+    if p.open.len() <= 1 { return }
+    let _ = p.open.pop() catch { NotFound => 0 }
+    let _ = p.ns.pop() catch { NotFound => 0 }
+}
+
+priv fn pop_to(mut p: P, len: u64) { while p.open.len() > len && p.open.len() > 1 { pop(mut p) } }
+
+priv fn close_scoped(mut p: P, t: str, kind: u32) -> bool {
+    let .Some(i) = in_scope(p, t, kind) else { return false }
+    pop_to(mut p, i)
+    true
+}
+
+priv fn close_p(mut p: P) { let _ = close_scoped(mut p, "p", 2) }
+
+priv fn implied(mut p: P, except: str) {
+    loop {
+        let t = tag(p)
+        if t == except { break }
+        match t {
+            "dd" | "dt" | "li" | "optgroup" | "option" | "p" | "rb" | "rp" | "rt" | "rtc" => pop(mut p),
+            _ => break,
+        }
+    }
+}
+
+/// Parent and reference node for the next insertion (foster parenting).
+priv fn place(p: P, target: u32) -> (u32, u32) {
+    if p.foster && target != NONE {
+        let t = name_of(p, target)
+        if t == "table" || t == "tbody" || t == "tfoot" || t == "thead" || t == "tr" {
+            let i = p.open.len()
+            while i > 0 {
+                i -= 1
+                if name_of(p, p.open[i]) == "table" {
+                    let parent = p.d.nodes[p.open[i].to_u64()].parent
+                    if parent != NONE { return (parent, p.open[i]) }
+                }
+            }
+        }
+    }
+    (target, NONE)
+}
+
+priv fn element(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>) -> u32 {
+    let n = bleedability.arena.new_element(mut p.d, name)
+    p.d.nodes[n.to_u64()].attrs = attrs.clone()
+    n
+}
+
+/// Appends an element without opening it.
+priv fn leaf(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>) -> u32 {
+    let n = element(mut p, name, attrs)
+    let (parent, before) = place(p, cur(p))
+    bleedability.arena.insert_before(mut p.d, parent, n, before)
+    n
+}
+
+priv fn push(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>, ns: u32) -> u32 {
+    if p.open.len() >= MAX_DEPTH { pop(mut p) }
+    let n = leaf(mut p, name, attrs)
+    p.open.push(n)
+    p.ns.push(ns)
+    n
+}
+
+priv fn insert(mut p: P, t: bleedability.tokenizer.Token) -> u32 { push(mut p, t.name, t.attrs, 0) }
+
+priv fn implicit(mut p: P, name: str) -> u32 {
+    let none: Vec<bleedability.types.Attr> = []
+    push(mut p, name, none, 0)
+}
+
+priv fn text(mut p: P, s: str) {
+    if s.is_empty() || p.open.is_empty() { return }
+    let (parent, before) = place(p, cur(p))
+    let prev = if before == NONE { p.d.nodes[parent.to_u64()].last } else { p.d.nodes[before.to_u64()].prev }
+    if prev != NONE && p.d.nodes[prev.to_u64()].kind == .Text {
+        p.d.nodes[prev.to_u64()].text.push(s)
+        return
+    }
+    let n = bleedability.arena.new_text(mut p.d, s)
+    bleedability.arena.insert_before(mut p.d, parent, n, before)
+}
+
+priv fn in_open(p: P, n: u32) -> Option<u64> {
+    let i = p.open.len()
+    while i > 0 {
+        i -= 1
+        if p.open[i] == n { return .Some(i) }
+    }
+    .None
+}
+
+priv fn fmt_find(p: P, n: u32) -> Option<u64> {
+    let i = p.fmt.len()
+    while i > 0 {
+        i -= 1
+        if p.fmt[i] == n { return .Some(i) }
+    }
+    .None
+}
+
+priv fn fmt_remove(mut p: P, at: u64) {
+    let out: Vec<u32> = []
+    for i in 0..p.fmt.len() { if i != at { out.push(p.fmt[i]) } }
+    p.fmt = out
+}
+
+priv fn fmt_insert(mut p: P, at: u64, n: u32) {
+    let out: Vec<u32> = []
+    for i in 0..p.fmt.len() {
+        if i == at { out.push(n) }
+        out.push(p.fmt[i])
+    }
+    if at >= p.fmt.len() { out.push(n) }
+    p.fmt = out
+}
+
+priv fn same(p: P, a: u32, b: u32) -> bool {
+    let x = a.to_u64()
+    let y = b.to_u64()
+    if p.d.nodes[x].tag != p.d.nodes[y].tag { return false }
+    let n = p.d.nodes[x].attrs.len()
+    if n != p.d.nodes[y].attrs.len() || n > 32 { return false }
+    for i in 0..n {
+        let k = p.d.nodes[x].attrs[i].name.clone()
+        let v = p.d.nodes[x].attrs[i].value.clone()
+        let hit = loop (j: u64 = 0) {
+            if j >= n { break false }
+            if p.d.nodes[y].attrs[j].name == k && p.d.nodes[y].attrs[j].value == v { break true }
+            continue(j + 1)
+        }
+        if !hit { return false }
+    }
+    true
+}
+
+/// Adds a formatting element, applying the Noah's Ark clause.
+priv fn remember(mut p: P, n: u32) {
+    let count: u32 = 0
+    let oldest: u64 = 0
+    let i = p.fmt.len()
+    while i > 0 && p.fmt[i - 1] != NONE {
+        i -= 1
+        if same(p, p.fmt[i], n) {
+            count += 1
+            oldest = i
+        }
+    }
+    if count >= 3 { fmt_remove(mut p, oldest) }
+    if p.fmt.len() >= MAX_FMT { fmt_remove(mut p, 0) }
+    p.fmt.push(n)
+}
+
+priv fn clear_to_marker(mut p: P) {
+    while !p.fmt.is_empty() {
+        let e = p.fmt.pop() catch { NotFound => NONE }
+        if e == NONE { break }
+    }
+}
+
+priv fn charge(mut p: P, n: u32) -> bool {
+    let at = n.to_u64()
+    let cost: u64 = 128
+    for i in 0..p.d.nodes[at].attrs.len() { cost += 48 + p.d.nodes[at].attrs[i].name.len() + p.d.nodes[at].attrs[i].value.len() }
+    if cost > p.budget {
+        p.budget = 0
+        return false
+    }
+    p.budget -= cost
+    true
+}
+
+priv fn copy_of(mut p: P, n: u32) -> u32 {
+    let name = name_of(p, n)
+    let attrs = p.d.nodes[n.to_u64()].attrs.clone()
+    element(mut p, name, attrs)
+}
+
+priv fn reconstruct(mut p: P) {
+    let i = p.fmt.len()
+    while i > 0 && p.fmt[i - 1] != NONE && in_open(p, p.fmt[i - 1]).is_none() { i -= 1 }
+    while i < p.fmt.len() {
+        let old = p.fmt[i]
+        if !charge(mut p, old) { return }
+        let name = name_of(p, old)
+        let attrs = p.d.nodes[old.to_u64()].attrs.clone()
+        p.fmt[i] = push(mut p, name, attrs, 0)
+        i += 1
+    }
+}
+
+/// Rebuilds the stack, dropping index `drop` and adding `extra` after node `after`.
+priv fn restack(mut p: P, drop: u32, extra: u32, after: u32) {
+    let open: Vec<u32> = []
+    let ns: Vec<u32> = []
+    for i in 0..p.open.len() {
+        if p.open[i] == drop { continue }
+        open.push(p.open[i])
+        ns.push(p.ns[i])
+        if p.open[i] == after {
+            open.push(extra)
+            ns.push(0)
+        }
+    }
+    p.open = open
+    p.ns = ns
+}
+
+priv fn any_other_end(mut p: P, name: str) {
+    let i = p.open.len()
+    while i > 0 {
+        i -= 1
+        let e = name_of(p, p.open[i])
+        if e == name {
+            implied(mut p, name)
+            pop_to(mut p, i)
+            return
+        }
+        if special(e) { return }
+    }
+}
+
+/// The adoption agency algorithm.
+priv fn adopt(mut p: P, name: str) {
+    if tag(p) == name && fmt_find(p, cur(p)).is_none() {
+        pop(mut p)
+        return
+    }
+    for _round in 0..8 {
+        if p.budget == 0 {
+            any_other_end(mut p, name)
+            return
+        }
+        let fi = p.fmt.len()
+        let found = false
+        while fi > 0 && p.fmt[fi - 1] != NONE {
+            fi -= 1
+            if name_of(p, p.fmt[fi]) == name {
+                found = true
+                break
+            }
+        }
+        if !found {
+            any_other_end(mut p, name)
+            return
+        }
+        let fe = p.fmt[fi]
+        let .Some(si) = in_open(p, fe) else {
+            fmt_remove(mut p, fi)
+            return
+        }
+        let k = si + 1
+        while k < p.open.len() && !special(name_of(p, p.open[k])) { k += 1 }
+        for j in si + 1..p.open.len() {
+            if barrier(name_of(p, p.open[j])) && j < k { return }
+        }
+        if k >= p.open.len() {
+            pop_to(mut p, si)
+            fmt_remove(mut p, fi)
+            return
+        }
+        let furthest = p.open[k]
+        let ancestor = p.open[if si > 0 { si - 1 } else { 0 }]
+        let bookmark = fi
+        let last = furthest
+        let j = k
+        let inner: u32 = 0
+        while j > si + 1 {
+            j -= 1
+            inner += 1
+            let node = p.open[j]
+            let slot = fmt_find(p, node)
+            if inner > 3 && slot.is_some() {
+                let at = slot ?? 0
+                fmt_remove(mut p, at)
+                if at < bookmark { bookmark -= 1 }
+                restack(mut p, node, NONE, NONE)
+                continue
+            }
+            let .Some(at) = slot else {
+                restack(mut p, node, NONE, NONE)
+                continue
+            }
+            let _ = charge(mut p, node)
+            let fresh = copy_of(mut p, node)
+            p.fmt[at] = fresh
+            p.open[j] = fresh
+            if last == furthest { bookmark = at + 1 }
+            bleedability.arena.append(mut p.d, fresh, last)
+            last = fresh
+        }
+        let foster = p.foster
+        p.foster = true
+        let (parent, before) = place(p, ancestor)
+        p.foster = foster
+        bleedability.arena.insert_before(mut p.d, parent, last, before)
+        let _ = charge(mut p, fe)
+        let fresh = copy_of(mut p, fe)
+        bleedability.arena.move_children(mut p.d, furthest, fresh)
+        bleedability.arena.append(mut p.d, furthest, fresh)
+        let old = fmt_find(p, fe) ?? 0
+        fmt_remove(mut p, old)
+        if old < bookmark { bookmark -= 1 }
+        fmt_insert(mut p, bookmark, fresh)
+        restack(mut p, fe, fresh, furthest)
+    }
+}
+
+priv fn skip_template(mut p: P) {
+    let depth: u64 = 1
+    while depth > 0 {
+        let t = bleedability.tokenizer.next(mut p.x, false)
+        if t.kind == 0 { break }
+        if t.name == "template" {
+            if t.kind == 2 { depth += 1 } else { depth -= 1 }
+        } else if t.kind == 2 {
+            let n = t.name
+            if n == "script" || n == "style" || n == "textarea" || n == "title" {
+                let _ = bleedability.tokenizer.raw_text(mut p.x, n, false)
+            }
+        }
+    }
+}
+
+/// Inserts an element whose content is raw text or RCDATA.
+priv fn raw(mut p: P, t: bleedability.tokenizer.Token) {
+    let _ = insert(mut p, t)
+    let s = bleedability.tokenizer.raw_text(mut p.x, t.name, t.name == "title" || t.name == "textarea")
+    if t.name == "textarea" && s.starts_with("\n") { text(mut p, s[1..s.len()].clone()) } else { text(mut p, s) }
+    pop(mut p)
+}
+
+priv fn head_tag(mut p: P, t: bleedability.tokenizer.Token) -> bool {
+    match t.name {
+        "base" | "basefont" | "bgsound" | "link" | "meta" => { let _ = leaf(mut p, t.name, t.attrs) },
+        "title" | "style" | "script" | "noframes" => raw(mut p, t),
+        "template" => {
+            let _ = leaf(mut p, t.name, t.attrs)
+            skip_template(mut p)
+        },
+        _ => return false,
+    }
+    true
+}
+
+priv fn merge_attrs(mut p: P, n: u32, attrs: Vec<bleedability.types.Attr>) {
+    let at = n.to_u64()
+    for i in 0..attrs.len() {
+        if p.d.nodes[at].attrs.len() >= 256 { break }
+        if !bleedability.arena.has_attr(p.d, n, attrs[i].name) {
+            p.d.nodes[at].attrs.push(bleedability.types.Attr { name: attrs[i].name.clone(), value: attrs[i].value.clone() })
+        }
+    }
+}
+
+priv fn reset_mode(mut p: P) {
+    let i = p.open.len()
+    while i > 0 {
+        i -= 1
+        match name_of(p, p.open[i]) {
+            "select" => { p.mode = .InSelect },
+            "td" | "th" => { p.mode = .InCell },
+            "tr" => { p.mode = .InRow },
+            "tbody" | "thead" | "tfoot" => { p.mode = .InTableBody },
+            "caption" => { p.mode = .InCaption },
+            "colgroup" => { p.mode = .InColumns },
+            "table" => { p.mode = .InTable },
+            "body" => { p.mode = .InBody },
+            _ => continue,
+        }
+        return
+    }
+    p.mode = .InBody
+}
+
+priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
+    if head_tag(mut p, t) { return }
+    let n = t.name
+    if closes_p(n) {
+        close_p(mut p)
+        let _ = insert(mut p, t)
+        return
+    }
+    if heading(n) {
+        close_p(mut p)
+        if heading(tag(p)) { pop(mut p) }
+        let _ = insert(mut p, t)
+        return
+    }
+    if formatting(n) {
+        if n == "a" {
+            let i = p.fmt.len()
+            while i > 0 && p.fmt[i - 1] != NONE {
+                i -= 1
+                let e = p.fmt[i]
+                if name_of(p, e) == "a" {
+                    adopt(mut p, "a")
+                    if fmt_find(p, e) is .Some(at) { fmt_remove(mut p, at) }
+                    restack(mut p, e, NONE, NONE)
+                    break
+                }
+            }
+        }
+        reconstruct(mut p)
+        if n == "nobr" && in_scope(p, "nobr", 0).is_some() {
+            adopt(mut p, "nobr")
+            reconstruct(mut p)
+        }
+        let e = insert(mut p, t)
+        remember(mut p, e)
+        return
+    }
+    match n {
+        "html" => merge_attrs(mut p, p.open[0], t.attrs),
+        "body" => { if p.body != NONE { merge_attrs(mut p, p.body, t.attrs) } },
+        "caption" | "col" | "colgroup" | "frame" | "frameset" | "head" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => {},
+        "pre" | "listing" => {
+            close_p(mut p)
+            let _ = insert(mut p, t)
+            p.skip_nl = true
+        },
+        "form" => {
+            if p.form == NONE {
+                close_p(mut p)
+                p.form = insert(mut p, t)
+            }
+        },
+        "li" | "dd" | "dt" => {
+            let i = p.open.len()
+            while i > 0 {
+                i -= 1
+                let e = name_of(p, p.open[i])
+                if (n == "li" && e == "li") || (n != "li" && (e == "dd" || e == "dt")) {
+                    pop_to(mut p, i)
+                    break
+                }
+                if special(e) && e != "address" && e != "div" && e != "p" { break }
+            }
+            close_p(mut p)
+            let _ = insert(mut p, t)
+        },
+        "plaintext" => {
+            close_p(mut p)
+            let _ = insert(mut p, t)
+            text(mut p, bleedability.tokenizer.raw_text(mut p.x, n, false))
+        },
+        "button" => {
+            let _ = close_scoped(mut p, "button", 0)
+            reconstruct(mut p)
+            let _ = insert(mut p, t)
+        },
+        "applet" | "marquee" | "object" => {
+            reconstruct(mut p)
+            let _ = insert(mut p, t)
+            p.fmt.push(NONE)
+        },
+        "table" => {
+            if !p.quirks { close_p(mut p) }
+            let _ = insert(mut p, t)
+            p.mode = .InTable
+        },
+        "area" | "br" | "embed" | "img" | "keygen" | "wbr" | "input" => {
+            reconstruct(mut p)
+            let _ = leaf(mut p, n, t.attrs)
+        },
+        "image" => {
+            reconstruct(mut p)
+            let _ = leaf(mut p, "img", t.attrs)
+        },
+        "param" | "source" | "track" => { let _ = leaf(mut p, n, t.attrs) },
+        "hr" => {
+            close_p(mut p)
+            let _ = leaf(mut p, n, t.attrs)
+        },
+        "textarea" => raw(mut p, t),
+        "xmp" => {
+            close_p(mut p)
+            reconstruct(mut p)
+            raw(mut p, t)
+        },
+        "iframe" | "noembed" => raw(mut p, t),
+        "select" => {
+            reconstruct(mut p)
+            let _ = insert(mut p, t)
+            p.mode = .InSelect
+        },
+        "option" | "optgroup" => {
+            if tag(p) == "option" { pop(mut p) }
+            reconstruct(mut p)
+            let _ = insert(mut p, t)
+        },
+        "rb" | "rtc" | "rp" | "rt" => {
+            if in_scope(p, "ruby", 0).is_some() { implied(mut p, if n == "rp" || n == "rt" { "rtc" } else { "" }) }
+            let _ = insert(mut p, t)
+        },
+        "math" | "svg" => {
+            reconstruct(mut p)
+            foreign_start(mut p, t, if n == "svg" { 1 } else { 2 })
+        },
+        _ => {
+            reconstruct(mut p)
+            let _ = insert(mut p, t)
+        },
+    }
+}
+
+priv fn end_body(mut p: P, n: str) {
+    if formatting(n) {
+        adopt(mut p, n)
+        return
+    }
+    if heading(n) {
+        let i = p.open.len()
+        while i > 0 {
+            i -= 1
+            let e = name_of(p, p.open[i])
+            if heading(e) {
+                pop_to(mut p, i)
+                return
+            }
+            if barrier(e) { return }
+        }
+        return
+    }
+    match n {
+        "body" | "html" => { p.mode = .AfterBody },
+        "p" => {
+            if in_scope(p, "p", 2).is_none() { let _ = implicit(mut p, "p") }
+            close_p(mut p)
+        },
+        "br" => {
+            reconstruct(mut p)
+            let none: Vec<bleedability.types.Attr> = []
+            let _ = leaf(mut p, "br", none)
+        },
+        "li" => { let _ = close_scoped(mut p, "li", 1) },
+        "form" => {
+            let f = p.form
+            p.form = NONE
+            if f != NONE && in_open(p, f).is_some() {
+                implied(mut p, "")
+                restack(mut p, f, NONE, NONE)
+            }
+        },
+        "applet" | "marquee" | "object" => { if close_scoped(mut p, n, 0) { clear_to_marker(mut p) } },
+        "address" | "article" | "aside" | "blockquote" | "button" | "center" | "details" | "dialog" | "dir" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "header" | "hgroup" | "listing" | "main" | "menu" | "nav" | "ol" | "pre" | "search" | "section" | "summary" | "ul" | "dd" | "dt" | "select" => { let _ = close_scoped(mut p, n, 0) },
+        _ => any_other_end(mut p, n),
+    }
+}
+
+/// SVG mixed-case element names.
+priv fn svg_tag(name: str) -> str {
+    match name {
+        "altglyph" => "altGlyph",
+        "altglyphdef" => "altGlyphDef",
+        "altglyphitem" => "altGlyphItem",
+        "animatecolor" => "animateColor",
+        "animatemotion" => "animateMotion",
+        "animatetransform" => "animateTransform",
+        "clippath" => "clipPath",
+        "feblend" => "feBlend",
+        "fecolormatrix" => "feColorMatrix",
+        "fecomponenttransfer" => "feComponentTransfer",
+        "fecomposite" => "feComposite",
+        "feconvolvematrix" => "feConvolveMatrix",
+        "fediffuselighting" => "feDiffuseLighting",
+        "fedisplacementmap" => "feDisplacementMap",
+        "fedistantlight" => "feDistantLight",
+        "fedropshadow" => "feDropShadow",
+        "feflood" => "feFlood",
+        "fefunca" => "feFuncA",
+        "fefuncb" => "feFuncB",
+        "fefuncg" => "feFuncG",
+        "fefuncr" => "feFuncR",
+        "fegaussianblur" => "feGaussianBlur",
+        "feimage" => "feImage",
+        "femerge" => "feMerge",
+        "femergenode" => "feMergeNode",
+        "femorphology" => "feMorphology",
+        "feoffset" => "feOffset",
+        "fepointlight" => "fePointLight",
+        "fespecularlighting" => "feSpecularLighting",
+        "fespotlight" => "feSpotLight",
+        "fetile" => "feTile",
+        "feturbulence" => "feTurbulence",
+        "foreignobject" => "foreignObject",
+        "glyphref" => "glyphRef",
+        "lineargradient" => "linearGradient",
+        "radialgradient" => "radialGradient",
+        "textpath" => "textPath",
+        _ => name.clone(),
+    }
+}
+
+/// SVG mixed-case attribute names.
+priv fn svg_attr(name: str) -> str {
+    match name {
+        "attributename" => "attributeName",
+        "attributetype" => "attributeType",
+        "basefrequency" => "baseFrequency",
+        "baseprofile" => "baseProfile",
+        "calcmode" => "calcMode",
+        "clippathunits" => "clipPathUnits",
+        "diffuseconstant" => "diffuseConstant",
+        "edgemode" => "edgeMode",
+        "filterunits" => "filterUnits",
+        "glyphref" => "glyphRef",
+        "gradienttransform" => "gradientTransform",
+        "gradientunits" => "gradientUnits",
+        "kernelmatrix" => "kernelMatrix",
+        "kernelunitlength" => "kernelUnitLength",
+        "keypoints" => "keyPoints",
+        "keysplines" => "keySplines",
+        "keytimes" => "keyTimes",
+        "lengthadjust" => "lengthAdjust",
+        "limitingconeangle" => "limitingConeAngle",
+        "markerheight" => "markerHeight",
+        "markerunits" => "markerUnits",
+        "markerwidth" => "markerWidth",
+        "maskcontentunits" => "maskContentUnits",
+        "maskunits" => "maskUnits",
+        "numoctaves" => "numOctaves",
+        "pathlength" => "pathLength",
+        "patterncontentunits" => "patternContentUnits",
+        "patterntransform" => "patternTransform",
+        "patternunits" => "patternUnits",
+        "pointsatx" => "pointsAtX",
+        "pointsaty" => "pointsAtY",
+        "pointsatz" => "pointsAtZ",
+        "preservealpha" => "preserveAlpha",
+        "preserveaspectratio" => "preserveAspectRatio",
+        "primitiveunits" => "primitiveUnits",
+        "refx" => "refX",
+        "refy" => "refY",
+        "repeatcount" => "repeatCount",
+        "repeatdur" => "repeatDur",
+        "requiredextensions" => "requiredExtensions",
+        "requiredfeatures" => "requiredFeatures",
+        "specularconstant" => "specularConstant",
+        "specularexponent" => "specularExponent",
+        "spreadmethod" => "spreadMethod",
+        "startoffset" => "startOffset",
+        "stddeviation" => "stdDeviation",
+        "stitchtiles" => "stitchTiles",
+        "surfacescale" => "surfaceScale",
+        "systemlanguage" => "systemLanguage",
+        "tablevalues" => "tableValues",
+        "targetx" => "targetX",
+        "targety" => "targetY",
+        "textlength" => "textLength",
+        "viewbox" => "viewBox",
+        "viewtarget" => "viewTarget",
+        "xchannelselector" => "xChannelSelector",
+        "ychannelselector" => "yChannelSelector",
+        "zoomandpan" => "zoomAndPan",
+        _ => name.clone(),
+    }
+}
+
+priv fn foreign_start(mut p: P, t: bleedability.tokenizer.Token, ns: u32) {
+    let name = if ns == 1 { svg_tag(t.name) } else { t.name.clone() }
+    let attrs = t.attrs.clone()
+    if ns == 1 {
+        for i in 0..attrs.len() { attrs[i].name = svg_attr(attrs[i].name) }
+    }
+    let _ = push(mut p, name, attrs, ns)
+    if t.closed { pop(mut p) }
+}
+
+priv fn integration(p: P) -> bool {
+    match tag(p) { "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext" => true, _ => false }
+}
+
+priv fn breakout(t: str) -> bool {
+    if heading(t) { return true }
+    match t {
+        "b" | "big" | "blockquote" | "body" | "br" | "center" | "code" | "dd" | "div" | "dl" | "dt" | "em" | "embed" | "head" | "hr" | "i" | "img" | "li" | "listing" | "menu" | "meta" | "nobr" | "ol" | "p" | "pre" | "ruby" | "s" | "small" | "span" | "strong" | "strike" | "sub" | "sup" | "table" | "tt" | "u" | "ul" | "var" => true,
+        _ => false,
+    }
+}
+
+priv fn space_prefix(s: str) -> u64 {
+    loop (i: u64 = 0) {
+        if i >= s.len() { break i }
+        let c = s.byte(i)
+        if !(c == 32 || c == 10 || c == 9 || c == 12 || c == 13) { break i }
+        continue(i + 1)
+    }
+}
+
+priv fn table_part(n: str) -> bool {
+    match n { "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => true, _ => false }
+}
+
+/// Processes one token in the current mode; true means reprocess it.
+priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
+    let k = t.kind
+    let n = t.name.clone()
+    match p.mode {
+        .Initial => {
+            if k == 1 && space_prefix(t.data) == t.data.len() { return false }
+            if k == 4 {
+                let d = t.data.trim()
+                p.quirks = !(d == "html" || d.starts_with("html ")) || d.contains("-//ietf") || d.contains("dtd html 3") || (d.contains("dtd html 4.01 transitional") && !d.contains("http"))
+                p.mode = .BeforeHtml
+                return false
+            }
+            p.mode = .BeforeHtml
+            true
+        },
+        .BeforeHtml => {
+            if k == 4 || (k == 1 && space_prefix(t.data) == t.data.len()) { return false }
+            if k == 3 && n != "head" && n != "body" && n != "html" && n != "br" { return false }
+            let root = element(mut p, "html", if k == 2 && n == "html" { t.attrs.clone() } else { [] })
+            bleedability.arena.append(mut p.d, 0, root)
+            p.open.push(root)
+            p.ns.push(0)
+            p.mode = .BeforeHead
+            !(k == 2 && n == "html")
+        },
+        .BeforeHead => {
+            if k == 4 || (k == 1 && space_prefix(t.data) == t.data.len()) { return false }
+            if k == 3 && n != "head" && n != "body" && n != "html" && n != "br" { return false }
+            if k == 2 && n == "html" {
+                start_body(mut p, t)
+                return false
+            }
+            p.head = if k == 2 && n == "head" { insert(mut p, t) } else { implicit(mut p, "head") }
+            p.mode = .InHead
+            !(k == 2 && n == "head")
+        },
+        .InHead => {
+            let noscript = tag(p) == "noscript"
+            if k == 4 { return false }
+            if k == 1 {
+                let w = space_prefix(t.data)
+                if w == t.data.len() {
+                    text(mut p, t.data)
+                    return false
+                }
+                text(mut p, t.data[0..w].clone())
+                t.data = t.data[w..t.data.len()].clone()
+            }
+            if k == 2 {
+                if n == "html" {
+                    start_body(mut p, t)
+                    return false
+                }
+                if noscript && (n == "head" || n == "noscript") { return false }
+                if !(noscript && (n == "title" || n == "base" || n == "script" || n == "template")) {
+                    if head_tag(mut p, t) { return false }
+                }
+                if n == "noscript" {
+                    let _ = insert(mut p, t)
+                    return false
+                }
+                if n == "head" { return false }
+            }
+            if k == 3 {
+                if noscript && n == "noscript" {
+                    pop(mut p)
+                    return false
+                }
+                if !noscript && n == "head" {
+                    pop(mut p)
+                    p.mode = .AfterHead
+                    return false
+                }
+                if n != "body" && n != "html" && n != "br" { return false }
+            }
+            pop(mut p)
+            if !noscript { p.mode = .AfterHead }
+            true
+        },
+        .AfterHead => {
+            if k == 4 { return false }
+            if k == 1 {
+                let w = space_prefix(t.data)
+                if w == t.data.len() {
+                    text(mut p, t.data)
+                    return false
+                }
+                text(mut p, t.data[0..w].clone())
+                t.data = t.data[w..t.data.len()].clone()
+            }
+            if k == 2 {
+                if n == "html" {
+                    start_body(mut p, t)
+                    return false
+                }
+                if n == "head" { return false }
+                if p.head != NONE && (n == "base" || n == "link" || n == "meta" || n == "script" || n == "style" || n == "template" || n == "title" || n == "noframes") {
+                    p.open.push(p.head)
+                    p.ns.push(0)
+                    let _ = head_tag(mut p, t)
+                    restack(mut p, p.head, NONE, NONE)
+                    return false
+                }
+            }
+            if k == 3 && n != "body" && n != "html" && n != "br" { return false }
+            let explicit = k == 2 && n == "body"
+            p.body = if explicit { insert(mut p, t) } else { implicit(mut p, "body") }
+            p.mode = .InBody
+            !explicit
+        },
+        .InBody => {
+            if k == 1 {
+                let s = if t.data.contains("\0") { t.data.replace("\0", "") } else { t.data.clone() }
+                if !s.is_empty() {
+                    reconstruct(mut p)
+                    text(mut p, s)
+                }
+            } else if k == 2 {
+                start_body(mut p, t)
+            } else if k == 3 {
+                end_body(mut p, n)
+            }
+            false
+        },
+        .AfterBody => {
+            if k == 0 || k == 4 || (k == 3 && n == "html") { return false }
+            if k == 1 && space_prefix(t.data) == t.data.len() {
+                text(mut p, t.data)
+                return false
+            }
+            p.mode = .InBody
+            true
+        },
+        .InTable => in_table(mut p, mut t),
+        .InCaption => {
+            if (k == 3 && (n == "caption" || n == "table")) || (k == 2 && table_part(n)) {
+                if !close_scoped(mut p, "caption", 3) { return false }
+                clear_to_marker(mut p)
+                p.mode = .InTable
+                return !(k == 3 && n == "caption")
+            }
+            if k == 3 && (table_part(n) || n == "body" || n == "html") { return false }
+            as_body(mut p, mut t)
+        },
+        .InColumns => {
+            if k == 1 && space_prefix(t.data) == t.data.len() {
+                text(mut p, t.data)
+                return false
+            }
+            if k == 2 && n == "col" {
+                let _ = leaf(mut p, n, t.attrs)
+                return false
+            }
+            if k == 2 && n == "template" {
+                let _ = head_tag(mut p, t)
+                return false
+            }
+            if k == 0 { return false }
+            if tag(p) != "colgroup" { return false }
+            pop(mut p)
+            p.mode = .InTable
+            !(k == 3 && n == "colgroup")
+        },
+        .InTableBody => {
+            if k == 2 && (n == "tr" || n == "td" || n == "th") {
+                to_context(mut p, "tbody", "thead", "tfoot")
+                if n == "tr" { let _ = insert(mut p, t) } else { let _ = implicit(mut p, "tr") }
+                p.mode = .InRow
+                return n != "tr"
+            }
+            if (k == 3 && (n == "tbody" || n == "thead" || n == "tfoot" || n == "table")) || (k == 2 && table_part(n)) {
+                if k == 3 && n != "table" && in_scope(p, n, 3).is_none() { return false }
+                if in_scope(p, "tbody", 3).is_none() && in_scope(p, "thead", 3).is_none() && in_scope(p, "tfoot", 3).is_none() { return false }
+                to_context(mut p, "tbody", "thead", "tfoot")
+                pop(mut p)
+                p.mode = .InTable
+                return k == 2 || n == "table"
+            }
+            if k == 3 && (table_part(n) || n == "body" || n == "html") { return false }
+            in_table(mut p, mut t)
+        },
+        .InRow => {
+            if k == 2 && (n == "td" || n == "th") {
+                to_context(mut p, "tr", "tr", "tr")
+                let _ = insert(mut p, t)
+                p.fmt.push(NONE)
+                p.mode = .InCell
+                return false
+            }
+            if (k == 3 && (n == "tr" || n == "table" || n == "tbody" || n == "thead" || n == "tfoot")) || (k == 2 && table_part(n)) {
+                if k == 3 && n != "tr" && n != "table" && in_scope(p, n, 3).is_none() { return false }
+                if in_scope(p, "tr", 3).is_none() { return false }
+                to_context(mut p, "tr", "tr", "tr")
+                pop(mut p)
+                p.mode = .InTableBody
+                return !(k == 3 && n == "tr")
+            }
+            if k == 3 && (table_part(n) || n == "body" || n == "html") { return false }
+            in_table(mut p, mut t)
+        },
+        .InCell => {
+            let cell_end = k == 3 && (n == "td" || n == "th")
+            let outer = (k == 2 && table_part(n)) || (k == 3 && (n == "table" || n == "tbody" || n == "thead" || n == "tfoot" || n == "tr") && in_scope(p, n, 3).is_some())
+            if cell_end || outer {
+                let td = in_scope(p, "td", 3)
+                let .Some(i) = if td.is_some() { td } else { in_scope(p, "th", 3) } else { return false }
+                if cell_end && name_of(p, p.open[i]) != n { return false }
+                pop_to(mut p, i)
+                clear_to_marker(mut p)
+                p.mode = .InRow
+                return outer
+            }
+            if k == 3 && (table_part(n) || n == "body" || n == "html" || n == "table") { return false }
+            as_body(mut p, mut t)
+        },
+        .InSelect => {
+            if k == 1 { text(mut p, t.data.replace("\0", "")) }
+            if k == 2 {
+                if n == "option" || n == "optgroup" || n == "hr" {
+                    if tag(p) == "option" { pop(mut p) }
+                    if n != "option" && tag(p) == "optgroup" { pop(mut p) }
+                    let _ = insert(mut p, t)
+                    if n == "hr" { pop(mut p) }
+                } else if n == "script" || n == "template" {
+                    let _ = head_tag(mut p, t)
+                } else if n == "select" || n == "input" || n == "keygen" || n == "textarea" || table_part(n) || n == "table" {
+                    if !close_scoped(mut p, "select", 0) { return false }
+                    reset_mode(mut p)
+                    return n != "select"
+                }
+            }
+            if k == 3 {
+                if n == "optgroup" {
+                    if tag(p) == "option" { pop(mut p) }
+                    if tag(p) == "optgroup" { pop(mut p) }
+                } else if n == "option" {
+                    if tag(p) == "option" { pop(mut p) }
+                } else if n == "select" || (table_part(n) || n == "table") {
+                    let i = p.open.len()
+                    while i > 0 {
+                        i -= 1
+                        if name_of(p, p.open[i]) == "select" {
+                            pop_to(mut p, i)
+                            reset_mode(mut p)
+                            return n != "select"
+                        }
+                    }
+                }
+            }
+            false
+        },
+    }
+}
+
+/// Runs the in-body rules without leaving the current mode unless they change it.
+priv fn as_body(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
+    let keep = p.mode
+    p.mode = .InBody
+    let again = step(mut p, mut t)
+    if p.mode == .InBody { p.mode = keep }
+    again
+}
+
+priv fn to_context(mut p: P, a: str, b: str, c: str) {
+    loop {
+        let t = tag(p)
+        if t == a || t == b || t == c || t == "table" || t == "html" || p.open.len() <= 1 { break }
+        pop(mut p)
+    }
+}
+
+priv fn in_table(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
+    let k = t.kind
+    let n = t.name.clone()
+    if k == 0 || k == 4 { return false }
+    let cur_tag = tag(p)
+    let structural = cur_tag == "table" || cur_tag == "tbody" || cur_tag == "thead" || cur_tag == "tfoot" || cur_tag == "tr"
+    if k == 1 && structural {
+        let s = t.data.replace("\0", "")
+        if space_prefix(s) == s.len() {
+            text(mut p, s)
+            return false
+        }
+    }
+    if k == 2 {
+        if n == "caption" || n == "colgroup" || n == "col" || n == "tbody" || n == "thead" || n == "tfoot" || n == "tr" || n == "td" || n == "th" {
+            to_context(mut p, "table", "table", "table")
+            if n == "caption" {
+                p.fmt.push(NONE)
+                let _ = insert(mut p, t)
+                p.mode = .InCaption
+                return false
+            }
+            if n == "colgroup" || n == "col" {
+                if n == "col" { let _ = implicit(mut p, "colgroup") } else { let _ = insert(mut p, t) }
+                p.mode = .InColumns
+                return n == "col"
+            }
+            let direct = n == "tbody" || n == "thead" || n == "tfoot"
+            if direct { let _ = insert(mut p, t) } else { let _ = implicit(mut p, "tbody") }
+            p.mode = .InTableBody
+            return !direct
+        }
+        if n == "table" {
+            if !close_scoped(mut p, "table", 3) { return false }
+            reset_mode(mut p)
+            return true
+        }
+        if n == "style" || n == "script" || n == "template" {
+            let _ = head_tag(mut p, t)
+            return false
+        }
+        if n == "input" && t.attrs.len() > 0 {
+            for i in 0..t.attrs.len() {
+                if t.attrs[i].name == "type" && t.attrs[i].value == "hidden" {
+                    let _ = leaf(mut p, n, t.attrs)
+                    return false
+                }
+            }
+        }
+        if n == "form" {
+            if p.form == NONE { p.form = leaf(mut p, n, t.attrs) }
+            return false
+        }
+    }
+    if k == 3 {
+        if n == "table" {
+            if close_scoped(mut p, "table", 3) { reset_mode(mut p) }
+            return false
+        }
+        if table_part(n) || n == "body" || n == "html" { return false }
+    }
+    p.foster = true
+    let again = as_body(mut p, mut t)
+    p.foster = false
+    again
+}
+
+/// Handles a token inside svg/math content; false means use the HTML rules.
+priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
+    let ns = cur_ns(p)
+    if ns == 0 { return false }
+    if t.kind == 1 {
+        if integration(p) { return false }
+        text(mut p, t.data.replace("\0", "\u{FFFD}"))
+        return true
+    }
+    if t.kind == 2 {
+        if integration(p) { return false }
+        if breakout(t.name) {
+            while cur_ns(p) != 0 && !integration(p) { pop(mut p) }
+            return false
+        }
+        foreign_start(mut p, t, ns)
+        return true
+    }
+    if t.kind == 3 {
+        let i = p.open.len()
+        while i > 0 && p.ns[i - 1] != 0 {
+            i -= 1
+            let e = name_of(p, p.open[i])
+            if e == t.name || e == svg_tag(t.name) {
+                pop_to(mut p, i)
+                return true
+            }
+        }
+        return false
+    }
+    false
+}
+
 /// Parses HTML into an arena document (html/head/body always present).
-pub fn parse(src: str) -> bleedability.types.Doc { bleedability.arena.new_doc() }
+pub fn parse(src: str) -> bleedability.types.Doc {
+    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len() }
+    loop {
+        let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)
+        if p.skip_nl {
+            p.skip_nl = false
+            if t.kind == 1 && t.data.starts_with("\n") { t.data = t.data[1..t.data.len()].clone() }
+        }
+        if !foreign(mut p, t) {
+            let rounds: u32 = 0
+            while step(mut p, mut t) && rounds < 16 { rounds += 1 }
+        }
+        if t.kind == 0 { break }
+    }
+    // Synthesise whatever EOF left missing.
+    if p.body == NONE && !p.open.is_empty() {
+        let root = p.open[0]
+        let none: Vec<bleedability.types.Attr> = []
+        if p.head == NONE {
+            let h = element(mut p, "head", none)
+            bleedability.arena.append(mut p.d, root, h)
+        }
+        let b = element(mut p, "body", none)
+        bleedability.arena.append(mut p.d, root, b)
+    }
+    let P { d, .. } = p
+    d
+}

@@ -1,3 +1,7 @@
 namespace bleedability.serialize_text
 
-pub fn render(d: bleedability.types.Doc, root: u32) -> str { "" }
+/// Plain text: blank-line separated paragraphs, list markers, tab-joined cells.
+pub fn render(d: bleedability.types.Doc, root: u32) -> str {
+    let opts = bleedability.types.Options { keep_images: false }
+    bleedability.serialize_md.write_doc(d, root, opts, true)
+}

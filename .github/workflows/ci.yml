@@ -1,0 +1,93 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, host: linux-x86_64, archive: tar.gz, exe: "" }
+          - { os: macos-15, host: macos-arm64, archive: tar.gz, exe: "" }
+          - { os: windows-latest, host: windows-x86_64, archive: zip, exe: ".exe" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BLOOD_VERSION: "0.0.25"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-16 lld-16
+          echo "BLOOD_CC=clang-16" >> "$GITHUB_ENV"
+      - name: Add LLVM to PATH (Windows)
+        if: runner.os == 'Windows'
+        run: echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+      - name: Install Blood with checksum verification
+        env:
+          HOST: ${{ matrix.host }}
+          ARCHIVE_EXT: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          archive="blood-$BLOOD_VERSION-$HOST.$ARCHIVE_EXT"
+          base="https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION"
+          tmp="$RUNNER_TEMP/blood-download"
+          dir="$RUNNER_TEMP/blood"
+          mkdir -p "$tmp" "$dir"
+          cd "$tmp"
+          curl -fsSL "$base/$archive" -o "$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          grep "  $archive\$" SHA256SUMS.txt > archive.sha256
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c archive.sha256
+          else
+            shasum -a 256 -c archive.sha256
+          fi
+          if [ "$ARCHIVE_EXT" = zip ]; then
+            unzip -q "$archive" -d "$dir"
+          else
+            tar -xzf "$archive" -C "$dir"
+          fi
+          exe="$(find "$dir" -type f \( -name blood -o -name blood.exe \) | head -n 1)"
+          test -n "$exe"
+          bin="$(dirname "$exe")"
+          if [ "$RUNNER_OS" = Windows ]; then bin="$(cygpath -w "$bin")"; fi
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Check
+        run: |
+          blood --version
+          blood pkg fetch
+          blood check
+          blood lint --dead
+      - name: Test
+        run: blood test
+      - name: Build
+        run: |
+          mkdir -p dist
+          blood build bleedability.main -o "dist/bleedability${{ matrix.exe }}"
+      - name: Differential oracle
+        run: |
+          npm ci --prefix tests/oracle
+          node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bleedability-${{ matrix.host }}
+          path: dist/bleedability${{ matrix.exe }}
+          if-no-files-found: error

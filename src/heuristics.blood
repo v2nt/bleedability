@@ -1,32 +1,380 @@
 namespace bleedability.heuristics
 
+/// ASCII-lowercased copy; other bytes are unchanged.
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 { out.push_byte(b + 32) } else { out.push_byte(b) }
+    }
+    out.to_str() ?? ""
+}
+
+/// Whether lowercased `s` contains any of the `|`-separated literals in `alts`.
+pub fn has_any(s: str, alts: str) -> bool {
+    for a in alts.split("|") {
+        if s.contains(a) { return true }
+    }
+    false
+}
+
 /// REGEXPS.unlikelyCandidates over class+id text.
-pub fn is_unlikely(s: str) -> bool { false }
+pub fn is_unlikely(s: str) -> bool {
+    has_any(lower(s), "-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote")
+}
 /// REGEXPS.okMaybeItsACandidate.
-pub fn is_ok_maybe(s: str) -> bool { false }
+pub fn is_ok_maybe(s: str) -> bool { has_any(lower(s), "and|article|body|column|content|main|shadow") }
 /// REGEXPS.byline.
-pub fn is_byline(s: str) -> bool { false }
-/// REGEXPS.shareElements.
-pub fn is_share(s: str) -> bool { false }
+pub fn is_byline(s: str) -> bool { has_any(lower(s), "byline|author|dateline|writtenby|p-author") }
+
+priv fn is_alnum(b: u8) -> bool { (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+
+/// REGEXPS.shareElements: `share`/`sharedaddy` delimited by a word boundary or `_`.
+pub fn is_share(s: str) -> bool {
+    let l = lower(s)
+    let n = l.len()
+    if n < 5 { return false }
+    for i in 0..n - 4 {
+        if l.byte(i) != 's' || (i > 0 && is_alnum(l.byte(i - 1))) { continue }
+        if word_at(l, i, "share") || word_at(l, i, "sharedaddy") { return true }
+    }
+    false
+}
+
+priv fn word_at(s: str, at: u64, w: str) -> bool {
+    let end = at + w.len()
+    if end > s.len() { return false }
+    for k in 0..w.len() {
+        if s.byte(at + k) != w.byte(k) { return false }
+    }
+    end == s.len() || !is_alnum(s.byte(end))
+}
+
 /// REGEXPS.videos (the allowed-video matcher).
-pub fn is_video(s: str) -> bool { false }
+pub fn is_video(s: str) -> bool {
+    let l = lower(s)
+    if !l.contains("//") { return false }
+    for host in "dailymotion.com|youtube.com|youtube-nocookie.com|player.vimeo.com|v.qq.com|archive.org|upload.wikimedia.org|player.twitch.tv".split("|") {
+        if l.contains("//${host}") || l.contains("//www.${host}") { return true }
+    }
+    false
+}
+
+priv fn negative(s: str) -> bool {
+    s == "hid" || s.ends_with(" hid") || s.starts_with("hid ") || s.contains(" hid ") || has_any(s, "-ad-|hidden|banner|combx|comment|com-|contact|footer|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|widget")
+}
+
+priv fn name_weight(s: str) -> f64 {
+    if s == "" { return 0.0 }
+    let l = lower(s)
+    let w = 0.0
+    if negative(l) { w -= 25.0 }
+    if has_any(l, "article|body|content|entry|hentry|h-entry|main|page|pagination|post|text|blog|story") { w += 25.0 }
+    w
+}
+
 /// Readability _getClassWeight; 0 when `weight_classes` is off.
-pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 { 0.0 }
+pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 {
+    if !f.weight_classes { return 0.0 }
+    name_weight(bleedability.arena.attr(d, n, "class")) + name_weight(bleedability.arena.attr(d, n, "id"))
+}
+
+/// The UTF-16 length of `_getInnerText(n)`, counted without building the string.
+pub fn inner_len(d: bleedability.types.Doc, root: u32) -> u64 {
+    let total: u64 = 0
+    let run: u64 = 0
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            let t: view str = d.nodes[n.to_u64()].text
+            for c in t.chars() {
+                if bleedability.arena.is_space(c) {
+                    run += 1
+                } else {
+                    // A run of two or more collapses to one space; leading runs are trimmed.
+                    if run > 0 && total > 0 { total += 1 }
+                    run = 0
+                    total += if c >= 0x10000 { 2 } else { 1 }
+                }
+            }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    total
+}
+
+/// Matches of REGEXPS.commas in `s`.
+pub fn count_commas(s: str) -> u64 {
+    let k: u64 = 0
+    for c in s.chars() {
+        if c == 0x2c || c == 0x60c || c == 0xfe50 || c == 0xfe10 || c == 0xfe11 || c == 0x2e41 || c == 0x2e34 || c == 0x2e32 || c == 0xff0c { k += 1 }
+    }
+    k
+}
+
+/// Readability _getCharCount(e, ","): ASCII commas only.
+pub fn char_count(d: bleedability.types.Doc, root: u32) -> u64 {
+    let k: u64 = 0
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            let t: view str = d.nodes[n.to_u64()].text
+            for i in 0..t.len() {
+                if t.byte(i) == ',' { k += 1 }
+            }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    k
+}
+
 /// Readability _getLinkDensity.
-pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 { 0.0 }
+pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 {
+    let total = inner_len(d, n)
+    if total == 0 { return 0.0 }
+    let links = 0.0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "a") {
+            let href: view str = bleedability.arena.attr(d, c, "href")
+            let coefficient = if href.len() > 1 && href.byte(0) == '#' { 0.3 } else { 1.0 }
+            links += inner_len(d, c).to_f64() * coefficient
+        }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    links / total.to_f64()
+}
+
+/// Readability _getTextDensity; `tags` is `|`-delimited on both ends, e.g. `|h1|h2|`.
+pub fn text_density(d: bleedability.types.Doc, n: u32, tags: str) -> f64 {
+    let total = inner_len(d, n)
+    if total == 0 { return 0.0 }
+    let sum: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, c) && tags.contains("|${bleedability.arena.tag_of(d, c)}|") { sum += inner_len(d, c) }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    sum.to_f64() / total.to_f64()
+}
+
+/// JavaScript `parseInt(v, 10) || 1`, saturating so hostile spans cannot overflow.
+priv fn span_of(v: str) -> i64 {
+    let i: u64 = 0
+    while i < v.len() && (v.byte(i) == ' ' || (v.byte(i) >= 9 && v.byte(i) <= 13)) { i += 1 }
+    let neg = i < v.len() && v.byte(i) == '-'
+    if i < v.len() && (v.byte(i) == '-' || v.byte(i) == '+') { i += 1 }
+    let k: i64 = 0
+    while i < v.len() && v.byte(i) >= '0' && v.byte(i) <= '9' {
+        if k < 1000000000 { k = k * 10 + (v.byte(i) - '0').to_i64() }
+        i += 1
+    }
+    if k == 0 { return 1 }
+    if neg { -k } else { k }
+}
+
+@derive(Copy)
+pub struct TableSize {
+    pub rows: i64
+    pub columns: i64
+}
+
+/// Readability _getRowAndColumnCount.
+pub fn row_column_count(d: bleedability.types.Doc, table: u32) -> TableSize {
+    let rows: i64 = 0
+    let columns: i64 = 0
+    for tr in bleedability.arena.by_tag(d, table, "tr") {
+        rows += span_of(bleedability.arena.attr(d, tr, "rowspan"))
+        let here: i64 = 0
+        for td in bleedability.arena.by_tag(d, tr, "td") {
+            here += span_of(bleedability.arena.attr(d, td, "colspan"))
+        }
+        if here > columns { columns = here }
+    }
+    TableSize { rows, columns }
+}
+
+priv fn is_phrasing_tag(tag: str) -> bool {
+    "|abbr|audio|b|bdo|br|button|cite|code|data|datalist|dfn|em|embed|i|img|input|kbd|label|mark|math|meter|noscript|object|output|progress|q|ruby|samp|script|select|small|span|strong|sub|sup|textarea|time|var|wbr|".contains("|${tag}|")
+}
+
 /// Readability _isPhrasingContent.
-pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool { false }
+pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = n
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, c) {
+            c = bleedability.arena.next_in(d, n, c)
+            continue
+        }
+        let tag: view str = bleedability.arena.tag_of(d, c)
+        if is_phrasing_tag(tag) {
+            c = bleedability.arena.next_skip(d, n, c)
+        } else if tag == "a" || tag == "del" || tag == "ins" {
+            c = bleedability.arena.next_in(d, n, c)
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_blank(s: str) -> bool {
+    for c in s.chars() {
+        if !bleedability.arena.is_space(c) { return false }
+    }
+    true
+}
+
 /// Readability _isWhitespace (blank text or br).
-pub fn is_whitespace(d: bleedability.types.Doc, n: u32) -> bool { false }
+pub fn is_whitespace(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.is_text(d, n) { return is_blank(d.nodes[n.to_u64()].text) }
+    bleedability.arena.is_tag(d, n, "br")
+}
+
+/// Whether the subtree's `textContent` is all JavaScript whitespace.
+pub fn is_blank_tree(d: bleedability.types.Doc, root: u32) -> bool {
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) && !is_blank(d.nodes[n.to_u64()].text) { return false }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    true
+}
+
 /// Readability _hasSingleTagInsideElement.
-pub fn has_single_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool { false }
+pub fn has_single_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
+    let only = bleedability.arena.first_element(d, n)
+    if only == bleedability.types.NONE || bleedability.arena.next_element(d, only) != bleedability.types.NONE || !bleedability.arena.is_tag(d, only, tag) { return false }
+    let c = bleedability.arena.first_child(d, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, c) {
+            // REGEXPS.hasContent is /\S$/: only the last character counts.
+            let t: view str = d.nodes[c.to_u64()].text
+            let last_space = true
+            for ch in t.chars() { last_space = bleedability.arena.is_space(ch) }
+            if !last_space { return false }
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    true
+}
+
 /// Readability _hasChildBlockElement.
-pub fn has_child_block(d: bleedability.types.Doc, n: u32) -> bool { false }
+pub fn has_child_block(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, c) && "|blockquote|dl|div|img|ol|p|pre|table|ul|".contains("|${bleedability.arena.tag_of(d, c)}|") { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
 /// Readability _isElementWithoutContent.
-pub fn is_empty_element(d: bleedability.types.Doc, n: u32) -> bool { false }
+pub fn is_empty_element(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_element(d, n) || !is_blank_tree(d, n) { return false }
+    let children = bleedability.arena.element_count(d, n)
+    if children == 0 { return true }
+    let breaks: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "br") || bleedability.arena.is_tag(d, c, "hr") { breaks += 1 }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    children == breaks
+}
+
+/// Whether the inline style hides the element (last declaration of each property wins).
+priv fn style_hides(style: str) -> bool {
+    let no_display = false
+    let invisible = false
+    for decl in lower(style).split(";") {
+        let colon = decl.find(":") ?? decl.len()
+        if colon == decl.len() { continue }
+        let name: view str = decl[0..colon]
+        let value: view str = decl[colon + 1..decl.len()]
+        let bang = value.find("!") ?? value.len()
+        let v: view str = value[0..bang]
+        if name.trim() == "display" { no_display = v.trim() == "none" }
+        if name.trim() == "visibility" { invisible = v.trim() == "hidden" }
+    }
+    no_display || invisible
+}
+
 /// Readability _isProbablyVisible.
-pub fn is_visible(d: bleedability.types.Doc, n: u32) -> bool { true }
+pub fn is_visible(d: bleedability.types.Doc, n: u32) -> bool {
+    let style: view str = bleedability.arena.attr(d, n, "style")
+    if style != "" && style_hides(style) { return false }
+    if bleedability.arena.has_attr(d, n, "hidden") { return false }
+    if bleedability.arena.attr(d, n, "aria-hidden") != "true" { return true }
+    bleedability.arena.attr(d, n, "class").contains("fallback-image")
+}
+
 /// Readability _hasAncestorTag without a filter; `max_depth` 0 means unlimited.
-pub fn has_ancestor(d: bleedability.types.Doc, n: u32, tag: str, max_depth: u64) -> bool { false }
+pub fn has_ancestor(d: bleedability.types.Doc, n: u32, tag: str, max_depth: u64) -> bool {
+    let c = bleedability.arena.parent(d, n)
+    let depth: u64 = 0
+    while c != bleedability.types.NONE {
+        if max_depth > 0 && depth > max_depth { return false }
+        if bleedability.arena.is_tag(d, c, tag) { return true }
+        c = bleedability.arena.parent(d, c)
+        depth += 1
+    }
+    false
+}
+
+/// REGEXPS.tokenize: the lowercased runs of `[A-Za-z0-9_]`.
+priv fn tokens(s: str) -> Vec<str> {
+    let l = lower(s)
+    let out: Vec<str> = []
+    let word = std.bytes.Bytes.new()
+    for i in 0..l.len() {
+        let b = l.byte(i)
+        if is_alnum(b) || b == '_' {
+            word.push_byte(b)
+        } else if !word.is_empty() {
+            out.push(word.to_str() ?? "")
+            word = std.bytes.Bytes.new()
+        }
+    }
+    if !word.is_empty() { out.push(word.to_str() ?? "") }
+    out
+}
+
+priv fn in_sorted(v: Vec<str>, t: str) -> bool {
+    let lo: u64 = 0
+    let hi = v.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let m: view str = v[mid]
+        if m == t { return true }
+        if m < t { lo = mid + 1 } else { hi = mid }
+    }
+    false
+}
+
 /// Readability _textSimilarity.
-pub fn text_similarity(a: str, b: str) -> f64 { 0.0 }
+pub fn text_similarity(a: str, b: str) -> f64 {
+    let ta = tokens(a)
+    let tb = tokens(b)
+    if ta.len() == 0 || tb.len() == 0 { return 0.0 }
+    // Sorted lookup instead of a keyed map: hostile titles stay O(n log n) and need no randomness.
+    ta.sort()
+    let all: u64 = 0
+    let fresh: u64 = 0
+    let fresh_count: u64 = 0
+    for t in tb {
+        all += t.len() + 1
+        if !in_sorted(ta, t) {
+            fresh += t.len() + 1
+            fresh_count += 1
+        }
+    }
+    let distance = if fresh_count == 0 { 0.0 } else { (fresh - 1).to_f64() / (all - 1).to_f64() }
+    1.0 - distance
+}
+
+/// Readability _headerDuplicatesTitle (used while grabbing, on each node).
+pub fn header_duplicates_title(d: bleedability.types.Doc, n: u32, title: str) -> bool {
+    if !bleedability.arena.is_tag(d, n, "h1") && !bleedability.arena.is_tag(d, n, "h2") { return false }
+    text_similarity(title, bleedability.arena.text_content(d, n)) > 0.75
+}

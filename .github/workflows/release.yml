@@ -1,0 +1,46 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package and checksum
+        run: |
+          set -euo pipefail
+          mkdir release
+          for host in linux-x86_64 macos-arm64 windows-x86_64; do
+            stage="bleedability-$GITHUB_REF_NAME-$host"
+            mkdir "$stage"
+            cp "artifacts/bleedability-$host/"* LICENSE THIRD-PARTY-NOTICES.md "$stage/"
+            if [ "$host" = windows-x86_64 ]; then
+              zip -qr "release/$stage.zip" "$stage"
+            else
+              chmod +x "$stage/bleedability"
+              tar -czf "release/$stage.tar.gz" "$stage"
+            fi
+          done
+          cd release
+          sha256sum -- * > SHA256SUMS.txt
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --generate-notes

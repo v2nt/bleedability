@@ -1,0 +1,79 @@
+namespace bleedability.heuristics
+
+priv fn el(mut d: bleedability.types.Doc, p: u32, tag: str) -> u32 {
+    let n = bleedability.arena.new_element(mut d, tag)
+    bleedability.arena.append(mut d, p, n)
+    n
+}
+
+priv fn tx(mut d: bleedability.types.Doc, p: u32, s: str) -> u32 {
+    let n = bleedability.arena.new_text(mut d, s)
+    bleedability.arena.append(mut d, p, n)
+    n
+}
+
+test "regex matchers keep alternations and anchors" {
+    assert is_unlikely("x-AD-y") && !is_unlikely("ad")
+    assert is_ok_maybe("Shadow") && is_byline("p-Author")
+    assert is_share("post share_bar") && is_share("a sharedaddy") && !is_share("shares") && !is_share("reshare")
+    assert is_video("https://www.YouTube.com/embed/x") && !is_video("https://m.youtube.com/x")
+}
+
+test "class weight scores class and id separately" {
+    let d = bleedability.arena.new_doc()
+    let n = el(mut d, 0, "div")
+    let f = bleedability.types.Flags {}
+    bleedability.arena.set_attr(mut d, n, "class", "hid")
+    bleedability.arena.set_attr(mut d, n, "id", "article")
+    assert class_weight(d, n, f) == 0.0
+    bleedability.arena.set_attr(mut d, n, "class", "hidx")
+    assert class_weight(d, n, f) == 25.0
+    assert class_weight(d, n, bleedability.types.Flags { weight_classes: false }) == 0.0
+}
+
+test "text measures, visibility and ancestors" {
+    let d = bleedability.arena.new_doc()
+    let p = el(mut d, 0, "p")
+    let _ = tx(mut d, p, "  ab  ")
+    let a = el(mut d, p, "a")
+    let _ = tx(mut d, a, "  cd, ")
+    bleedability.arena.set_attr(mut d, a, "href", "#x")
+    assert inner_len(d, p) == bleedability.arena.js_len(bleedability.arena.inner_text(d, p))
+    assert char_count(d, p) == 1 && count_commas("a,b\u{ff0c}c") == 2
+    assert link_density(d, p) > 0.14 && link_density(d, p) < 0.16
+    assert is_phrasing(d, p) == false && is_phrasing(d, a)
+    assert has_ancestor(d, a, "p", 3) && !has_ancestor(d, a, "div", 0)
+    assert is_visible(d, p)
+    bleedability.arena.set_attr(mut d, p, "style", "DISPLAY : none !important")
+    assert !is_visible(d, p)
+    bleedability.arena.set_attr(mut d, p, "style", "")
+    bleedability.arena.set_attr(mut d, p, "aria-hidden", "true")
+    assert !is_visible(d, p)
+    bleedability.arena.set_attr(mut d, p, "class", "fallback-image")
+    assert is_visible(d, p)
+}
+
+test "structure predicates" {
+    let d = bleedability.arena.new_doc()
+    let div = el(mut d, 0, "div")
+    let _ = tx(mut d, div, "x ")
+    let p = el(mut d, div, "p")
+    assert has_single_tag(d, div, "p") && has_child_block(d, div) && !is_empty_element(d, div)
+    let br = el(mut d, p, "br")
+    assert is_empty_element(d, p) && is_whitespace(d, br)
+}
+
+test "similarity and table size" {
+    assert text_similarity("Hello World", "hello, world") == 1.0
+    assert text_similarity("abc", "xyz") == 0.0
+    assert text_similarity("", "x") == 0.0
+    let d = bleedability.arena.new_doc()
+    let t = el(mut d, 0, "table")
+    let tr = el(mut d, t, "tr")
+    bleedability.arena.set_attr(mut d, tr, "rowspan", "99999999999999999999")
+    let td = el(mut d, tr, "td")
+    bleedability.arena.set_attr(mut d, td, "colspan", "3")
+    let _ = el(mut d, tr, "td")
+    let size = row_column_count(d, t)
+    assert size.columns == 4 && size.rows > 1000
+}
