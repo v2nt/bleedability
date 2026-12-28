@@ -59,6 +59,8 @@ priv struct Writer {
     dollars: u64 = 0
     /// The last thing written was a formula: a digit next to its `$` would undo it.
     formula: bool = false
+    /// That formula's element ended in whitespace, which separates it from a word.
+    gap: bool = false
     lead: str = ""
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
@@ -148,6 +150,8 @@ priv fn math(mut w: Writer, d: bleedability.types.Doc, n: u32, tex: str) {
     let safe: str = if table { tex.replace("\\|", "\\Vert ").replace("|", "\\vert ") } else { tex.clone() }
     raw(mut w, "$$${safe}$$")
     w.formula = true
+    let shown = bleedability.arena.text_content(d, n)
+    w.gap = shown.len() > 0 && shown.trim_end().len() < shown.len()
 }
 
 priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) -> bool {
@@ -804,6 +808,56 @@ priv fn code_images(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     }
 }
 
+/// Inline code whose links cover parts of it, as code spans side by side: [`Map`](u)`<`[`K`](v)`>`.
+/// False, with nothing written, when it holds no link that can be written.
+priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool {
+    if d.tune.compat || w.plain { return false }
+    for k in 0..w.marks.len() {
+        if w.marks[k].kind == 4 && !w.marks[k].closing { return false }
+    }
+    // Text with the link around it, NONE for none.
+    let parts: Vec<(str, u32)> = []
+    let some = false
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "a") && !link_url(w.base, bleedability.arena.attr(d, n, "href")).is_empty() {
+            let text = bleedability.arena.text_content(d, n)
+            if !text.trim().is_empty() {
+                parts.push((text, n))
+                some = true
+                n = bleedability.arena.next_skip(d, root, n)
+                continue
+            }
+        }
+        if bleedability.arena.is_text(d, n) { parts.push((d.nodes[n.to_u64()].text.clone(), bleedability.types.NONE)) }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    if !some { return false }
+    let plain = std.bytes.Bytes.new()
+    for i in 0..parts.len() {
+        let (text, link) = parts[i].clone()
+        if link == bleedability.types.NONE {
+            plain.push_str(text)
+            if i + 1 < parts.len() { continue }
+        }
+        let before: str = plain.to_str() ?? ""
+        plain = std.bytes.Bytes.new()
+        if before.trim().is_empty() {
+            if !before.is_empty() { w.space = true }
+        } else {
+            code_span(mut w, before)
+        }
+        if link == bleedability.types.NONE { continue }
+        let url = link_url(w.base, bleedability.arena.attr(d, link, "href"))
+        let title = title_of(bleedability.arena.attr(d, link, "title"))
+        push_mark(mut w, 4, "[", "](${url}${title})", link)
+        code_span(mut w, text)
+        close_marks(mut w, link)
+        flush_closers(mut w)
+    }
+    true
+}
+
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let link = sole_link(d, n)
     if link != bleedability.types.NONE {
@@ -815,6 +869,10 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         code_span(mut w, bleedability.arena.text_content(d, n))
         code_images(mut w, d, n)
         close_marks(mut w, n)
+        return
+    }
+    if linked_code(mut w, d, n) {
+        code_images(mut w, d, n)
         return
     }
     code_span(mut w, bleedability.arena.text_content(d, n))
@@ -1053,7 +1111,7 @@ priv fn words(mut w: Writer, s: str) {
 
 /// `last` marks a word ending its text node, whose continuation is unknown.
 priv fn word(mut w: Writer, s: str, last: bool) {
-    if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && s.byte(0) >= 48 && s.byte(0) <= 57 { w.space = true }
+    if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
     if w.plain {
         raw(mut w, s)
@@ -1206,7 +1264,12 @@ priv fn code_span(mut w: Writer, text: str) {
         push_ticks(mut out, fence)
         let done: str = out.to_str() ?? ""
         // Two adjacent code spans would fuse their backtick runs and unbalance both.
-        if !w.bol && ends_in_tick(w) { w.space = true }
+        // The bracket of a link about to open keeps them apart too.
+        let bracket = false
+        for k in 0..w.marks.len() {
+            if w.marks[k].kind == 4 && !w.marks[k].open { bracket = true }
+        }
+        if !w.bol && !bracket && ends_in_tick(w) { w.space = true }
         raw(mut w, done)
     }
     if after { w.space = true }
@@ -1223,6 +1286,11 @@ priv fn ends_in_tick(w: Writer) -> bool {
 }
 
 /// The text of a `pre`, with `br` as newline.
+/// Elements highlighters wrap each line of a listing in.
+priv fn is_line(tag: view str) -> bool {
+    tag == "div" || tag == "li" || tag == "p" || tag == "tr"
+}
+
 priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
     let out = std.bytes.Bytes.new()
     let n = bleedability.arena.first_child(d, root)
@@ -1230,6 +1298,8 @@ priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
         if bleedability.arena.is_text(d, n) {
             out.push_str(d.nodes[n.to_u64()].text)
         } else if bleedability.arena.is_tag(d, n, "br") {
+            out.push_byte(10)
+        } else if !d.tune.compat && is_line(bleedability.arena.tag_of(d, n)) && out.len() > 0 && out.view_of()[out.len() - 1] != 10 {
             out.push_byte(10)
         }
         if bleedability.arena.is_tag(d, n, "script") || bleedability.arena.is_tag(d, n, "style") {
@@ -1443,6 +1513,31 @@ priv fn is_table_part(tag: str) -> bool {
 
 /// How to write a table, with its width: 0 flattens a layout table, 1 is a pipe table,
 /// 2 writes one list item per row. Stops at a nested table, so each is scanned once.
+/// Whether a block in a table cell only wraps other blocks, so it adds no line of its own.
+priv fn only_wraps(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    let blocks = false
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, c) {
+            if !d.nodes[c.to_u64()].text.trim().is_empty() { return false }
+        } else {
+            match bleedability.arena.tag_of(d, c) {
+                "p" | "div" | "ul" | "ol" | "pre" => blocks = true,
+                _ => return false,
+            }
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    blocks
+}
+
+/// Whether a list or listing in a table cell fits on the cell's one line.
+priv fn one_line(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.is_tag(d, n, "pre") { return !pre_text(d, n).trim().contains("\n") }
+    let item = bleedability.arena.first_element(d, n)
+    item != bleedability.types.NONE && bleedability.arena.next_element(d, item) == bleedability.types.NONE
+}
+
 priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u8, u64) {
     let role: view str = bleedability.arena.attr(d, table, "role")
     if role == "presentation" || role == "none" { return (0, 0) }
@@ -1457,6 +1552,16 @@ priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u8, u64) {
     let n = bleedability.arena.next_in(d, table, table)
     while n != bleedability.types.NONE {
         match bleedability.arena.tag_of(d, n) {
+            "p" | "div" if !d.tune.compat && only_wraps(d, n) => wrapped = true,
+            "ul" | "ol" | "pre" if !d.tune.compat && !complex && row > 0 && one_line(d, n) => {
+                blocks += 1
+                wrapped = true
+                if blocks > 1 { complex = true }
+                if bleedability.arena.is_tag(d, n, "pre") {
+                    n = bleedability.arena.next_skip(d, table, n)
+                    continue
+                }
+            },
             "p" | "div" => {
                 blocks += 1
                 wrapped = true
