@@ -97,15 +97,16 @@ test "a character limit cuts between blocks and counts its note" {
     let full = render(a, .Md, false, Shape {})
     let total = chars(full, 0, full.len())
     assert render(a, .Md, false, Shape { max_chars: total }) == full
+    let note = note_of(total, total).len() + 1
     for n in 70..total {
         let out = render(a, .Md, false, Shape { max_chars: n })
         assert chars(out, 0, out.len()) <= n
-        assert out.contains("[Cut: the first ") && out.ends_with(" of $total characters are shown.]\n")
+        assert out.contains("[Cut: the first ") == (n >= note * 2)
         assert out.split("```").len() % 2 == 1
         let at = out.find("[Cut: ") ?? 0
-        if at > 0 { assert full.starts_with(out[0..at - 1]) && full[at - 1..full.len()].starts_with("\n") }
+        if at > 1 { assert full.starts_with(out[0..at - 2]) }
     }
-    assert render(a, .Md, false, Shape { max_chars: 5 }) == "[Cut: the first 0 of $total characters are shown.]\n"
+    assert render(a, .Md, false, Shape { max_chars: 5 }) == "The\n"
     let list = bleedability.types.Article { ok: true, markdown: "- one item\n".repeat(50) }
     assert render(list, .Md, false, Shape { max_chars: 100 }).starts_with("- one item\n- one item\n")
 }
@@ -195,6 +196,57 @@ priv fn titled_as(p: str, title: str, md: str, plain: str, tune: bleedability.ty
     assert render(a, .Text, false, Shape { title: true }).starts_with("$plain\n\nThe river")
     let out = render(a, .Md, false, Shape { title: true, outline: true })
     assert out.starts_with("Title: $md\n") && out.contains("\n0: # $md\n")
+}
+
+test "a first paragraph over the limit is cut between words" {
+    let a = bleedability.types.Article { ok: true, title: "T", markdown: "One **two *three four five** six* [a link here](https://e.example/x \"t t\") `a b` seven eight nine ten eleven twelve thirteen fourteen\n\nEnd.\n" }
+    let full = render(a, .Md, false, Shape { title: true })
+    for n in 98..150 {
+        let out = render(a, .Md, false, Shape { title: true, max_chars: n })
+        assert chars(out, 0, out.len()) <= n
+        assert out.starts_with("# T\n\nOne")
+        assert out.contains("[a link") == out.contains("\"t t\")")
+        assert out.split("`").len() % 2 == 1
+    }
+    assert render(a, .Md, false, Shape { title: true, max_chars: 27 }) == "# T\n\nOne **two *three***\n"
+    let code = bleedability.types.Article { ok: true, markdown: "```\nlong listing here\nand more of it\n${"x\n".repeat(60)}```\n" }
+    assert render(code, .Md, false, Shape { max_chars: 100 }).starts_with("[Cut: the first 0 of ")
+    assert render(code, .Md, false, Shape { max_chars: 20 }) == ""
+    let marks = bleedability.types.Article { ok: true, markdown: "\\[[Docs](https://e.example/x)] ![pic](https://e.example/y) and more words\n" }
+    assert render(marks, .Md, false, Shape { max_chars: 14 }) == "\\[Docs] pic an"
+    let table = bleedability.types.Article { ok: true, markdown: "| Name | Size |\n| --- | --- |\n| a | b |\n" }
+    assert render(table, .Md, false, Shape { max_chars: 6 }).starts_with("Name")
+    let bar = bleedability.types.Article { ok: true, markdown: "a[|](https://e.example/z)pdf\n" }
+    assert render(bar, .Md, false, Shape { max_chars: 3 }) == "a|p"
+}
+
+test "a cut leaves no note marker without its note" {
+    let text = "Alpha[^1] beta[^b] and `[^1]` or \\[^1\\].\n\n```\n[^1]\n```\n\n${"Words go on. ".repeat(20)}\n\n[^1]: Note.\n\n[^b]: Other note.\n"
+    let a = bleedability.types.Article { ok: true, markdown: text.clone() }
+    assert render(a, .Md, false, Shape { max_chars: 200 }).starts_with("Alpha beta and `[^1]` or \\[^1\\].\n\n```\n[^1]\n```\n")
+    let most = render(a, .Md, false, Shape { max_chars: text.len() - 1 })
+    assert !most.contains("beta[^b]")
+    assert most.contains("[^1]: ") == most.contains("Alpha[^1]")
+}
+
+test "small limits still return text, never more than asked for" {
+    let bodies = ["<p>Überraschung früh: größere Äpfel für jeden, und dann ging es weiter, bis alle müde und satt waren und niemand mehr etwas sagen wollte.</p>", "<p>한국어 문서는 짧은 단어로 이루어져 있으며 이 문단은 제한보다 훨씬 길어서 중간에서 잘려야 합니다. 그래서 문장이 더 이어지고 또 이어집니다.</p>", "<p><a href=\"https://e.example/long\">日本語の長い見出しはここにあり、空白がないので文字の間で切るしかありません。それでも読めます。</a></p>"]
+    let firsts = ["Ü", "한", "日"]
+    for i in 0..bodies.len() {
+        let body = bodies[i].clone()
+        let a = bleedability.extract.extract("<html><body><article>${body.repeat(6)}</article></body></html>", bleedability.types.Options {})
+        for n in [1u64, 20, 48, 49, 60, 100, 300] {
+            for format in [Format.Md, Format.Text] {
+                let out = render(a, format, false, Shape { max_chars: n })
+                let size = chars(out, 0, out.len())
+                assert size <= n && size > 0
+                assert out.contains(firsts[i])
+                assert !out.starts_with("[Cut")
+            }
+        }
+        assert render(a, .Md, false, Shape { max_chars: 1 }) == firsts[i]
+        assert render(a, .Md, false, Shape { max_chars: 300 }).contains("[Cut: the first ")
+    }
 }
 
 test "a hostile page title stays text on one line" {
