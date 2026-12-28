@@ -188,7 +188,7 @@ function expect(html, base, compat) {
   for (const e of all(body, 'img, picture:not(:has(img))')) {
     if (e.closest('pre,code,svg')) continue; // Code keeps its text only.
     const sources = e.closest('picture') ? [...e.closest('picture').querySelectorAll('source')] : [];
-    const urls = [e.getAttribute('src'), ...[e, ...sources].flatMap((x) => srcset(x.getAttribute('srcset')))].map((u) => absolute(u, base)).filter(usable);
+    const urls = [e.getAttribute('src'), ...[e, ...sources].flatMap((x) => srcset(x.getAttribute('srcset')))].map((u) => absolute(u, base)).filter((u) => usable(u) && (compat || !LARGE_DATA.test(u)));
     // An image with only sanitised URLs loses them in extraction, not here.
     images.push({ urls, alt: flat(e.getAttribute('alt')) });
     if (urls.length && flat(e.getAttribute('title')) && e.localName === 'img') titles.push(flat(e.getAttribute('title')));
@@ -290,6 +290,8 @@ const unsafe = (r) => r.href.some((u) => u.startsWith('#') || /^\s*(javascript|v
 
 // The oracle snapshots are Readability's output, so they bind `--compat`; the default mode drops
 // more on purpose and is held to its own HTML.
+// Outside --compat an inlined picture over 1024 bytes leaves only its alt text.
+const LARGE_DATA = /data:image\/[^\s)>]{1014,}/i;
 async function check(name, compat) {
   const r = await run(name, compat ? ['--compat'] : []);
   if (r.error || typeof r.markdown !== 'string') return { name, errors: [r.error ?? 'no markdown'], score: {} };
@@ -297,6 +299,7 @@ async function check(name, compat) {
   const md = r.markdown, out = any.render(md), errors = [];
   // With html on, any difference from html off means raw HTML (or a comment) survived.
   if (raw.render(md) !== out) errors.push('raw HTML survived');
+  if (!compat && LARGE_DATA.test(md)) errors.push('large inlined picture survived');
   const base = baseOf(name), loose = rendered(out, base), strict = rendered(def.render(md), base);
   if (unsafe(loose)) errors.push('dead fragment or script/data URL');
   const oracle = JSON.parse(readFileSync(join(snapshots, `${name}.json`), 'utf8')).content ?? '';
