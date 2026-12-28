@@ -293,6 +293,7 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
     let left = room
     let brackets: u64 = 0
     let row = false
+    let gap = false
     let i: u64 = 0
     let start = true
     while i < s.len() {
@@ -327,13 +328,15 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
         let width: u64 = if md && c == 92 && end < s.len() && s.byte(end) < 128 { 2 } else { 1 }
         if left < width { break }
         if width == 2 { end += 1 }
-        if !out.is_empty() || c != 32 {
+        // Where a picture or a cell border was taken out, one space is left.
+        if c != 32 || !out.is_empty() && !(md && gap) {
             out.push_str(s[i..end])
             left -= width
         }
+        gap = c == 32
         i = end
     }
-    Part { end: if out.is_empty() { 0 } else { i }, closers: out.to_str() ?? "" }
+    Part { end: if out.is_empty() { 0 } else { i }, closers: (out.to_str() ?? "").trim_end().clone() }
 }
 
 /// After the `#`s of a heading that starts at `from`.

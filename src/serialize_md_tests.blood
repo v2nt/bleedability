@@ -270,3 +270,13 @@ test "md emphasis that could not close is taken off" {
 test "md a player in a link does not nest links" {
     assert !md("<p><a href='https://e.example/a'>hi <iframe src='https://www.youtube.com/embed/x'></iframe> yo</a></p>").contains("[hi [")
 }
+
+test "md controls in a row stay apart" {
+    assert md("<p>Pick <label>Shirt</label><label>Hat</label> now</p>") == "Pick Shirt Hat now\n"
+    assert md("<p>x</p><datalist><option>One</option></datalist>") == "x\n"
+    assert md("<p>in <span>Homes</span><span><span></span></span><span>2025</span> a<span></span>b</p>") == "in Homes 2025 ab\n"
+}
+
+test "md a header name keeps its lines apart" {
+    assert md("<table><tr><th>Name<br>full</th><th>Kind</th></tr><tr><td><p>a</p><ul><li>q</li></ul></td><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>").contains("Name full: d")
+}

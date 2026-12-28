@@ -340,3 +340,11 @@ test "the cut note counts what is shown" {
     let shown = chars(out, 0, note) - 2
     assert out.contains("the first $shown of ")
 }
+
+test "a cut first row leaves no spaces for its pictures" {
+    let far = "https://e.example/${"long-".repeat(60)}"
+    let row = "| ![]($far) | King | ![]($far) | ![]($far) | of Spain |\n| --- | --- | --- | --- | --- |\n"
+    let shown = opening(row, 200, true)
+    assert shown.closers == "King of Spain"
+    assert opening("| ![]($far) | King | ![]($far) |\n", 200, true).closers == "King"
+}

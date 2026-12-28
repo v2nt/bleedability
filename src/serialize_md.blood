@@ -296,6 +296,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
     }
     match tag {
         "script" | "style" | "template" | "noscript" | "head" | "rp" => return false,
+        "datalist" if !d.tune.compat => return false,
         "svg" => {
             let before = w.out.len()
             drawing(mut w, d, n)
@@ -467,6 +468,16 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
                 return false
             }
             if w.plain && w.coded && w.lettered && !w.bol && !w.br && w.want == 0 && !d.tune.compat && is_alnum(first_byte(d, n)) { w.space = true }
+        },
+        "span" if !d.tune.compat => {
+            // Only an empty element inside: an icon stood there (`<span><span></span></span>`).
+            let held = bleedability.arena.first_child(d, n)
+            if held != bleedability.types.NONE && bleedability.arena.next_sibling(d, held) == bleedability.types.NONE && bleedability.arena.is_any(d, held, "|span|i|em|") && bleedability.arena.first_child(d, held) == bleedability.types.NONE { w.pictured = true }
+        },
+        "label" | "option" if !d.tune.compat => {
+            // Two of them in a row are separate controls.
+            let prev = bleedability.arena.prev_element(d, n)
+            if prev != bleedability.types.NONE && bleedability.arena.next_sibling(d, prev) == n && bleedability.arena.tag_of(d, prev) == tag { w.space = true }
         },
         "img" => {
             let before = w.out.len()
@@ -909,6 +920,8 @@ priv fn short_text(d: bleedability.types.Doc, root: u32, cut: bool) -> str {
                 }
                 out.push_byte(t.byte(i))
             }
+        } else if bleedability.arena.is_any(d, n, "|br|p|div|li|ul|ol|h1|h2|h3|h4|h5|h6|") {
+            out.push_byte(32)
         }
         n = bleedability.arena.next_in(d, root, n)
     }

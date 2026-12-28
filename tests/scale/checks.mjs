@@ -227,9 +227,12 @@ export function checkMax(cut, md, limit) {
   // Too short a limit for the note (under about 100 characters) leaves it out.
   if (!m) { if (cut.trimEnd() !== md.trimEnd() && !(limit < 110 && md.startsWith(cut.trimEnd()))) out.push(["max:no note but different", ""]); return out; }
   const body = cut.slice(0, m.index).trimEnd();
-  if (!md.startsWith(body)) out.push(["max:not a prefix", ""]);
-  else if (body.includes("\n\n") && md[body.length] !== "\n") out.push(["max:cut inside a line", clip(body.slice(-60))]);
-  if (Math.abs([...body].length - +m[1]) > 2) out.push(["max:note count", `${m[1]} != ${[...body].length}`]);
+  // The marks that close cut emphasis are added, not counted.
+  const added = /[*~`]*$/.exec(body)[0].length;
+  if (!md.startsWith(body) && !md.startsWith(body.slice(0, body.length - added))) out.push(["max:not a prefix", ""]);
+  // Only where the blocks before it would leave more than half of the room empty is a block cut.
+  else if (body.lastIndexOf("\n\n") * 2 >= limit - m[0].trim().length - 2 && md[body.length] !== "\n") out.push(["max:cut inside a line", clip(body.slice(-60))]);
+  if (+m[1] > [...body].length + 2 || +m[1] < [...body].length - added - 2) out.push(["max:note count", `${m[1]} != ${[...body].length}`]);
   out.push(...structure(body, "max").out.filter(([s]) => s !== "max:table columns"));
   return out;
 }
@@ -247,10 +250,11 @@ export function checkWords(j, text, c, source, doc) {
     if (n.nodeName === "#text") for (const w of words(n.value)) have.add(w);
     for (const a of n.attrs ?? []) if (a.value.length < 5000) for (const w of words(a.value)) have.add(w);
   });
-  const got = words(text.replace(/\[image: ?/g, " ")), odd = [...new Set(got.filter((w) => !have.has(w) && !/^(\d{1,4}|deleted)$/.test(w)))]; // List numbers and "[deleted: …]" are ours.
+  const got = words(text.replace(/\[image: ?/g, " ").replace(/(?<=\S)[\^_](?=[\p{L}\p{N}])/gu, "")) /* 1^er */, odd = [...new Set(got.filter((w) => !have.has(w) && !/^(\d{1,4}|deleted)$/.test(w)))]; // List numbers and "[deleted: …]" are ours.
   const theirs = new Set(words(visible(fragment(c.content))));
   if (odd.length) out.push([`text:words not in the page${odd.every((w) => theirs.has(w)) ? " (compat too)" : ""}`, `${odd.length}: ${odd.slice(0, 6).join(" ")}`]);
-  const lost = (s) => (s.match(/\uFFFD/g) ?? []).length;
+  // A page may write the character itself, or half of a surrogate pair, as a reference.
+  const lost = (s) => (s.match(/\uFFFD|&#(x(fffd|d[89a-f][\da-f]{2})|65533|5(5[3-9]|6\d|7[0-2])\d\d|573[0-3]\d|5734[0-3]);/gi) ?? []).length;
   if (lost(j.textContent) > lost(source)) out.push(["text:decoding damage", `${lost(j.textContent)} replacement characters`]);
   return out;
 }
@@ -266,7 +270,9 @@ export function checkQuality(j, c, doc, bytes) {
   const page = words(visible(doc)).length;
   if (!j.ok && page > 300) out.push(["suspect:no article", `${page} words in the page`]);
   if (!j.title && find(doc, "title").some((t) => textOf(t).trim())) out.push(["suspect:no title", ""]);
-  const lang = find(doc, "pre").some((p) => [p, ...find(p, "code")].some((n) => /\blang(uage)?-(?!none|plain|text)[a-z]/i.test(attr(n, "class") ?? "")));
+  // Only a listing the article has can lose its language.
+  const flat = (n) => textOf(n).replace(/\s+/g, ""), listed = new Set(find(root, "pre").map(flat));
+  const lang = find(doc, "pre").some((p) => listed.has(flat(p)) && [p, ...find(p, "code")].some((n) => /\blang(uage)?-(?!none|plain|text)[a-z]/i.test(attr(n, "class") ?? "")));
   if (lang && /^```\s*$/m.test(j.markdown) && !/^```\w/m.test(j.markdown)) out.push(["suspect:code language lost", ""]);
   return { out, stat: { words: a.length, compatWords: b.length, f1: +f.f1.toFixed(4), page, linked } };
 }
