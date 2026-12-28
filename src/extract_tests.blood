@@ -1101,10 +1101,10 @@ test "compat: links and formatting open again after a paragraph closed them" {
 }
 
 test "compat: a paragraph inside any inline element ends the outer one when read again" {
-    // The old imitation had a list of elements and left an empty paragraph behind for these.
+    // The new paragraph stands after the outer one, not inside the element.
     for tag in ["video", "audio", "canvas", "nobr", "acronym", "ruby", "output", "meter"] {
         let html = reread("<p>w<${tag}><br><br>one two</${tag}></p>")
-        assert html.contains("one two") && !html.contains("<p></p>")
+        assert html.contains("<p>w<${tag}></${tag}></p><p>") && html.contains("one two")
     }
 }
 
