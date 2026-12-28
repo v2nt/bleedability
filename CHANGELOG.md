@@ -8,7 +8,7 @@ Initial public release.
 
 ### Highlights
 - Port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` at `ab4027a`, newer than `0.6.0`) to Blood `0.0.25`.
-- Single native binary (1.9 MiB on Windows x64) with zero Node and zero browser DOM dependencies.
+- Single native binary (2.2 MiB on Windows x64) with zero Node and zero browser DOM dependencies.
 - Pure core library (`caps: []`) with file, stdio, and clock effects isolated in `src/cmd.blood`.
 
 ### Two extraction modes
