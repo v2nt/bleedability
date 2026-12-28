@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "title": "Replace javascript: links",
+  "byline": null,
+  "siteName": null,
+  "publishedTime": null,
+  "excerpt": "abc",
+  "lang": null,
+  "dir": null,
+  "length": 42,
+  "textContent": "  \n  \n      abc\n      def\n      ghi\n    \n\n",
+  "content": "<div id=\"readability-page-1\" class=\"page\">  \n  <span>\n      <p>abc</p>\n      <p>def</p>\n      ghi\n    </span>\n\n</div>"
+}

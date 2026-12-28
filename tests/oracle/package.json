@@ -1,0 +1,14 @@
+{
+  "name": "bleedability-oracle",
+  "private": true,
+  "type": "module",
+  "description": "Differential oracle comparing bleedability against @mozilla/readability + jsdom",
+  "scripts": {
+    "oracle": "node oracle.mjs",
+    "compare": "node compare.mjs"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "jsdom": "^26.1.0"
+  }
+}

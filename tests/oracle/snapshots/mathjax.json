@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "title": "MathJax v3 with MathML input and HTML output",
+  "byline": null,
+  "siteName": null,
+  "publishedTime": null,
+  "excerpt": "When",
+  "lang": "en",
+  "dir": null,
+  "length": 999,
+  "textContent": "\n        \n        \n            When\n        \n        , there are two solutions to\n        and they are\n        \n        \n            The Lorenz Equations\n        \n        \n        \n            The Cauchy-Schwarz Inequality\n        \n        \n        \n            A Cross Product Formula\n        \n        \n        \n            The probability of getting\n        \n        heads when flipping\n        coins is:\n        \n        \n            An Identity of Ramanujan\n        \n        \n        \n            A Rogers-Ramanujan Identity\n        \n        \n        \n            Maxwell's Equations\n        \n        \n        \n            In-line Mathematics\n        \n        \n            Finally, while display equations look good for a page of samples, the ability to mix math and text in a paragraph is also important. This expression\n        \n        is an example of an inline equation. As you see, MathJax equations can be used this way as well, without unduly disturbing the spacing between lines.\n    \n\n",
+  "content": "<div id=\"readability-page-1\" class=\"page\">\n        \n        <p>\n            When\n        </p>\n        , there are two solutions to\n        and they are\n        \n        <h2>\n            The Lorenz Equations\n        </h2>\n        \n        <h2>\n            The Cauchy-Schwarz Inequality\n        </h2>\n        \n        <h2>\n            A Cross Product Formula\n        </h2>\n        \n        <h2>\n            The probability of getting\n        </h2>\n        heads when flipping\n        coins is:\n        \n        <h2>\n            An Identity of Ramanujan\n        </h2>\n        \n        <h2>\n            A Rogers-Ramanujan Identity\n        </h2>\n        \n        <h2>\n            Maxwell's Equations\n        </h2>\n        \n        <h2>\n            In-line Mathematics\n        </h2>\n        <p>\n            Finally, while display equations look good for a page of samples, the ability to mix math and text in a paragraph is also important. This expression\n        </p>\n        is an example of an inline equation. As you see, MathJax equations can be used this way as well, without unduly disturbing the spacing between lines.\n    \n\n</div>"
+}

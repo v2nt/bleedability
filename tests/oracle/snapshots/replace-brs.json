@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "title": "Replace brs test",
+  "byline": null,
+  "siteName": null,
+  "publishedTime": null,
+  "excerpt": "Lorem ipsumdolor sit",
+  "lang": null,
+  "dir": null,
+  "length": 896,
+  "textContent": "\n      Lorem ipsumdolor sit amet, consectetur adipisicing elit, sed do eiusmod\n      tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam,\n      quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo \n      consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse\n      cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non\n      proident, sunt in culpa qui officia deserunt mollit anim id est laborum.\n    \n      Temporincididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam,\n      quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo\n      consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse\n      cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non\n      proident, sunt in culpa qui officia deserunt mollit anim id est laborum.\n    ",
+  "content": "<div id=\"readability-page-1\" class=\"page\"><div><p>\n      Lorem ipsum<br>dolor sit</p><p> amet, consectetur adipisicing elit, sed do eiusmod<br>\n      tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam,<br>\n      quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo</p><p> \n      consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse<br>\n      cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non<br>\n      proident, sunt in culpa qui officia deserunt mollit anim id est laborum.\n    </p></div><div><p>\n      Tempor</p><p>incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam,<br>\n      quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo<br>\n      consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse</p><p>\n      cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non<br>\n      proident, sunt in culpa qui officia deserunt mollit anim id est laborum.\n    </p></div></div>"
+}

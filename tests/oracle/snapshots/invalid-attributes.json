@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "title": "Lorem Ipsum",
+  "byline": null,
+  "siteName": null,
+  "publishedTime": null,
+  "excerpt": "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+  "lang": null,
+  "dir": null,
+  "length": 156,
+  "textContent": "\n                        \n                            Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n                        \n                    ",
+  "content": "<div id=\"readability-page-1\" class=\"page\"><div \"=\"\">\n                        <p>\n                            Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n                        </p>\n                    </div></div>"
+}
