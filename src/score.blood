@@ -9,6 +9,10 @@ pub struct Grab {
     pub detached_dir: str = ""
     /// The winner was replaced by an ancestor (see `widen`).
     pub widened: bool = false
+    /// The block of comments added after the article, or NONE.
+    pub remarks: u32 = bleedability.types.NONE
+    /// Whether the article was looked for in the block of comments.
+    pub threaded: bool = false
 }
 
 /// The byline as an attempt that keeps unlikely blocks would find it; uses up `d`.
@@ -134,13 +138,41 @@ priv fn is_reply_item(d: bleedability.types.Doc, n: u32) -> bool {
     item == "comment" || item == "suggestedAnswer" || item == "acceptedAnswer"
 }
 
+/// `all` less `part`, or 0: text in links counts for a reply inside the link but not for the blocks around it.
+priv fn beyond(all: u64, part: u64) -> u64 { if all > part { all - part } else { 0 } }
+
+/// Whether an id names one comment by its number, as in "comment-12"; "comments" and "comment-form" do not.
+priv fn is_reply_id(id: str) -> bool {
+    let name = bleedability.heuristics.lower(id)
+    if !name.starts_with("comment") { return false }
+    let number = name.replace("comment", "").replace("-", "").replace("_", "")
+    if number.is_empty() { return false }
+    // 48 to 57 are the digits.
+    for i in 0..number.len() {
+        if number.byte(i) < 48 || number.byte(i) > 57 { return false }
+    }
+    true
+}
+
+/// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
+priv fn least_reply(d: bleedability.types.Doc) -> u64 { if d.tune.keep_comments { 1 } else { 20 } }
+
 priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") && (is_reply_item(d, n) || bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")), REPLIES))
+    if !bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") { return false }
+    if is_reply_item(d, n) { return true }
+    let class = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class"))
+    // A card that says its story can be commented on is no comment.
+    if d.tune.keep_comments {
+        if is_reply_id(bleedability.arena.attr(d, n, "id")) { return true }
+        class = class.replace("commentable", " ")
+    }
+    bleedability.heuristics.has_any(class, REPLIES)
 }
 
 /// The block of a page that is a discussion: its replies hold most of the text and no part is marked as an
 /// article. Its replies are marked, so that their names do not count against them. NONE on other pages.
-priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
+/// `apart` is set when comments were asked for and the article is outside that block, with only the body around both.
+priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -> u32 {
     let order: Vec<u32> = []
     let n = page
     while n != bleedability.types.NONE {
@@ -166,7 +198,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     let kinds: Vec<Replies> = []
     for i in 1..order.len() {
         let c = order[i]
-        if text[c.to_u64()] < 20 || !is_reply_block(d, c) { continue }
+        if text[c.to_u64()] < least_reply(d) || !is_reply_block(d, c) { continue }
         let tag = bleedability.arena.tag_of(d, c).to_owned()
         let class = first_class(d, c)
         let at: u64 = 0
@@ -197,7 +229,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     if best == kinds.len() { return bleedability.types.NONE }
     let total = kinds[best].total
     // A long text beside the replies is an article with comments unless they dwarf it.
-    let rest = text[page.to_u64()] - total
+    let rest = beyond(text[page.to_u64()], total)
     if opening == bleedability.types.NONE && !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
     let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let until: u64 = 0
@@ -206,7 +238,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
         if i < until { continue }
         let c = order[i]
         if !bleedability.arena.is_element(d, c) { continue }
-        if text[c.to_u64()] >= 20 && is_reply_block(d, c) && bleedability.arena.tag_of(d, c) == kinds[best].tag && first_class(d, c) == kinds[best].class {
+        if text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c) && bleedability.arena.tag_of(d, c) == kinds[best].tag && first_class(d, c) == kinds[best].class {
             held[c.to_u64()] = 1
             until = i + size[c.to_u64()]
         } else if is_story(d, c) || !body_name(d, c).is_empty() {
@@ -226,15 +258,18 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     // The opening post stands beside the replies, a few wrappers up.
     // Asked to keep comments, the article is most of what is beside them.
     let beside: u64 = if d.tune.keep_comments && rest / 2 > 80 { rest / 2 } else { 80 }
+    let reached = false
     let a = root
     while a != page && bleedability.arena.parent(d, a) != page && !(opening != bleedability.types.NONE && within(d, opening, root)) {
         a = bleedability.arena.parent(d, a)
-        if if opening != bleedability.types.NONE { within(d, opening, a) } else { text[a.to_u64()] - text[root.to_u64()] >= beside } {
+        if if opening != bleedability.types.NONE { within(d, opening, a) } else { beyond(text[a.to_u64()], text[root.to_u64()]) >= beside } {
             root = a
+            reached = true
             break
         }
     }
     if root == page { return bleedability.types.NONE }
+    apart = d.tune.keep_comments && !reached && opening == bleedability.types.NONE && beyond(text[page.to_u64()], text[root.to_u64()]) >= beside
     if opening != bleedability.types.NONE {
         a = opening
         while a != page {
@@ -263,12 +298,28 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     for i in 1..order.len() {
         let c = order[i]
         // Who wrote a reply is told in a block of its own, which gets no protection.
-        if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= 20 && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
+        if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
             let name = "readability-thread ${bleedability.arena.attr(d, c, "class")}"
             bleedability.arena.set_attr(mut d, c, "class", name)
         }
     }
     root
+}
+
+/// Takes `block` off the page; returns the nodes of `list` that are not in it.
+priv fn set_aside(mut d: bleedability.types.Doc, block: u32, list: Vec<u32>) -> Vec<u32> {
+    let inside: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    let n = block
+    while n != bleedability.types.NONE {
+        inside[n.to_u64()] = true
+        n = bleedability.arena.next_in(d, block, n)
+    }
+    bleedability.arena.detach(mut d, block)
+    let out: Vec<u32> = []
+    for i in 0..list.len() {
+        if !inside[list[i].to_u64()] { out.push(list[i]) }
+    }
+    out
 }
 
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
@@ -280,12 +331,20 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     let found = byline.clone()
     let titled = bleedability.types.NONE
     let thread = bleedability.types.NONE
+    let apart = false
     if !d.tune.compat {
         drop_controls(mut d, page)
-        thread = mark_thread(mut d, page)
+        thread = mark_thread(mut d, page, mut apart)
     }
     let lost: u64 = 0
     let to_score = select(mut d, f, title, mut found, mut titled, mut lost)
+    // Comments that stand apart are kept out of the search for the article and added after it.
+    let remarks = bleedability.types.NONE
+    if apart && within(d, thread, page) {
+        remarks = thread
+        to_score = set_aside(mut d, thread, to_score)
+    }
+    if apart { thread = bleedability.types.NONE }
     let candidates = score_elements(mut d, f, to_score)
     let top_list = rank(mut d, candidates)
 
@@ -371,6 +430,14 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         }
     }
 
+    let block = bleedability.types.NONE
+    if remarks != bleedability.types.NONE {
+        block = bleedability.arena.new_element(mut d, "div")
+        bleedability.arena.append(mut d, block, remarks)
+        bleedability.clean.prep_article(mut d, block, f, title)
+        bleedability.arena.append(mut d, if synthetic { top } else { article }, block)
+    }
+
     if synthetic {
         bleedability.arena.set_attr(mut d, top, "id", "readability-page-1")
         bleedability.arena.set_attr(mut d, top, "class", "page")
@@ -384,7 +451,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
 
     let dir = direction(d, holder, top, false)
     let detached_dir = direction(d, holder, top, true)
-    Grab { article, byline: found, dir, detached_dir, widened }
+    Grab { article, byline: found, dir, detached_dir, widened, remarks: block, threaded: thread != bleedability.types.NONE }
 }
 
 pub fn body_of(d: bleedability.types.Doc) -> u32 {
@@ -858,7 +925,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if tag == "div" {
             wrap_phrasing(mut d, node)
             // A footnote block keeps its wrapper, whose class is what marks it as one.
-            if !(modern && names_notes(d, node)) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
+            if !(modern && (names_notes(d, node) || (d.tune.keep_comments && bleedability.heuristics.is_thread(d, node)))) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
                 let only = bleedability.arena.first_element(d, node)
                 bleedability.clean.carry_classes(mut d, node, only)
                 bleedability.arena.replace(mut d, node, only)

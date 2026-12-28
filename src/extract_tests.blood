@@ -919,3 +919,61 @@ test "a main column named as a sidebar is not lost to the teasers beside it" {
     assert beside.text_content.contains("Story paragraph number 0")
     assert !beside.text_content.contains("Main paragraph")
 }
+
+priv fn run_keeping(html: str) -> bleedability.types.Article {
+    let o = bleedability.types.Options {}
+    o.tune.keep_comments = true
+    bleedability.extract.extract(html, o)
+}
+
+priv fn remarks(count: u64) -> str {
+    let out = ""
+    for i in 0..count { out = "$out<div class=\"comment\"><p>Remark number $i is a reply, with a comma, that is long enough to count.</p></div>" }
+    out
+}
+
+test "comments beside the article are kept after it and never instead of it" {
+    let story = "${prose("Main")}${prose("Second")}"
+    let pages = [
+        "<article>$story</article><section id=\"comments\">${remarks(5)}</section>",
+        "<div class=\"post\">$story</div><div id=\"comments\">${remarks(5)}</div>",
+        "<div class=\"post\">$story</div><div id=\"comments\">${remarks(60)}</div>",
+        "<article>$story</article><section id=\"comments\">${remarks(1)}</section>",
+    ]
+    for body in pages {
+        let src = "<html><body>$body</body></html>"
+        let a = run_keeping(src)
+        assert a.text_content.contains("Main paragraph number 0")
+        assert a.text_content.contains("Second paragraph number 4")
+        assert a.text_content.contains("Remark number 0 is")
+        assert a.content.split("readability-page-1").len() == 2
+        assert !run(src).text_content.contains("Remark number 0 is")
+    }
+}
+
+test "a story card open for comments is not a reply" {
+    let card = "<div class=\"fc-item fc-item--is-commentable\"><p>Another story on this site, with a comma, that readers may comment on.</p></div>"
+    let a = run_keeping("<html><body><article>${prose("Main")}${prose("Second")}</article><div>$card$card$card$card$card</div></body></html>")
+    assert a.text_content.contains("Main paragraph number 0")
+    assert a.text_content.contains("Second paragraph number 4")
+    assert !a.text_content.contains("Another story on this site")
+}
+
+test "replies inside one link do not stop the extraction" {
+    let src = "<html><body><main><p>A page with some words on it.</p><a href=\"/x\">${remarks(4)}</a></main></body></html>"
+    assert run(src).length > 0
+    assert run_keeping(src).length > 0
+}
+
+test "a comment known by its number and a very short one are kept" {
+    let story = "<article>${prose("Main")}${prose("Second")}</article>"
+    let numbered = run_keeping("<html><body>$story<section id=\"comments\"><div id=\"comment-1\"><p>Remark by number, with a comma, that is long enough to count.</p></div></section></body></html>")
+    assert numbered.text_content.contains("Main paragraph number 0")
+    assert numbered.text_content.contains("Remark by number")
+    let short = run_keeping("<html><body>$story<section id=\"comments\">${remarks(2)}<div class=\"comment\"><p>Thanks!</p></div></section></body></html>")
+    assert short.text_content.contains("Main paragraph number 0")
+    assert short.text_content.contains("Thanks!")
+    let form = run_keeping("<html><body>$story<div id=\"comment-form\"><p>Write a remark here, with a comma, and send it to us.</p></div></body></html>")
+    assert form.text_content.contains("Main paragraph number 0")
+    assert !form.text_content.contains("Write a remark")
+}
