@@ -253,6 +253,8 @@ test "md a list ends the heading it stands in" {
 
 test "md code never closed keeps the sections in it" {
     assert md("<div><code>x = 1<div><h2>Reply</h2><p>One</p><ul><li>a</li><li>b</li></ul></div></code></div>") == "x = 1\n\n## Reply\n\nOne\n\n- a\n- b\n"
+    assert md("<div><code><p>one</p><p>two</p></code></div>") == "one\n\ntwo\n"
+    assert md("<p>x <code>min<br>max</code> y</p>") == "x `min max` y\n"
     assert md("<p><code><span>a</span><b>b</b></code></p>") == "`ab`\n"
 }
 
@@ -279,4 +281,8 @@ test "md controls in a row stay apart" {
 
 test "md a header name keeps its lines apart" {
     assert md("<table><tr><th>Name<br>full</th><th>Kind</th></tr><tr><td><p>a</p><ul><li>q</li></ul></td><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>").contains("Name full: d")
+}
+
+test "md a picture never closed keeps the text in it" {
+    assert md("<div><picture><source srcset='https://e.example/p.png'><h5>With varnish</h5><p>Text</p></picture></div>").contains("##### With varnish\n\nText")
 }

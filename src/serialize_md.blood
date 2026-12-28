@@ -486,7 +486,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             return false
         },
         "picture" => {
-            if (images || w.plain) && bleedability.arena.by_tag(d, n, "img").is_empty() {
+            if (images || w.plain) && bleedability.arena.by_tag(d, n, "img").is_empty() && (d.tune.compat || !has_text(d, n)) {
                 image(mut w, d, n)
                 return false
             }
@@ -1300,7 +1300,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "a") && !target(w, d, n).is_empty() {
-            let text = bleedability.arena.text_content(d, n)
+            let text = code_content(d, n)
             if !text.trim().is_empty() {
                 parts.push((text, n))
                 some = true
@@ -1337,15 +1337,20 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
     true
 }
 
-/// Whether a heading, a list, a table or a quote lies in the first nodes of `n`. Bounded, so nested
+/// Whether a heading, a list, a table, a quote or a second paragraph lies in the first nodes of `n`. Bounded, so nested
 /// elements stay linear.
 priv fn holds_sections(d: bleedability.types.Doc, n: u32) -> bool {
     if d.tune.compat { return false }
     let down = bleedability.arena.next_in(d, n, n)
+    let paragraphs: u64 = 0
     for _ in 0..256 {
         if down == bleedability.types.NONE { return false }
         match bleedability.arena.tag_of(d, down) {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "table" | "blockquote" => return true,
+            "p" => {
+                if paragraphs > 0 { return true }
+                paragraphs += 1
+            },
             _ => {},
         }
         down = bleedability.arena.next_in(d, n, down)
@@ -1362,7 +1367,7 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             push_mark(mut w, 4, "[", "](${url}${title})", n)
             link_outside(mut w, d, n)
         }
-        code_span(mut w, bleedability.arena.text_content(d, n))
+        code_span(mut w, code_content(d, n))
         code_images(mut w, d, n)
         close_marks(mut w, n)
         return
@@ -1371,7 +1376,7 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         code_images(mut w, d, n)
         return
     }
-    code_span(mut w, bleedability.arena.text_content(d, n))
+    code_span(mut w, code_content(d, n))
     let links = code_links(w, d, n)
     if !links.is_empty() {
         w.space = true
@@ -1451,7 +1456,8 @@ priv fn push_mark(mut w: Writer, kind: u8, head: str, tail: str, node: u32) {
     }
     let owed = closer_tail(w)
     flush_closers(mut w)
-    w.owed = owed
+    // A link opens with `[`, which already lets the closers before it close.
+    w.owed = if kind == 4 { 0 } else { owed }
     w.owed_at = w.out.len()
     w.marks.push(Mark { kind: kind, head: head.clone(), tail: tail.clone(), node: node })
 }
@@ -1933,6 +1939,14 @@ priv fn longest_ticks(s: str) -> u64 {
 
 priv fn push_ticks(mut out: std.bytes.Bytes, count: u64) {
     for _ in 0..count { out.push_byte(96) }
+}
+
+/// The text of inline code, in which a `<br>` or a block parts words.
+priv fn code_content(d: bleedability.types.Doc, n: u32) -> str {
+    let text = bleedability.arena.text_content(d, n)
+    if d.tune.compat { return text }
+    let apart = bleedability.arena.spaced_text(d, n)
+    if apart.len() == text.len() { text } else { collapse(apart).trim().clone() }
 }
 
 /// A code span's characters: spaces and tabs stay as written, while a run holding a line break is
