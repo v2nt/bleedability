@@ -84,7 +84,7 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 
 A third check used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
-**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is DEFF1 and DEFX pages have identical text. There is no reference for "better", so the changes were judged by reading the differences on DEFC changed pages out of 451. The judgement was one review, not a study with human raters.
+**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9998 and 120 pages have identical text. It changes 172 of 451 pages in the full set. There is no reference for "better", so one review read the differences on the 143 pages that changed at the time and judged about 107 better, 27 neutral and 9 worse. Most of the nine have since been fixed. Later changes were read only while they were being made, not reviewed again.
 
 Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`, which take JavaScript functions or browser logging, regular expressions for video hosts, and working on an existing DOM.
 
@@ -94,16 +94,16 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 18.9 ms | 1,053 ms | 56x |
-| 15 KB article, new process | 9.4 ms | 713 ms | 76x |
-| 756 B article, new process | 8.9 ms | 709 ms | 79x |
-| 130 pages, one process | 0.89 s | 13.2 s | 15x |
-| Peak memory, 244 KB page | 7.5 MiB | 159 MiB | 21x |
-| Peak memory, 130 pages | 16 MiB | 1,324 MiB | 82x |
+| 244 KB page, new process | 20.4 ms | 982 ms | 48x |
+| 15 KB article, new process | 9.0 ms | 677 ms | 75x |
+| 756 B article, new process | 8.3 ms | 663 ms | 80x |
+| 130 pages, one process | 0.96 s | 12.4 s | 13x |
+| Peak memory, 244 KB page | 7.1 MiB | 161 MiB | 23x |
+| Peak memory, 130 pages | 16 MiB | 1,312 MiB | 82x |
 
-Most of the single-page gap is Node starting up. In a Node process that is already warm, Readability takes 3.9 ms for the 756 B article and 9.2 ms for the 15 KB one, so starting this binary for each small article is slower or no faster.
+Most of the single-page gap is Node starting up. In a Node process that is already warm, Readability takes 3.4 ms for the 756 B article and 8.4 ms for the 15 KB one, so starting this binary for each small article is slower or no faster.
 
-The first batch run took 15.5 s against 14.2 s for Node, far slower than later runs; the cause was not investigated. The binary is 0.93 MiB. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (Linux, macOS; not yet run there).
+The first batch run took 14.1 s against 12.6 s for Node, far slower than later runs; the cause was not investigated. The binary is 1.09 MiB. The runs use default mode, shortly before the last extraction changes. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (Linux, macOS; not yet run there).
 
 ## Untrusted input
 
@@ -113,10 +113,10 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
-- **Articles in pieces:** SPLITGAP
+- **Articles in pieces:** when unrelated blocks hold parts of one article, only the best-scoring part may be kept. This accounts for most of the 16 upstream issues listed as not fixed in [docs/upstream-status.md](docs/upstream-status.md). For another 74, the reported page is gone or was never named, so they could not be checked.
 - **Clutter:** default mode keeps some text Readability drops. Known cases are a comment thread, a magazine menu and card adverts, on pages where Readability finds almost nothing.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
-- **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 9 seconds.
+- **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 6 to 11 seconds.
 - **Memory:** input is read whole, not streamed.
 - **Character sets:** UTF-8, UTF-16, Windows-1252, ISO-8859-15 and Windows-1251 are decoded; others give a warning. Input that is valid UTF-8 is read as UTF-8 whatever the page declares.
 - **URLs:** non-ASCII host names are not converted to punycode, and IP addresses are not normalised. A page `<base>` over 2,048 bytes is ignored.

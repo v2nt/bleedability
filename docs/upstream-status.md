@@ -1,6 +1,6 @@
 # Upstream issues and pull requests
 
-How bleedability covers [mozilla/readability](https://github.com/mozilla/readability). Compared with upstream commit `ab4027a8b37669745016869a37a504727992b2ba`. Written 2026-12-27; corrections were checked on a build of the working tree that day, including uncommitted source changes.
+How bleedability covers [mozilla/readability](https://github.com/mozilla/readability). Compared with upstream commit `ab4027a8b37669745016869a37a504727992b2ba`. Written 2026-12-27.
 
 Listed: every issue, and every pull request that was open or closed without merging. Merged pull requests are contained in that commit and are not listed.
 
@@ -15,37 +15,33 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Status | Issues | Open PRs | Closed PRs | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Not fixed | 20 | 0 | 0 | 20 |
+| Not fixed | 16 | 0 | 0 | 16 |
 | Declined | 41 | 3 | 21 | 65 |
 | Not verified | 74 | 0 | 0 | 74 |
-| Implemented | 78 | 18 | 8 | 104 |
+| Implemented | 82 | 18 | 8 | 108 |
 | Already covered | 261 | 5 | 35 | 301 |
 | Not applicable | 168 | 3 | 22 | 193 |
 | **Total** | 642 | 29 | 86 | 757 |
 
-## Not fixed (20)
+## Not fixed (16)
 
 | # | Kind | Title | Reason |
 | --- | --- | --- | --- |
 | [179](https://github.com/mozilla/readability/issues/179) | issue | (link) pages offers Enter Reader View option | `--check` keeps upstream behaviour and returns true on the saved download pages. |
-| [510](https://github.com/mozilla/readability/issues/510) | issue | only some images loaded in a Discourse forum post | No safe rule for file-info captions, and the reported removal did not reproduce on a minimal page. |
-| [563](https://github.com/mozilla/readability/issues/563) | issue | missing paragraph (emacspeak.blogspot.com) | Sections of the saved page are still missing; why the sibling-block rule does not fire is not known. |
-| [603](https://github.com/mozilla/readability/issues/603) | issue | Readability fails to keep body of content from major article | The statement sits in a separate column, built unlike the winning table; no safe rule. |
-| [610](https://github.com/mozilla/readability/issues/610) | issue | Best Buy Recycling Information site only shows State-specific recyc... | Lost prose is in card-like blocks; counting them would also pull in card lists. |
-| [669](https://github.com/mozilla/readability/issues/669) | issue | Readability removed real content impropeerly | The one 302-character intro is under the threshold for keeping a sibling introduction. |
+| [510](https://github.com/mozilla/readability/issues/510) | issue | only some images loaded in a Discourse forum post | The saved page yields no article, so image loss cannot be checked on it; the removal did not reproduce on a minimal page, and there is no safe rule for file-info captions. |
+| [603](https://github.com/mozilla/readability/issues/603) | issue | Readability fails to keep body of content from major article | The winner is a row of the signatory table; the letter is in article &gt; div.wysiwyg-content in another column, with no tag or class in common. |
+| [610](https://github.com/mozilla/readability/issues/610) | issue | Best Buy Recycling Information site only shows State-specific recyc... | The winner is a state drawer section; the lost text is short lines in haul-away and mail-in flex blocks, which share no tag and class with it. |
+| [669](https://github.com/mozilla/readability/issues/669) | issue | Readability removed real content impropeerly | The one 302-character intro, in div.two-column-contain &gt; div.column, is under the 500-character threshold for keeping a sibling introduction. |
 | [701](https://github.com/mozilla/readability/issues/701) | issue | (link) should not be renderable (navigational page) | `--check` keeps upstream behaviour and returns true on the saved news index page. |
-| [718](https://github.com/mozilla/readability/issues/718) | issue | Missing section in extracted article | Bibliography lists are still missing; list-item scoring was not added. |
+| [718](https://github.com/mozilla/readability/issues/718) | issue | Missing section in extracted article | The bibliography is lists in div#bibliography; list items are not scored and the block is not joined as a sibling. |
 | [741](https://github.com/mozilla/readability/issues/741) | issue | Embedded gists (common on medium.com) invisible in readability | Turning removed embeds into links would pull in ads without site-name lists. |
-| [745](https://github.com/mozilla/readability/issues/745) | issue | Large dot point list discarded (mdavis.xyz) | The long chronology list loses to the filter panel; long-list scoring would change ranking broadly. |
-| [776](https://github.com/mozilla/readability/issues/776) | issue | Missing paragraphs for spiegel.de article | Paragraphs in sibling text blocks are still missing. |
-| [819](https://github.com/mozilla/readability/issues/819) | issue | Reader mode cuts off the main content | Some text modules are still missing; cause not determined. |
-| [839](https://github.com/mozilla/readability/issues/839) | issue | Over focusing on a pre-formatted code block | The notebook output block still wins; no rule attempted. |
-| [860](https://github.com/mozilla/readability/issues/860) | issue | Incomplete rendering of page in reading mode | Page-builder widget blocks are still missing; cause not determined. |
+| [745](https://github.com/mozilla/readability/issues/745) | issue | Large dot point list discarded (mdavis.xyz) | The winner is a block in the hidden filter panel; the chronology is ol#chrono-list, whose items are not scored. |
+| [839](https://github.com/mozilla/readability/issues/839) | issue | Over focusing on a pre-formatted code block | The winner is one code cell output (div.output_wrapper) with no long paragraph; the prose is in text cells of another class. |
+| [860](https://github.com/mozilla/readability/issues/860) | issue | Incomplete rendering of page in reading mode | The winner is a div.wp-block-image that holds part of the article; the other paragraphs are in Elementor widgets at another depth and with another class. |
 | [887](https://github.com/mozilla/readability/issues/887) | issue | `isProbablyReaderable` returns true on a unreadable page | `--check` keeps upstream behaviour for pages with many `<article>` tags. |
-| [911](https://github.com/mozilla/readability/issues/911) | issue | Missing sections of gfi.org page | The missing headings sit in separate blocks outside the winning tab group; merging blocks around an ancestor is not safe. |
-| [948](https://github.com/mozilla/readability/issues/948) | issue | Missing first article's section for decolonizepalestine.com/myth/a-... | The section intro is still missing; cause not determined. |
+| [911](https://github.com/mozilla/readability/issues/911) | issue | Missing sections of gfi.org page | The winner is one tab group (div.tabs__items); the intro is in wp-block-columns and other sections in wp-block-group blocks, built unlike it. |
 | [963](https://github.com/mozilla/readability/issues/963) | issue | Readability strips out too much HTML, breaking anchor links | Keeping every removed link target risks boilerplate; only heading-like targets are kept. |
-| [1005](https://github.com/mozilla/readability/issues/1005) | issue | BBC news articles not containing full article body | Some text blocks are still missing; cause not determined. |
+| [1005](https://github.com/mozilla/readability/issues/1005) | issue | BBC news articles not containing full article body | All article text blocks are kept; only two figure captions are missing, from image blocks that are built unlike the text blocks and are not joined. |
 | [1019](https://github.com/mozilla/readability/issues/1019) | issue | www.archives.gov - "Transcript" section is not displayed in reader... | The transcript is in a "widget" block, which the upstream class rule removes. |
 
 ## Declined (65)
@@ -197,7 +193,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1031](https://github.com/mozilla/readability/issues/1031) | issue | seekingalpha.com - Reverts back to normal when enabling reader mode | Seekingalpha copy has no article paragraphs (bot shell), output empty |
 | [1043](https://github.com/mozilla/readability/issues/1043) | issue | de.wikifur.com - Reverts back to normal when enabling reader mode | de.wikifur not in corpus; reader button symptom only |
 
-## Implemented (104)
+## Implemented (108)
 
 | # | Kind | Title | Mode | Test or note |
 | --- | --- | --- | --- | --- |
@@ -227,6 +223,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [473](https://github.com/mozilla/readability/issues/473) | issue | Wrong article is displayed in the reader view | default | `the story carrying the title wins over another article` |
 | [479](https://github.com/mozilla/readability/issues/479) | issue | Remove anchor links to #comments | default | `issue 479: a lone comment count link is dropped` |
 | [498](https://github.com/mozilla/readability/issues/498) | issue | Readability mode strips blockquote | default | `issue 498: loose text and a quote inside a font element survive` |
+| [563](https://github.com/mozilla/readability/issues/563) | issue | missing paragraph (emacspeak.blogspot.com) | default | `issue 563: numbered sections holding one paragraph each stay with the longest one` |
 | [570](https://github.com/mozilla/readability/issues/570) | issue | Stackoverflow author/byline information should only contain username | default | `an itemprop name is the byline of its author block` |
 | [576](https://github.com/mozilla/readability/issues/576) | issue | Mozilla blog post hero image not shown in reader mode | default | `issue 576: a wide picture in the post header leads the article` (reported page not saved; checked on a snippet) |
 | [584](https://github.com/mozilla/readability/issues/584) | issue | Images and multiple paragraphs of content missing from buzzfeed pag... | default | `blocks built like the winner under other wrappers are kept` |
@@ -254,7 +251,9 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [759](https://github.com/mozilla/readability/issues/759) | issue | Content missing in reader view | default | `issue 759: an article inside a main column called sidebar is found` |
 | [766](https://github.com/mozilla/readability/issues/766) | issue | contentkingapp.com: Reader mode shows contents of cookie dialog whe... | default | `hidden body is used when nothing else is left` |
 | [771](https://github.com/mozilla/readability/issues/771) | issue | Images not included in article | default | `issue 771: a gallery of pictures is kept` |
+| [776](https://github.com/mozilla/readability/issues/776) | issue | Missing paragraphs for spiegel.de article | default | `issue 776: text blocks inside unclassed wrappers are joined by the classed block they hold` |
 | [799](https://github.com/mozilla/readability/issues/799) | issue | H2 with strong inside is being eaten... | default | `issue 799: a heading whose id repeats its words is not unlikely` |
+| [819](https://github.com/mozilla/readability/issues/819) | issue | Reader mode cuts off the main content | default | `issue 819: modules whose later classes are unique to each one are read as one body` |
 | [820](https://github.com/mozilla/readability/issues/820) | issue | Not all HTML Entities are unescaped from title and other metadata (... | default | `named references in meta values are decoded once` |
 | [821](https://github.com/mozilla/readability/issues/821) | issue | Missing section titles from substack.com | default | `section headings with a header class or wrapper survive` |
 | [832](https://github.com/mozilla/readability/issues/832) | issue | Text attached to the input form displayed | default | `small email signup blocks are dropped whole` |
@@ -278,6 +277,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [931](https://github.com/mozilla/readability/issues/931) | issue | Improper parsing of text on Reuters - two paragraphs in the result... | default | `issue 931: a link with an icon stays inside its sentence` (reported pages not saved; checked on a snippet) |
 | [932](https://github.com/mozilla/readability/issues/932) | issue | Suggestion: follow links in json-ld to find author name | default | `json-ld resolves @id references inside @graph` |
 | [946](https://github.com/mozilla/readability/issues/946) | issue | BUG: Missing data from `cedardb.com/blog` | default | `issue 946: a section heading about pagination stays` |
+| [948](https://github.com/mozilla/readability/issues/948) | issue | Missing first article's section for decolonizepalestine.com/myth/a-... | default | `issue 948: the opening section in another numbered module is kept` |
 | [957](https://github.com/mozilla/readability/issues/957) | issue | Preserve videos in paragraphs | default | `paragraph holding only video or audio is kept` |
 | [964](https://github.com/mozilla/readability/issues/964) | issue | Page is computed as "probably readerable" but parsing results in no... | default | `hidden body is used when nothing else is left` |
 | [965](https://github.com/mozilla/readability/issues/965) | issue | Anchor permalinks display issues | default | `icon permalinks leave headings` |

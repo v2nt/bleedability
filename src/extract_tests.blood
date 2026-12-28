@@ -484,3 +484,29 @@ test "a relative or blank image does not hide a later absolute one" {
     let a = run(page_with("<meta property=\"og:image\" content=\"/i/blank.jpg\"><meta property=\"og:image\" content=\"/relative.jpg\"><meta property=\"og:image\" content=\"https://example.com/real.jpg\">", ""))
     assert a.image == "https://example.com/real.jpg"
 }
+
+test "issue 563: numbered sections holding one paragraph each stay with the longest one" {
+    let w = words()
+    let a = run(page("<div id=\"content\"><div class=\"outline\"><h2>One</h2><div class=\"section-text\"><p>FIRST $w</p></div></div><div class=\"outline\"><h2>Two</h2><div class=\"section-text\"><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p></div></div><div class=\"outline\"><h2>Three</h2><div class=\"section-text\"><p>LAST $w</p></div></div></div><div id=\"comments\"><div class=\"outline\"><div class=\"section-text\"><p>REPLY $w</p></div></div></div>"))
+    assert a.content.contains("FIRST")
+    assert a.content.contains("LAST")
+    assert !a.content.contains("REPLY")
+}
+
+test "issue 776: text blocks inside unclassed wrappers are joined by the classed block they hold" {
+    let w = words()
+    let a = run(page("<div class=\"story\"><div><div data-area=\"text\"><div><div class=\"RichText first\"><p>$w$w$w</p><p>$w$w</p></div></div></div></div><div><div data-area=\"text\"><div><div class=\"RichText last\"><p>LATER $w</p><p>$w</p></div></div></div></div></div>"))
+    assert a.content.contains("LATER")
+}
+
+test "issue 819: modules whose later classes are unique to each one are read as one body" {
+    let w = words()
+    let a = run(page("<div class=\"layout\"><div class=\"row node-1\"><div class=\"module node-2\"><div class=\"rich-text node-a1\"><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p></div></div></div><div class=\"row node-3\"><div class=\"module node-4\"><div class=\"rich-text node-b2\"><p>LATER $w</p><p>$w</p></div></div></div></div>"))
+    assert a.content.contains("LATER")
+}
+
+test "issue 948: the opening section in another numbered module is kept" {
+    let w = words()
+    let a = run(page("<div class=\"section node-1\"><h2>Part</h2><div class=\"row node-2\"><div class=\"column col-1\"><div class=\"module text_0\"><div class=\"inner\"><p>OPENING $w</p><p>$w</p></div></div></div></div></div><div class=\"section node-3\"><h2>Part</h2><div class=\"row node-4\"><div class=\"column col-2\"><div class=\"module text_2\"><div class=\"inner\"><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p><p>$w$w$w</p></div></div></div></div></div>"))
+    assert a.content.contains("OPENING")
+}

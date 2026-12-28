@@ -43,6 +43,10 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         for i in 0..blocks.len() {
             if blocks[i] == top {
                 passed = true
+            } else if bleedability.arena.parent(d, blocks[i]) == holder {
+                // A sibling joins in its own place, after any earlier one that `merge_siblings` takes.
+                d.nodes[blocks[i].to_u64()].scored = true
+                d.nodes[blocks[i].to_u64()].score = 10.0 + d.nodes[top.to_u64()].score
             } else if passed {
                 behind.push(blocks[i])
             } else {
@@ -703,6 +707,18 @@ priv fn is_prose_block(d: bleedability.types.Doc, f: bleedability.types.Flags, n
     paragraphs >= 2 && bleedability.heuristics.link_density(d, n) < 0.2
 }
 
+/// A winner with one long paragraph among others, such as one numbered section of a post.
+priv fn is_short_section(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u32) -> bool {
+    if named(d, n, BOILERPLATE) || bleedability.heuristics.class_weight(d, n, f) < 0.0 { return false }
+    if bleedability.heuristics.inner_len(d, n) < 500 || bleedability.heuristics.link_density(d, n) >= 0.2 { return false }
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, c) && bleedability.arena.tag_of(d, c) == "p" && bleedability.heuristics.inner_len(d, c) >= 100 { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
 /// Same `div` or `section` tag and the same non-empty class.
 priv fn is_twin(d: bleedability.types.Doc, a: u32, b: u32) -> bool {
     let tag: view str = bleedability.arena.tag_of(d, a)
@@ -710,11 +726,35 @@ priv fn is_twin(d: bleedability.types.Doc, a: u32, b: u32) -> bool {
     (tag == "div" || tag == "section") && !class_name.is_empty() && bleedability.arena.tag_of(d, b) == tag && bleedability.arena.attr(d, b, "class") == class_name
 }
 
+/// Same `div` or `section` tag as the top candidate and the same first class, `mine`. Later classes
+/// often hold layout or instance ids.
+priv fn is_kin(d: bleedability.types.Doc, top: u32, mine: str, n: u32) -> bool {
+    let tag: view str = bleedability.arena.tag_of(d, top)
+    (tag == "div" || tag == "section") && !mine.is_empty() && bleedability.arena.tag_of(d, n) == tag && block_class(d, n) == mine
+}
+
+/// The first class of `n`, or else of its nearest classed first descendant, up to three levels down.
+priv fn block_class(d: bleedability.types.Doc, n: u32) -> str {
+    let a = n
+    for _level in 0..3 {
+        if a == bleedability.types.NONE || !first_class(d, a).is_empty() { break }
+        a = bleedability.arena.first_element(d, a)
+    }
+    if a == bleedability.types.NONE { return "" }
+    first_class(d, a)
+}
+
+priv fn first_class(d: bleedability.types.Doc, n: u32) -> str {
+    let class_name = js_trim(bleedability.arena.attr(d, n, "class"))
+    let end = class_name.find(" ") ?? class_name.len()
+    class_name[0..end].clone()
+}
+
 /// Blocks built like the top candidate, at the same depth under a shared wrapper: a body split across
 /// containers. Every wrapper in between has the top's tag, and one classed differently must not be chrome.
 priv fn cousins(d: bleedability.types.Doc, f: bleedability.types.Flags, top: u32) -> Vec<u32> {
     let found: Vec<u32> = []
-    if !is_prose_block(d, f, top) { return found }
+    if !is_prose_block(d, f, top) && !is_short_section(d, f, top) { return found }
     // The top candidate and its wrappers, up to eight levels or `body`.
     let chain: Vec<u32> = [top]
     while chain.len() <= 8 && below_body(d, chain[chain.len() - 1]) {
@@ -733,11 +773,39 @@ priv fn cousins(d: bleedability.types.Doc, f: bleedability.types.Flags, top: u32
         }
         row = next
     }
+    let mine = block_class(d, top)
+    // The row lists siblings together, so each wrapper is judged once however many paragraphs it holds.
+    let judged = bleedability.types.NONE
+    let unwrapped = false
     for i in 0..row.len() {
         let n = row[i]
-        if n == top || (is_twin(d, top, n) && is_cousin(d, f, chain, n)) { found.push(n) }
+        if n == top || (is_kin(d, top, mine, n) && is_cousin(d, f, chain, n)) {
+            found.push(n)
+        } else if is_long_paragraph(d, n) {
+            let parent = bleedability.arena.parent(d, n)
+            if parent != judged {
+                judged = parent
+                unwrapped = is_unwrapped(d, f, chain, parent)
+            }
+            if unwrapped { found.push(n) }
+        }
     }
     found
+}
+
+priv fn is_long_paragraph(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.tag_of(d, n) == "p" && bleedability.heuristics.inner_len(d, n) >= 100
+}
+
+/// Whether the paragraphs of `parent` may stand for cousins of the top candidate: `select` swaps a `div`
+/// holding only one paragraph for that paragraph, so its wrapper is compared with the top's wrapper.
+priv fn is_unwrapped(d: bleedability.types.Doc, f: bleedability.types.Flags, chain: Vec<u32>, parent: u32) -> bool {
+    if chain.len() < 3 || parent == chain[1] || !is_twin(d, chain[1], parent) { return false }
+    let wrappers: Vec<u32> = []
+    for i in 1..chain.len() {
+        wrappers.push(chain[i])
+    }
+    is_cousin(d, f, wrappers, parent)
 }
 
 priv fn is_cousin(d: bleedability.types.Doc, f: bleedability.types.Flags, chain: Vec<u32>, n: u32) -> bool {
