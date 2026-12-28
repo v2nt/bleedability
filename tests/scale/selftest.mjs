@@ -27,6 +27,7 @@ const cutAt = (shown, n, whole, limit) => C.checkMax(`${shown}\n\n[Cut: the firs
 Object.assign(good, {
   "raised heading": about("## The 1^er *day*[^1]\n\n[^1]: Note", "The 1er day[1]\n\n[1]: Note", "<h2>The 1<sup>er</sup> <i>day</i><sup>1</sup></h2>"),
   "heading in a listing": about("```\nTitle\n```", "Title", "<pre><h3>Title</h3></pre>"),
+  "listing in a cell": about("| A | B |\n| --- | --- |\n| `x = 1` | y |", "A\tB\nx = 1\ty", "<table><tr><th>A</th><th>B</th></tr><tr><td><pre>x = 1</pre></td><td>y</td></tr></table>"),
   "video fallback": about("[video](https://e.example/v.mp4)", "", "<video src='https://e.example/v.mp4'><a href='https://e.example/w'>Get it</a><img src='https://e.example/p.png'></video>"),
   "drawn link": about("Text", "Text", "<p>Text<a href='https://e.example/w'><svg><text>iD</text></svg></a></p>"),
   "list of lists": about("- one\n- two", "- one\n- two", `<ul>${"<li><ul><li>one</li><li>two</li></ul></li>".repeat(1)}${"<li><svg><text>x</text></svg></li>".repeat(5)}</ul>`),

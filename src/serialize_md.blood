@@ -418,6 +418,8 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "td" | "th" => {
+            // Words of the cell before are apart already.
+            w.lettered = false
             if w.rowtable != bleedability.types.NONE {
                 open_cell(mut w, !d.tune.compat && (!holds_blocks(d, n) || alone_list(d, n)), !d.tune.compat && alone_list(d, n))
             } else if w.table == bleedability.types.NONE {

@@ -164,8 +164,11 @@ export function checkMarkdown(md, text, htmlRoot) {
   // `^` and `_` mark raised and lowered text, and a note mark `[^1]` stands for the page's `1`.
   const line = (s) => squeeze(s).replace(/\[\^?([^\[\]]{1,60})\]/g, "$1").replace(/[\^_]/g, "");
   const squeeze = (s) => s.replace(/\s+/g, ""), code = squeeze(tokens.filter((t) => t.type === "fence" || t.type === "code_block").map((t) => t.content).join("")), all = squeeze(visible(root));
+  // A listing in a cell is written as inline code, as a table row is one line.
+  const celled = new Set(["td", "th"].flatMap((t) => find(htmlRoot, t)).flatMap((c) => find(c, "pre")));
   for (const p of find(htmlRoot, "pre")) {
     const s = squeeze(textOf(p));
+    if (celled.has(p) && all.includes(s)) continue;
     if (s && !code.includes(s)) { out.push([all.includes(s) ? "md:pre not a code block" : "md:pre text changed", clip(textOf(p).trim(), 100)]); break; }
   }
   const pres = new Set(find(htmlRoot, "pre").flatMap((p) => ["h1", "h2", "h3", "h4", "h5", "h6", "li"].flatMap((x) => find(p, x))));
