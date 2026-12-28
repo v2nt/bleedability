@@ -273,3 +273,10 @@ test "an outline and a cut read lists with the other marker" {
     assert !out.contains("not a heading") && !out.contains("nor this")
     for n in 100..chars(full, 0, full.len()) { assert render(a, .Md, false, Shape { max_chars: n }).split("```").len() % 2 == 1 }
 }
+
+test "table cells inside a listing stay apart" {
+    let body = "<pre>Diffstat:\n<table><tr><td>M</td><td>test/a.js</td>\n<td> 25</td></tr>\n<tr><td></td><td>b.js</td><td>7</td></tr></table></pre>"
+    let a = page(body, bleedability.types.Options {})
+    assert a.markdown.contains("```\nDiffstat:\nM\ttest/a.js 25\nb.js\t7\n```")
+    assert a.text.contains("Diffstat:\nM\ttest/a.js 25\nb.js\t7\n")
+}

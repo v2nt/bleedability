@@ -1686,10 +1686,21 @@ priv fn is_line(tag: view str) -> bool {
 
 priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
     let out = std.bytes.Bytes.new()
+    // A tab is owed between two cells of a table, as in the text of any other table.
+    let tab = false
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_text(d, n) {
-            out.push_str(d.nodes[n.to_u64()].text)
+            let text: view str = d.nodes[n.to_u64()].text
+            if d.tune.compat || !between_cells(d, n) {
+                if tab && text.len() > 0 {
+                    if text.byte(0) > 32 && out.len() > 0 && out.view_of()[out.len() - 1] > 32 { out.push_byte(9) }
+                    tab = false
+                }
+                out.push_str(text)
+            }
+        } else if !d.tune.compat && is_cell(d, n) {
+            tab = bleedability.arena.prev_element(d, n) != bleedability.types.NONE
         } else if bleedability.arena.is_tag(d, n, "br") {
             out.push_byte(10)
         } else if !d.tune.compat && is_line(bleedability.arena.tag_of(d, n)) && out.len() > 0 && out.view_of()[out.len() - 1] != 10 {
@@ -1702,6 +1713,18 @@ priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
         }
     }
     out.to_str() ?? ""
+}
+
+priv fn is_cell(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_tag(d, n, "td") || bleedability.arena.is_tag(d, n, "th")
+}
+
+/// Whitespace of the source between the rows and cells of a table, which a browser does not show.
+priv fn between_cells(d: bleedability.types.Doc, n: u32) -> bool {
+    match bleedability.arena.tag_of(d, bleedability.arena.parent(d, n)) {
+        "table" | "thead" | "tbody" | "tfoot" | "tr" => d.nodes[n.to_u64()].text.trim().is_empty(),
+        _ => false,
+    }
 }
 
 /// The info string from a `language-x`, `lang-x` or `highlight-source-x` class.
