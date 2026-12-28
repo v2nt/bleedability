@@ -16,10 +16,26 @@ priv fn any_word(classes: str, words: str) -> bool {
     false
 }
 
+/// The address a back-link gives this page, up to its `#`, or `""`. A saved page may link its
+/// notes through its first address, which the caller need not know.
+priv fn own_address(d: bleedability.types.Doc, a: u32) -> str {
+    let href = bleedability.arena.attr(d, a, "href").trim()
+    let end = href.find("#") ?? 0
+    if end == 0 { return "" }
+    let c = a
+    for _ in 0..3 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { break }
+        if is_back(d, c) { return href[0..end + 1].clone() }
+        c = bleedability.arena.parent(d, c)
+    }
+    ""
+}
+
 /// The in-page target of a link, or `""`.
-priv fn fragment(d: bleedability.types.Doc, a: u32) -> str {
+priv fn fragment(d: bleedability.types.Doc, a: u32, page: str) -> str {
     let href = bleedability.arena.attr(d, a, "href").trim()
     if href.starts_with("#") { return href[1..href.len()].clone() }
+    if !page.is_empty() && href.starts_with(page) { return href[page.len()..href.len()].clone() }
     let own = "${d.page}#"
     if !d.page.is_empty() && href.starts_with(own) { return href[own.len()..href.len()].clone() }
     ""
@@ -28,7 +44,7 @@ priv fn fragment(d: bleedability.types.Doc, a: u32) -> str {
 /// 2 for a link marked up as a note reference, 1 for one that is merely superscript, else 0.
 priv fn ref_kind(d: bleedability.types.Doc, a: u32) -> u64 {
     // Word: `#_ftn1`, answered by `#_ftnref1`.
-    let to = fragment(d, a)
+    let to = fragment(d, a, "")
     if (to.starts_with("_ftn") && !to.starts_with("_ftnref")) || (to.starts_with("_edn") && !to.starts_with("_ednref")) { return 2 }
     let c = a
     let kind: u64 = 0
@@ -115,6 +131,7 @@ priv fn is_caption(d: bleedability.types.Doc, n: u32) -> bool {
 pub fn mark(mut d: bleedability.types.Doc) {
     let ids: std.BTreeMap<str, u32> = std.BTreeMap.new()
     let links: Vec<u32> = []
+    let page = ""
     for i in 0..d.nodes.len() {
         let n = i.to_u32()
         if !bleedability.arena.is_element(d, n) { continue }
@@ -126,6 +143,7 @@ pub fn mark(mut d: bleedability.types.Doc) {
         if bleedability.arena.is_tag(d, n, "a") {
             let name = bleedability.arena.attr(d, n, "name").to_owned()
             if !name.is_empty() && !ids.contains(name) { ids.insert(name, n) }
+            if page.is_empty() { page = own_address(d, n) }
             if ref_kind(d, n) > 0 && !is_back(d, n) { links.push(n) }
         }
     }
@@ -135,7 +153,7 @@ pub fn mark(mut d: bleedability.types.Doc) {
     let defs: Vec<u32> = []
     let number: u64 = 1
     for a in links {
-        let id = fragment(d, a)
+        let id = fragment(d, a, page)
         // A link to a reference is the way back from its note.
         if id.is_empty() || sources.contains(id) { continue }
         let target = ids.get_cloned(id) ?? bleedability.types.NONE
@@ -181,7 +199,7 @@ pub fn mark(mut d: bleedability.types.Doc) {
         if first != bleedability.types.NONE && !bleedability.arena.is_tag(d, def, "li") && label(bleedability.arena.text_content(d, first).trim().replace(".", "")) == key { bleedability.arena.set_attr(mut d, first, BACK, "1") }
         let n = bleedability.arena.next_in(d, def, def)
         while n != bleedability.types.NONE {
-            if is_back(d, n) || (bleedability.arena.is_tag(d, n, "a") && sources.contains(fragment(d, n))) {
+            if is_back(d, n) || (bleedability.arena.is_tag(d, n, "a") && sources.contains(fragment(d, n, page))) {
                 bleedability.arena.set_attr(mut d, n, BACK, "1")
                 n = bleedability.arena.next_skip(d, def, n)
             } else {

@@ -36,6 +36,12 @@ test "math without tex" {
     assert out.contains("| 1 | $$\\vert x\\vert$$ |") || out.contains("| 1 | $$\\vert x\\vert $$ |")
 }
 
+test "math stays inert" {
+    let out = md("<p>So <span data-math=\"\\text{&lt;img src=x&gt;}[a](javascript:b) a&lt;b\">x</span> is <math><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac></math>.</p>", false)
+    assert out.contains("$$\\text{< img src=x>}[a] (javascript:b) a< b$$")
+    assert out.contains("$${n \\atop k}$$.")
+}
+
 test "math large input" {
     let many = "<span class=\"katex\"><math><mi>".repeat(20000)
     assert md("<p>${many}</p>", false).len() > 0

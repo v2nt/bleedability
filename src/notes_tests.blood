@@ -35,6 +35,12 @@ test "notes substack" {
     assert a.markdown.contains("[^1]: The source.")
 }
 
+test "notes through the page address" {
+    let a = read("<p>Fact.<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"https://w.org/A#cite_note-1\">[1]</a></sup></p><ol class=\"references\"><li id=\"cite_note-1\"><span class=\"mw-cite-backlink\"><b><a href=\"https://w.org/A#cite_ref-1\">^</a></b></span> <span>A book.</span></li></ol>")
+    assert a.markdown.contains("Fact.[^1]")
+    assert a.markdown.contains("[^1]: A book.")
+}
+
 test "notes word" {
     let a = read("<p>Claim<a href=\"#_ftn1\" name=\"_ftnref1\">[1]</a> made.</p>${FILL}<p><a href=\"#_ftnref1\" name=\"_ftn1\">[1]</a> The source.</p>")
     assert a.markdown.contains("Claim[^1] made.")

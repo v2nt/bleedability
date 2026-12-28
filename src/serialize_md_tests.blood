@@ -133,7 +133,7 @@ test "md annotations" {
 }
 
 test "md row tables" {
-    assert md("<table><tr><th>k</th><th>v</th></tr><tr><td rowspan=2>a</td><td><ul><li>x</li></ul></td></tr><tr><td><p>y</p></td></tr></table>") == "- - k\n  - v\n- - k: a\n  - v: \n\n    - x\n\n- - v: y\n"
+    assert md("<table><tr><th>k</th><th>v</th></tr><tr><td rowspan=2>a</td><td><ul><li>x</li><li>z</li></ul></td></tr><tr><td><p>y</p></td></tr></table>") == "- - k\n  - v\n- - k: a\n  - v: \n\n    - x\n    - z\n\n- - v: y\n"
 }
 
 test "md text after a link stays outside it" {

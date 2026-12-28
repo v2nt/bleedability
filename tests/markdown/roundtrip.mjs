@@ -90,6 +90,11 @@ const srcset = (s) => [...(s ?? '').matchAll(/[\s,]*(\S*[^\s,])(?:(,)|\s*(?:\([^
 function translate(body) {
   for (const m of body.querySelectorAll('math[alttext]')) m.replaceWith(` ${m.getAttribute('alttext')} `);
   const target = (a) => { try { return body.ownerDocument.getElementById(decodeURIComponent(a.getAttribute('href').slice(1))); } catch { return null; } };
+  // A saved page may link its notes through its own address.
+  for (const a of body.querySelectorAll('.reference a[href*="#"], .mw-cite-backlink a[href*="#"], [id^="cite_ref"] a[href*="#"], [id^="cite_note"] a[href*="#cite_ref"]')) {
+    const at = a.getAttribute('href').slice(a.getAttribute('href').indexOf('#'));
+    if (target({ getAttribute: () => at })) a.setAttribute('href', at);
+  }
   const inPage = [...body.querySelectorAll('a[href^="#"]')];
   // Two links that lead to each other, the later one in the note.
   const notes = new Map();
@@ -250,6 +255,7 @@ const STRUCTURE = {
   'code numeric column': ['<table><tr><th>n</th><th>name</th></tr><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>two</td></tr></table>', (b) => [...b.querySelectorAll('td')].map((c) => c.textContent), ['1', 'one', '2', 'two']],
   'math katex': [`<p>So ${katex('x_1^2 &lt; \\frac{a}{b}', 'x')} holds.</p>`, tex, [['false', 'x_1^2 < \\frac{a}{b}']]],
   'math display script': ['<p>So</p><script type="math/tex; mode=display">\\begin{aligned}a&=b\\\\c&=d\\end{aligned}</script><p>holds.</p>', tex, [['true', '\\begin{aligned}a&=b\\\\c&=d\\end{aligned}']]],
+  'math stays inert': ['<p>So <span data-math="\\text{&lt;b&gt;}[a](x)">x</span>.</p>', (b) => [tex(b).length, b.querySelectorAll('a, b').length], [1, 0]],
   'math and money': [`<p>Pay $5 or $x$ for ${katex('y', 'y')} and $6.</p>`, (b) => [tex(b), b.textContent.includes('Pay $5 or $x$ for y and $6.')], [[['false', 'y']], true]],
   'money only': ['<p>Set $HOME and $PATH, or pay 5$ and 6$ of $7.</p>', (b) => [tex(b), b.textContent.includes('Set $HOME and $PATH, or pay 5$ and 6$ of $7.')], [[], true]],
   'notes repeated': ['<p>A<sup><a href="#fn1" id="r1" class="footnote-ref">1</a></sup> B<sup><a href="#fn2" id="r2" class="footnote-ref">2</a></sup> C<sup><a href="#fn1" id="r3" class="footnote-ref">1</a></sup></p><section class="footnotes"><ol><li id="fn1"><p>One.</p><p>More.</p><pre><code>x = 1</code></pre><p><a href="#r1" class="footnote-backref">↩</a></p></li><li id="fn2"><p>Two. <a href="#r2">↩</a></p></li></ol></section>', cited, [['One.', 'More.', 'x = 1'], ['Two.'], ['One.', 'More.', 'x = 1']]],

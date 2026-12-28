@@ -136,8 +136,23 @@ priv fn note_key(w: Writer, d: bleedability.types.Doc, n: u32) -> str {
     bleedability.arena.attr(d, n, bleedability.notes.DEF).to_owned()
 }
 
+/// TeX that stays text for a renderer without math: no tag and no link can start in it. TeX
+/// ignores the added spaces.
+priv fn inert(tex: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..tex.len() {
+        let c = tex.byte(i)
+        let next: u8 = if i + 1 < tex.len() { tex.byte(i + 1) } else { 0 }
+        out.push_byte(c)
+        let tag = c == 60 && (is_alnum(next) || next == 47 || next == 33 || next == 63)
+        if tag || (c == 93 && (next == 40 || next == 91 || next == 58)) { out.push_byte(32) }
+    }
+    out.to_str() ?? ""
+}
+
 /// Writes a formula as `$x$`, or `$$x$$` in a block of its own.
-priv fn math(mut w: Writer, d: bleedability.types.Doc, n: u32, tex: str) {
+priv fn math(mut w: Writer, d: bleedability.types.Doc, n: u32, source: str) {
+    let tex = if w.plain { source.clone() } else { inert(source) }
     let table = w.table != bleedability.types.NONE
     if bleedability.arena.attr(d, n, "display") == "block" && w.oneline == 0 && !table {
         brk(mut w, 2)

@@ -357,7 +357,9 @@ priv fn combine(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
         "msub" if k == 2 => .Some("${arg(p[0])}_${arg(p[1])}"),
         "msubsup" if k == 3 => .Some("${arg(p[0])}_${arg(p[1])}^${arg(p[2])}"),
         "munderover" if k == 3 && takes_limits(p[0]) => .Some("${p[0]}_${arg(p[1])}^${arg(p[2])}"),
-        "mfrac" if k == 2 && bleedability.arena.attr(d, n, "linethickness") != "0" => .Some("\\frac{${p[0]}}{${p[1]}}"),
+        // Without its line it is a binomial or a stack.
+        "mfrac" if k == 2 && bleedability.arena.attr(d, n, "linethickness").starts_with("0") => .Some("{${p[0]} \\atop ${p[1]}}"),
+        "mfrac" if k == 2 => .Some("\\frac{${p[0]}}{${p[1]}}"),
         "mroot" if k == 2 => .Some("\\sqrt[${p[1]}]{${p[0]}}"),
         "munder" if k == 2 => .Some(if takes_limits(p[0]) { "${p[0]}_${arg(p[1])}" } else { "\\underset{${p[1]}}{${p[0]}}" }),
         "mover" if k == 2 => .Some(match p[1] {
