@@ -1592,6 +1592,7 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         if !d.tune.compat {
             if lang.len() == 0 { lang = data_lang(bleedability.arena.attr(d, n, "data-lang")) }
             if lang.len() == 0 && code != bleedability.types.NONE { lang = data_lang(bleedability.arena.attr(d, code, "data-lang")) }
+            if lang.len() == 0 && code != bleedability.types.NONE { lang = data_lang(bleedability.arena.attr(d, code, "data-language")) }
         }
         w.hold = true
         raw(mut w, "${ticks}${lang}")

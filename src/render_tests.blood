@@ -109,3 +109,13 @@ test "a character limit cuts between blocks and counts its note" {
     let list = bleedability.types.Article { ok: true, markdown: "- one item\n".repeat(50) }
     assert render(list, .Md, false, Shape { max_chars: 100 }).starts_with("- one item\n- one item\n")
 }
+
+priv fn plain_page(body: str) -> str { page(body, bleedability.types.Options {}).markdown }
+
+test "md listing languages from wrappers, prefixes and known names" {
+    let got = plain_page("<div class=\"language-yaml\"><pre>a</pre></div><pre class=\"highlight-source-ts\">b</pre><pre data-language=\"bash\">c</pre><pre class=\"sp-cm sp-pristine sp-javascript\"><code>d</code></pre><pre class=\"rust item-decl\"><code>e</code></pre><pre><code class=\"hljs python\">f</code></pre><pre class=\"highlight ruby\"><code>g</code></pre><pre class=\"highlight go\">h</pre>")
+    for want in ["```yaml\na\n", "```ts\nb\n", "```bash\nc\n", "```javascript\nd\n", "```rust\ne\n", "```python\nf\n", "```ruby\ng\n", "```go\nh\n"] { assert got.contains("\n$want") }
+    let none = plain_page("<pre class=\"go c js text basic wide\">a</pre><pre data-lang=\"text\">b</pre><pre class=\"sp-cm\">c</pre>")
+    for want in ["```\na\n", "```\nb\n", "```\nc\n"] { assert none.contains("\n$want") }
+    assert page("<pre class=\"rust item-decl\">e</pre>", compat()).markdown.contains("\n```\ne\n")
+}
