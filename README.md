@@ -84,7 +84,18 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 
 A third check used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
-**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9983 and 108 pages have identical text; the largest difference is a comment thread it leaves out. Across all 451 saved pages, 192 differ in some field and 114 in text. There is no reference for "better", so two independent reviews read the 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
+**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9983 and 108 pages have identical text; the largest difference is a comment thread it leaves out. Across all 451 saved pages, 192 differ in some field and 114 in text. Two independent reviews read the 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
+
+**Against text marked by people**, mean F1 of the extracted words, higher is better:
+
+| Set | Pages | Readability | Default mode | Pages better / worse |
+|---|---:|---:|---:|---:|
+| Webis web content extraction set | 3,870 | 0.8841 | 0.8863 | 285 / 205 |
+| Article Extraction Benchmark | 181 | 0.9425 | 0.9427 | 8 / 14 |
+
+These pages were used while tuning, so they are not an unseen test, and the lead is small. On the Article Extraction Benchmark more pages got slightly worse than better, mostly because default mode keeps photos and captions the marked text leaves out. A change over 0.1 F1 went our way on 33 pages and against us on 2.
+
+On the same 3,870 pages `--compat` gives the same text as Readability on jsdom for 3,859. Of the other 11, 9 match once jsdom's handling of loose table text (see Known gaps) is corrected, and 2 differ by a space.
 
 Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`, which take JavaScript functions or browser logging, regular expressions for video hosts, and working on an existing DOM.
 
