@@ -128,6 +128,12 @@ priv fn dollar_mode(d: bleedability.types.Doc, root: u32) -> u64 {
     1
 }
 
+/// The key of a note definition that can be written as a block of its own here, or `""`.
+priv fn note_key(w: Writer, d: bleedability.types.Doc, n: u32) -> str {
+    if d.tune.compat || w.oneline > 0 || w.table != bleedability.types.NONE || w.rowtable != bleedability.types.NONE { return "" }
+    bleedability.arena.attr(d, n, bleedability.notes.DEF).to_owned()
+}
+
 /// Writes a formula as `$x$`, or `$$x$$` in a block of its own.
 priv fn math(mut w: Writer, d: bleedability.types.Doc, n: u32, tex: str) {
     let table = w.table != bleedability.types.NONE
@@ -156,6 +162,21 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
     let tag: view str = bleedability.arena.tag_of(d, n)
     if w.table != bleedability.types.NONE && is_table_part(bleedability.arena.tag_of(d, bleedability.arena.parent(d, n))) {
         if !is_table_part(tag) && tag != "td" && tag != "th" && tag != "caption" { return false }
+    }
+    if !d.tune.compat {
+        // The way back up is for a page; Markdown viewers add their own.
+        if bleedability.arena.has_attr(d, n, bleedability.notes.BACK) { return false }
+        let to = bleedability.arena.attr(d, n, bleedability.notes.REF).to_owned()
+        if !to.is_empty() {
+            raw(mut w, if w.plain { "[${to}]" } else { "[^${to}]" })
+            return false
+        }
+        let key = note_key(w, d, n)
+        if !key.is_empty() {
+            brk(mut w, 2)
+            w.frames.push(Frame { cont: "    ", marker: if w.plain { "[${key}] " } else { "[^${key}]: " } })
+            return true
+        }
     }
     if tag == "math" {
         let tex: str = bleedability.math.tex_of(d, n)
@@ -314,6 +335,11 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
 }
 
 priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
+    if !note_key(w, d, n).is_empty() {
+        brk(mut w, 2)
+        pop_frame(mut w)
+        return
+    }
     let tag: view str = bleedability.arena.tag_of(d, n)
     close_marks(mut w, n)
     match tag {

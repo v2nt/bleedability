@@ -1,0 +1,51 @@
+namespace bleedability.notes
+
+priv const FILL: str = "<p>Plain prose, long enough to be kept, with several commas, clauses, and words in it for scoring.</p>"
+
+priv fn read(body: str) -> bleedability.types.Article {
+    bleedability.extract.extract("<html><body><article>${FILL}${FILL}${FILL}${body}</article></body></html>", bleedability.types.Options {})
+}
+
+test "notes github" {
+    let a = read("<p>One<sup><a href=\"#user-content-fn-1\" id=\"user-content-fnref-1\" data-footnote-ref>1</a></sup> and again<sup><a href=\"#user-content-fn-1\" id=\"user-content-fnref-1-2\" data-footnote-ref>1</a></sup>.</p><section class=\"footnotes\" data-footnotes><ol><li id=\"user-content-fn-1\"><p>First part.</p><p>Second part. <a href=\"#user-content-fnref-1\" data-footnote-backref>↩</a> <a href=\"#user-content-fnref-1-2\" data-footnote-backref>↩<sup>2</sup></a></p></li></ol></section>")
+    assert a.markdown.contains("One[^1] and again[^1].")
+    assert a.markdown.contains("[^1]: First part.\n\n    Second part.\n")
+    assert !a.markdown.contains("↩")
+    assert a.text.contains("One[1] and again[1].")
+    assert !a.content.contains("data-note")
+}
+
+test "notes markdown extra and pandoc" {
+    let a = read("<p>One<sup id=\"fnref:a\"><a href=\"#fn:a\" class=\"footnote-ref\">1</a></sup> two<a href=\"#fn2\" class=\"footnote-ref\" id=\"fnref2\" role=\"doc-noteref\"><sup>2</sup></a>.</p><div class=\"footnotes\"><hr><ol><li id=\"fn:a\"><p>Note a.&nbsp;<a href=\"#fnref:a\" class=\"footnote-backref\">&#8617;</a></p></li><li id=\"fn2\"><p>Note b.<a href=\"#fnref2\" class=\"footnote-back\">↩︎</a></p></li></ol></div>")
+    assert a.markdown.contains("One[^1] two[^2].")
+    assert a.markdown.contains("[^1]: Note a.")
+    assert a.markdown.contains("[^2]: Note b.")
+    assert !a.markdown.contains("↩")
+}
+
+test "notes wikipedia" {
+    let a = read("<p>Fact.<sup id=\"cite_ref-x_1-0\" class=\"reference\"><a href=\"#cite_note-x-1\"><span>[</span>1<span>]</span></a></sup></p><div class=\"reflist\"><ol class=\"references\"><li id=\"cite_note-x-1\"><span class=\"mw-cite-backlink\"><b><a href=\"#cite_ref-x_1-0\">^</a></b></span> <span class=\"reference-text\">A book.</span></li></ol></div>")
+    assert a.markdown.contains("Fact.[^1]")
+    assert a.markdown.contains("[^1]: A book.")
+}
+
+test "notes substack" {
+    let a = read("<p>Claim<a class=\"footnote-anchor\" id=\"footnote-anchor-1\" href=\"#footnote-1\">1</a> made.</p>${FILL}<div class=\"footnote\"><a id=\"footnote-1\" href=\"#footnote-anchor-1\" class=\"footnote-number\">1</a><div class=\"footnote-content\"><p>The source.</p></div></div>")
+    assert a.markdown.contains("Claim[^1] made.")
+    assert a.markdown.contains("[^1]: The source.")
+}
+
+test "notes unmatched stay links" {
+    let a = read("<p>See<sup><a href=\"#gone\">3</a></sup> and <a href=\"https://o.org/x#fn1\">that</a>.</p>")
+    assert !a.markdown.contains("[^3]")
+    assert a.markdown.contains("](https://o.org/x#fn1)")
+}
+
+test "notes large input" {
+    let refs = "<sup><a href=\"#fn1\">1</a></sup>".repeat(20000)
+    let deep = "<li id=\"fn1\"><a href=\"#fn1\">x</a>".repeat(20000)
+    assert read("<p>${refs}</p><ol>${deep}</ol>").markdown.len() > 0
+    let many = std.bytes.Bytes.new()
+    for i in 0..10000 { many.push_str("<div id=\"fn${i}\"><sup><a href=\"#fn${i + 1}\">${i}</a></sup>") }
+    assert read(many.to_str() ?? "").markdown.len() > 0
+}

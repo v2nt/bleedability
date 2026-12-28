@@ -57,6 +57,7 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
         if mode == NOSCRIPT { open_noscript(mut d) }
         bleedability.codeblocks.mark(mut d)
         bleedability.math.mark(mut d)
+        bleedability.notes.mark(mut d)
     }
     d
 }
@@ -218,7 +219,9 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     let Run { doc: best, article: best_article, dir, byline, leads, .. } = r
     if best_article == bleedability.types.NONE { return out }
     if primary && !leads.pictures.is_empty() && !has_media(best, best_article) { add_lead_image(mut best, best_article, leads) }
+    if !opts.tune.compat { bleedability.notes.settle(mut best, best_article, true) }
     bleedability.clean.post_process(mut best, best_article, opts)
+    if !opts.tune.compat { bleedability.notes.settle(mut best, best_article, false) }
     out.limits = limits | best.limits
     if out.excerpt.is_empty() { out.excerpt = first_excerpt(best, best_article) }
     if out.byline.is_empty() { out.byline = byline }
