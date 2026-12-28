@@ -484,3 +484,75 @@ test "a gallery inside a modal dialog gets no reprieve" {
         assert count(d, "img") == if modal { 0 } else { 3 }
     }
 }
+
+priv const PROSE: str = "<p>This paragraph of the article is long enough to count as content, with commas, clauses, and a proper ending, so the extractor keeps it.</p>"
+
+/// The whole pipeline on a page whose article is `body` between paragraphs.
+priv fn page(body: str) -> bleedability.types.Article { page_with(body, "", false) }
+
+priv fn page_with(body: str, outside: str, compat: bool) -> bleedability.types.Article {
+    let o = bleedability.types.Options { url: "https://site.test/post" }
+    o.tune.compat = compat
+    bleedability.extract.extract("<html><head><title>A page about things</title></head><body>${outside}<article>${PROSE}${PROSE}${PROSE}${body}${PROSE}${PROSE}</article></body></html>", o)
+}
+
+test "issue 963: the id of a removed subhead moves to what it introduced" {
+    let src = "<p>There is a <a href=\"#update\">later update</a>, which is described further below in this same article.</p>${PROSE}<div class=\"subhead\" id=\"update\"><a href=\"#update\">Update, August</a></div><p>As of the new edition, the official style calls for one space, not two, after a period.</p>"
+    let a = page(src)
+    assert a.content.contains("<p id=\"update\">As of the new edition")
+    assert !a.content.contains("Update, August")
+    assert !page_with(src, "", true).content.contains("id=\"update\"")
+}
+
+test "issue 963: empty anchors and overwritten wrapper ids stay reachable" {
+    let a = page("<p>See <a href=\"#map\">the map</a>, <a href=\"https://site.test/post#inner\">the part</a> and <a href=\"#caf%C3%A9\">the place</a> for more, all of them below.</p><p><a id=\"map\"></a></p><figure><img src=\"/map.png\" alt=\"Map\"></figure><p><a name=\"café\"></a></p>${PROSE}<div id=\"outer\"><div id=\"inner\">${PROSE}${PROSE}</div></div>")
+    assert a.content.contains("<figure id=\"map\">")
+    assert a.content.contains("id=\"café\"") || a.content.contains("name=\"café\"")
+    assert a.content.contains("id=\"inner\"") && a.content.contains("id=\"outer\"")
+}
+
+test "issue 963: targets inside removed navigation stay gone" {
+    let link = "<p>Go to <a href=\"#menu\">the menu</a>, or <a href=\"#rel\">related posts</a>, or simply read on with this paragraph.</p>"
+    let a = page_with("${link}<div class=\"related\"><b id=\"rel\">Related</b><ul><li><a href=\"/1\">First story</a></li><li><a href=\"/2\">Second story</a></li></ul></div>", "<nav><div id=\"menu\"></div><a href=\"/\">Home page</a></nav>", false)
+    assert !a.content.contains("id=\"menu\"") && !a.content.contains("id=\"rel\"")
+    assert !a.content.contains("First story") && !a.content.contains("Home page")
+}
+
+test "issue 963: an unlinked id is not added and a kept id is never doubled" {
+    let a = page("<p>Jump to <a href=\"#twice\">the section</a>, which starts a little further below on this page.</p><p><a id=\"twice\"></a></p><p id=\"twice\">The target paragraph is here, with an id that the page used two times over.</p><p><a id=\"unused\"></a></p>${PROSE}")
+    let first = a.content.find("id=\"twice\"") ?? 0
+    assert first > 0
+    let rest: view str = a.content[first + 1..a.content.len()]
+    assert !rest.contains("id=\"twice\"") && !a.content.contains("unused")
+}
+
+test "issue 963: thousands of anchors all land" {
+    let body = std.bytes.Bytes.new()
+    for i in 0..4000 { body.push_str("<a href=\"#t${i}\">x</a> ") }
+    for i in 0..4000 { body.push_str("<p><a id=\"t${i}\"></a></p>") }
+    let a = page("<p>${body.to_str() ?? ""}</p>${PROSE}")
+    assert a.content.contains("id=\"t0\"") && a.content.contains("id=\"t3999\"")
+}
+
+test "issue 741: gist scripts and frames become links" {
+    let a = page("<script src=\"https://gist.github.com/ann/0123456789abcdef0123.js?file=a.py\"></script>${PROSE}<figure><iframe src=\"//gist.github.com/ann/4321.pibb\"></iframe></figure>")
+    assert a.content.contains("<p><a href=\"https://gist.github.com/ann/0123456789abcdef0123\">gist.github.com/ann/0123456789abcdef0123</a></p>")
+    assert a.content.contains("<a href=\"https://gist.github.com/ann/4321\">")
+    assert a.markdown.contains("(https://gist.github.com/ann/0123456789abcdef0123)")
+    assert !a.content.contains("<iframe") && !a.content.contains("<script")
+}
+
+test "issue 741: other embeds are still dropped" {
+    for src in ["https://ads.test/show.js", "https://gist.github.com.evil.test/ann/1234.js", "https://gist.github.com@evil.test/ann/1234.js", "https://evil.test/gist.github.com/ann/1234.js", "https://gist.github.com:8443/ann/1234.js", "https://gist.github.com/ann/\"onload=x.js", "https://gist.github.com/assets/embed.js", "javascript:'https://gist.github.com/ann/1234.js'", "https://medium.com/media/8a678f3011fef4d2c8296408f0b552fe"] {
+        for tag in ["script", "iframe"] {
+            let a = page("<${tag} src='${src}'></${tag}>")
+            assert a.ok && !a.content.contains("<a ") && !a.content.contains("<${tag}")
+        }
+    }
+}
+
+test "issue 741: gists beside the article and compat mode add nothing" {
+    let gist = "<script src=\"https://gist.github.com/ann/1234.js\"></script>"
+    assert !page_with("", "<div class=\"sidebar\">${gist}</div>", false).content.contains("gist")
+    assert !page_with(gist, "", true).content.contains("gist")
+}

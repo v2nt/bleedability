@@ -153,6 +153,10 @@ priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
 
 /// _unwrapNoscriptImages, _removeScripts, then _prepDocument.
 pub fn prep_document(mut d: bleedability.types.Doc) {
+    if !d.tune.compat {
+        mark_parsed_end(mut d)
+        mark_gists(mut d)
+    }
     unwrap_noscript_images(mut d)
     remove_all(mut d, 0, "|script|noscript|")
     remove_all(mut d, 0, "|style|")
@@ -320,6 +324,7 @@ priv fn has_video_attr(d: bleedability.types.Doc, n: u32) -> bool {
 /// The allowed-video test on an embed's attributes and, for objects, its inner markup.
 priv fn is_allowed_embed(d: bleedability.types.Doc, n: u32) -> bool {
     if has_video_attr(d, n) { return true }
+    if !d.tune.compat && is_gist_frame(d, n) { return true }
     if !bleedability.arena.is_tag(d, n, "object") { return false }
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE {
@@ -941,6 +946,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         bleedability.arena.set_tag(mut d, cell, if phrasing { "p" } else { "div" })
         bleedability.arena.replace(mut d, table, cell)
     }
+    if better { link_gists(mut d, article) }
 }
 
 /// Appends `url` resolved against `base`; `#fragment` stays when the base is the document itself.
@@ -1060,7 +1066,11 @@ priv fn fix_relative_uris(mut d: bleedability.types.Doc, article: u32, doc_url: 
 priv const MAX_MERGED_ATTRS: u64 = 256
 
 /// Readability _simplifyNestedElements; `article` itself is never touched.
-priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) {
+/// Returns each id a wrapper's own id overwrote, with the element that was left.
+priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) -> Vec<(str, u32)> {
+    let lost: Vec<(str, u32)> = []
+    // Where the ids lost in the wrapper chain being collapsed start.
+    let chain: u64 = 0
     let node = bleedability.arena.next_in(d, article, article)
     while node != bleedability.types.NONE {
         if (bleedability.arena.is_tag(d, node, "div") || bleedability.arena.is_tag(d, node, "section")) && !bleedability.arena.attr(d, node, "id").starts_with("readability") {
@@ -1075,6 +1085,7 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) {
                 for i in 0..d.nodes[node.to_u64()].attrs.len() {
                     let name = d.nodes[node.to_u64()].attrs[i].name.clone()
                     let value = d.nodes[node.to_u64()].attrs[i].value.clone()
+                    if name == "id" && bleedability.arena.attr(d, child, "id") != "" { lost.push((own(bleedability.arena.attr(d, child, "id")), child)) }
                     if d.nodes[child.to_u64()].attrs.len() < MAX_MERGED_ATTRS || bleedability.arena.has_attr(d, child, name) {
                         bleedability.arena.set_attr(mut d, child, name, value)
                     } else {
@@ -1086,8 +1097,11 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) {
                 continue
             }
         }
+        for i in chain..lost.len() { lost[i].1 = node }
+        chain = lost.len()
         node = bleedability.arena.next_in(d, article, node)
     }
+    lost
 }
 
 /// Readability _cleanClasses, also keeping code-language classes on pre and code.
@@ -1207,14 +1221,337 @@ priv fn is_bare(d: bleedability.types.Doc, root: u32) -> bool {
     true
 }
 
+// GitHub gists: the embed is a script or frame that never loads here, so a link stands in for it.
+
+priv fn is_hex(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) { return false }
+    }
+    s.len() > 0
+}
+
+/// Old gists have short decimal ids, newer ones at least 20 hex digits.
+priv fn is_gist_id(s: str) -> bool {
+    if s.len() >= 20 { return is_hex(s) }
+    for i in 0..s.len() {
+        if s.byte(i) < '0' || s.byte(i) > '9' { return false }
+    }
+    s.len() > 0
+}
+
+priv fn is_user_name(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-') { return false }
+    }
+    s.len() > 0
+}
+
+/// `gist.github.com/[user/]id[/revision]` for the address of a gist embed, else empty.
+/// The host is compared after URL parsing, so user info, ports and lookalike hosts do not match.
+priv fn gist_path(src: str) -> str {
+    let full = bleedability.url.resolve("https://invalid.invalid/", src)
+    let host = if full.starts_with("https://gist.github.com/") { "https://".len() } else if full.starts_with("http://gist.github.com/") { "http://".len() } else { return "" }
+    let end = full.find("?") ?? full.len()
+    end = std.num.min(end, full.find("#") ?? full.len())
+    let path = full[host..end].clone()
+    for ext in [".js", ".pibb", ".json"] {
+        if path.ends_with(ext) {
+            path = path[0..path.len() - ext.len()].clone()
+            break
+        }
+    }
+    let parts: Vec<str> = []
+    for part in path.split("/") {
+        if parts.len() > 4 { return "" }
+        parts.push(own(part))
+    }
+    let ok = match parts.len() {
+        2 => is_gist_id(parts[1]),
+        3 => is_user_name(parts[1]) && is_gist_id(parts[2]),
+        4 => is_user_name(parts[1]) && is_gist_id(parts[2]) && is_hex(parts[3]),
+        _ => false,
+    }
+    if ok { path } else { "" }
+}
+
+priv fn is_gist_frame(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_tag(d, n, "iframe") && gist_path(bleedability.arena.attr(d, n, "src").to_owned()) != ""
+}
+
+/// Turns gist scripts into frames, which cleaning keeps in place like any allowed embed.
+priv fn mark_gists(mut d: bleedability.types.Doc) {
+    let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
+    if body == bleedability.types.NONE { return }
+    for n in elements(d, body, "|script|iframe|") {
+        let path = gist_path(bleedability.arena.attr(d, n, "src").to_owned())
+        if path == "" { continue }
+        if bleedability.arena.is_tag(d, n, "script") {
+            bleedability.arena.set_tag(mut d, n, "iframe")
+            d.nodes[n.to_u64()].attrs = []
+            for c in elements_and_text(d, n) { bleedability.arena.detach(mut d, c) }
+        }
+        bleedability.arena.set_attr(mut d, n, "src", "https://${path}")
+    }
+}
+
+priv fn elements_and_text(d: bleedability.types.Doc, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let c = bleedability.arena.first_child(d, n)
+    while c != bleedability.types.NONE {
+        out.push(c)
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    out
+}
+
+/// The gist frames that survived cleaning become plain links.
+priv fn link_gists(mut d: bleedability.types.Doc, article: u32) {
+    for n in elements(d, article, "|iframe|") {
+        let path = gist_path(bleedability.arena.attr(d, n, "src").to_owned())
+        if path == "" { continue }
+        for c in elements_and_text(d, n) { bleedability.arena.detach(mut d, c) }
+        bleedability.arena.set_tag(mut d, n, "a")
+        d.nodes[n.to_u64()].attrs = []
+        bleedability.arena.set_attr(mut d, n, "href", "https://${path}")
+        let text = bleedability.arena.new_text(mut d, path)
+        bleedability.arena.append(mut d, n, text)
+        let up = bleedability.arena.parent(d, n)
+        if up == article || "|div|section|article|main|blockquote|figure|".contains("|${bleedability.arena.tag_of(d, up)}|") {
+            let p = bleedability.arena.new_element(mut d, "p")
+            bleedability.arena.replace(mut d, n, p)
+            bleedability.arena.append(mut d, p, n)
+        }
+    }
+}
+
+// Same-page link targets. The parser numbers nodes in document order and removed nodes stay in the
+// arena, so what stood next to a removed element is still known when the article is finished.
+
+priv const PARSED_END: str = "#parsed-end"
+/// Longest removed text, like a section title, whose id may move to what it introduced.
+priv const MAX_TARGET_TEXT: u64 = 120
+priv const INLINE: str = "|a|abbr|b|cite|code|em|font|i|img|mark|picture|q|s|small|span|strong|sub|sup|svg|time|u|"
+priv const MEDIA: str = "|audio|iframe|img|picture|svg|video|"
+
+/// Leaves a detached empty node behind the parsed ones; ids after it say nothing about position.
+priv fn mark_parsed_end(mut d: bleedability.types.Doc) {
+    let end = bleedability.arena.new_text(mut d, "")
+    d.nodes[end.to_u64()].tag = PARSED_END
+}
+
+priv fn hex_digit(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 87 } else if c >= 'A' && c <= 'F' { c - 55 } else { 255 }
+}
+
+priv fn percent_decoded(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '%' && i + 2 < s.len() && hex_digit(s.byte(i + 1)) < 16 && hex_digit(s.byte(i + 2)) < 16 {
+            out.push_byte(hex_digit(s.byte(i + 1)) * 16 + hex_digit(s.byte(i + 2)))
+            i += 3
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The ids that links in the article point to on this page, sorted.
+priv fn wanted_ids(d: bleedability.types.Doc, article: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let page = "${d.page}#"
+    for a in elements(d, article, "|a|") {
+        let href = own(bleedability.arena.attr(d, a, "href"))
+        let from: u64 = if href.starts_with("#") { 1 } else if page.len() > 1 && href.starts_with(page) { page.len() } else { 0 }
+        if from == 0 || from >= href.len() { continue }
+        let id = href[from..href.len()].clone()
+        // Browsers try the fragment as written, then percent-decoded.
+        if id.contains("%") { out.push(percent_decoded(id)) }
+        out.push(id)
+    }
+    out.sort()
+    out
+}
+
+/// Index of the first `id` in sorted `ids`, or its length.
+priv fn index_of(ids: Vec<str>, id: str) -> u64 {
+    let lo: u64 = 0
+    let hi = ids.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if ids[mid] < id { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < ids.len() && ids[lo] == id { lo } else { ids.len() }
+}
+
+/// Something a reader sees: media or text of the article, or removed text longer than a mark like "¶".
+priv fn is_landmark(d: bleedability.types.Doc, n: u32, kept: bool) -> bool {
+    if bleedability.arena.is_element(d, n) { return kept && MEDIA.contains("|${bleedability.arena.tag_of(d, n)}|") }
+    if bleedability.heuristics.is_whitespace(d, n) { return false }
+    if kept { return true }
+    let up = bleedability.arena.parent(d, n)
+    if up != bleedability.types.NONE && "|script|style|noscript|template|title|".contains("|${bleedability.arena.tag_of(d, up)}|") { return false }
+    bleedability.arena.js_len(d.nodes[n.to_u64()].text.trim()) > 2
+}
+
+/// Where a link to `t`, which is not in the article, should lead: the kept content right after it.
+/// `NONE` when other removed text stood around it or before that content.
+priv fn landing(d: bleedability.types.Doc, t: u32, next: Vec<u32>) -> u32 {
+    let top = t
+    let depth: u64 = 0
+    loop {
+        if depth >= SMALL || "|nav|aside|footer|script|style|noscript|template|svg|head|".contains("|${bleedability.arena.tag_of(d, top)}|") { return bleedability.types.NONE }
+        let up = bleedability.arena.parent(d, top)
+        if up == bleedability.types.NONE || up == 0 { break }
+        top = up
+        depth += 1
+    }
+    let after = t.to_u64() + 1
+    // Still in the page around or beside the article: nothing of it was removed.
+    if bleedability.arena.parent(d, top) == bleedability.types.NONE {
+        let own_text: u64 = 0
+        let around: u64 = 0
+        let last = t
+        let seen: u64 = 0
+        let past = bleedability.arena.next_skip(d, top, t)
+        let within_t = false
+        let n = top
+        while n != bleedability.types.NONE {
+            seen += 1
+            if seen > SMALL { return bleedability.types.NONE }
+            if n == t { within_t = true } else if n == past { within_t = false }
+            // Paragraphs made while scoring are numbered after the whole page.
+            if n.to_u64() < next.len() { last = std.num.max(last, n) }
+            if bleedability.arena.is_text(d, n) && !bleedability.heuristics.is_whitespace(d, n) {
+                let len = bleedability.arena.js_len(d.nodes[n.to_u64()].text.trim())
+                if within_t { own_text += len } else { around += len }
+            }
+            n = bleedability.arena.next_in(d, top, n)
+        }
+        if around > 2 || own_text > MAX_TARGET_TEXT { return bleedability.types.NONE }
+        if own_text > 2 {
+            if !is_heading(d, top) && (bleedability.heuristics.has_any(label_of(d, top), BOILERPLATE) || bleedability.heuristics.has_any(label_of(d, t), BOILERPLATE)) { return bleedability.types.NONE }
+            after = last.to_u64() + 1
+        }
+    }
+    if after < next.len() { next[after] } else { bleedability.types.NONE }
+}
+
+/// Whether one of the few siblings before `n` shows something.
+priv fn has_content_before(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.prev_sibling(d, n)
+    let seen: u64 = 0
+    while c != bleedability.types.NONE {
+        if seen >= 8 || bleedability.arena.is_element(d, c) || !bleedability.heuristics.is_whitespace(d, c) { return true }
+        seen += 1
+        c = bleedability.arena.prev_sibling(d, c)
+    }
+    false
+}
+
+/// Gives `id` to the outermost inline element or the block that `at` opens. When all of those have
+/// ids of their own, an empty `span` before `at` carries it.
+priv fn place_id(mut d: bleedability.types.Doc, article: u32, at: u32, id: str) {
+    let spot = if bleedability.arena.is_tag(d, bleedability.arena.parent(d, at), "picture") { bleedability.arena.parent(d, at) } else { at }
+    let found = bleedability.types.NONE
+    let e = if bleedability.arena.is_text(d, spot) { bleedability.arena.parent(d, spot) } else { spot }
+    let depth: u64 = 0
+    while e != article && e != bleedability.types.NONE && depth < 8 {
+        if bleedability.arena.attr(d, e, "id") == "" {
+            found = e
+            if !INLINE.contains("|${bleedability.arena.tag_of(d, e)}|") { break }
+        } else if bleedability.arena.attr(d, e, "id").starts_with("readability") { break }
+        if has_content_before(d, e) { break }
+        e = bleedability.arena.parent(d, e)
+        depth += 1
+    }
+    if found == bleedability.types.NONE {
+        found = bleedability.arena.new_element(mut d, "span")
+        bleedability.arena.insert_before(mut d, bleedability.arena.parent(d, spot), found, spot)
+    }
+    bleedability.arena.set_attr(mut d, found, "id", id)
+}
+
+/// Keeps the article's same-page links working when cleaning dropped the element they point to:
+/// its id, never its text, moves to the content that followed it. `lost` comes from `simplify_nested`.
+priv fn keep_targets(mut d: bleedability.types.Doc, article: u32, lost: Vec<(str, u32)>) {
+    let wanted = wanted_ids(d, article)
+    if wanted.is_empty() { return }
+    // For each wanted id its first element in the page; 0 once the article has one.
+    let targets: Vec<u32> = []
+    for _ in 0..wanted.len() { targets.push(bleedability.types.NONE) }
+    let kept: Vec<bool> = []
+    for _ in 0..d.nodes.len() { kept.push(false) }
+    let n = article
+    while n != bleedability.types.NONE {
+        kept[n.to_u64()] = true
+        for name in ["id", "name"] {
+            if !bleedability.arena.is_element(d, n) || (name == "name" && !bleedability.arena.is_tag(d, n, "a")) { continue }
+            let i = index_of(wanted, bleedability.arena.attr(d, n, name).to_owned())
+            if i < wanted.len() { targets[i] = 0 }
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    for i in 0..lost.len() {
+        let (id, node) = lost[i]
+        let k = index_of(wanted, id)
+        if k < wanted.len() && targets[k] == bleedability.types.NONE { targets[k] = node }
+    }
+    let end = d.nodes.len()
+    for i in 0..d.nodes.len() {
+        if d.nodes[i].kind == .Text {
+            if d.nodes[i].tag == PARSED_END { end = i }
+            continue
+        }
+        if d.nodes[i].attrs.is_empty() { continue }
+        for name in ["id", "name"] {
+            if name == "name" && d.nodes[i].tag != "a" { continue }
+            let k = index_of(wanted, bleedability.arena.attr(d, i.to_u32(), name).to_owned())
+            if k < wanted.len() && targets[k] == bleedability.types.NONE { targets[k] = i.to_u32() }
+        }
+    }
+    // The first landmark at or after each parsed node.
+    let next: Vec<u32> = []
+    for _ in 0..end + 1 { next.push(bleedability.types.NONE) }
+    let k = end
+    while k > 0 {
+        k -= 1
+        next[k] = if is_landmark(d, k.to_u32(), kept[k]) { k.to_u32() } else { next[k + 1] }
+    }
+    for i in 0..wanted.len() {
+        let t = targets[i]
+        if t == 0 || t == bleedability.types.NONE { continue }
+        let at = if kept[t.to_u64()] { first_shown(d, t) } else { landing(d, t, next) }
+        if at != bleedability.types.NONE && kept[at.to_u64()] { place_id(mut d, article, at, wanted[i].clone()) }
+    }
+}
+
+/// The first text or media in `root`, searched only a little way in.
+priv fn first_shown(d: bleedability.types.Doc, root: u32) -> u32 {
+    let n = bleedability.arena.next_in(d, root, root)
+    let seen: u64 = 0
+    while n != bleedability.types.NONE && seen < SMALL {
+        if is_landmark(d, n, true) { return n }
+        seen += 1
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    bleedability.types.NONE
+}
+
 /// Readability _postProcessContent (URIs, nested elements, classes) plus unsafe markup removal.
 /// Serialise only documents that went through here: the video allowance in cleaning is an
 /// extraction heuristic, and URL safety is decided by `sanitize`, after it.
 pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedability.types.Options) {
     fix_relative_uris(mut d, article, opts.url)
-    simplify_nested(mut d, article)
+    let lost = simplify_nested(mut d, article)
     clean_classes(mut d, article)
     if !d.tune.compat { retag_orphan_parts(mut d, article) }
     sanitize(mut d, article)
     if !opts.keep_images { drop_images(mut d, article) }
+    if !d.tune.compat { keep_targets(mut d, article, lost) }
 }
