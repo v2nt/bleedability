@@ -111,3 +111,20 @@ test "loose text in a table goes before it, ahead of the inline tags that follow
     assert bleedability.arena.is_text(d, d.nodes[i.to_u64()].prev) && d.nodes[d.nodes[i.to_u64()].prev.to_u64()].text == "one "
     assert bleedability.arena.next_sibling(d, i) == t
 }
+
+test "a table tag ends an open select only inside a table" {
+    let loose = bleedability.dom.parse_with("<div><select><option>a<tr><p>b</div>", 0, true)
+    let select = bleedability.arena.by_tag(loose, 0, "select")[0]
+    assert bleedability.arena.text_content(loose, select) == "ab"
+    let cell = bleedability.dom.parse_with("<table><tr><td><select><option>a<td>b</table>", 0, true)
+    assert bleedability.arena.by_tag(cell, 0, "td").len() == 2
+}
+
+test "HTML starts again inside MathML only where the standard says" {
+    let yes = bleedability.dom.parse_with("<math><annotation-xml encoding=\"Text/HTML\"><p>a</p></annotation-xml></math>", 0, true)
+    assert bleedability.arena.parent(yes, bleedability.arena.by_tag(yes, 0, "p")[0]) == bleedability.arena.by_tag(yes, 0, "annotation-xml")[0]
+    let no = bleedability.dom.parse_with("<math><annotation-xml><p>a</p></annotation-xml></math>", 0, true)
+    assert bleedability.arena.parent(no, bleedability.arena.by_tag(no, 0, "p")[0]) != bleedability.arena.by_tag(no, 0, "annotation-xml")[0]
+    let glyph = bleedability.dom.parse_with("<math><mi><malignmark/><mglyph/>x</mi></math>", 0, true)
+    assert bleedability.arena.text_content(glyph, bleedability.arena.by_tag(glyph, 0, "mi")[0]) == "x"
+}
