@@ -14,6 +14,9 @@ const make = (html) => {
   const m = new MarkdownIt({ html, maxNesting: 1000 }).use(footnote.default ?? footnote).use(texmath, { engine, delimiters: "dollars" });
   m.validateLink = () => true;
   m.normalizeLink = (u) => u;
+  // markdown-it 14 leaves escaped characters out of an alt text.
+  const alt = m.renderer.renderInlineAsText.bind(m.renderer);
+  m.renderer.renderInlineAsText = (tokens, options, env) => alt(tokens.map((t) => (t.type === "text_special" ? { ...t, type: "text" } : t)), options, env);
   return m;
 };
 const SAFE = make(false), RAW = make(true);
@@ -34,7 +37,7 @@ export function overlap(a, b) {
   return { p, r, f1: p + r ? (2 * p * r) / (p + r) : 0, extra, lost };
 }
 
-const BLOCK = /^(address|article|aside|blockquote|br|button|caption|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h\d|header|hr|iframe|img|input|legend|li|main|nav|ol|option|p|pre|section|select|summary|svg|table|tbody|td|text|textarea|tfoot|th|thead|title|tr|tspan|ul|video|audio|object|picture|math)$/;
+const BLOCK = /^(address|article|aside|blockquote|br|button|caption|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h\d|header|hr|iframe|img|input|legend|li|main|nav|ol|option|p|pre|s|section|select|summary|svg|table|tbody|td|text|textarea|tfoot|th|thead|title|tr|tspan|ul|video|audio|object|picture|math)$/;
 const kids = (n) => (n.tagName === "template" && n.content ? n.content.childNodes : n.childNodes) ?? [];
 /** Every node in document order, without recursion: enter(node), leave(node). */
 export function walk(root, enter, leave = () => {}) {
@@ -51,10 +54,10 @@ export function walk(root, enter, leave = () => {}) {
 const attr = (n, k) => n.attrs?.find((a) => a.name === k)?.value;
 const HIDDEN = new Set(["script", "style", "noscript", "template"]);
 /** Text with a space at every block edge; image alt texts apart. */
-export function visible(root, alts = false) {
+export function visible(root, alts = false, skip = () => false) {
   const out = [], edge = (n) => { if (BLOCK.test(n.tagName ?? "")) out.push(" "); };
   walk(root, (n) => {
-    if (HIDDEN.has(n.tagName)) return false;
+    if (HIDDEN.has(n.tagName) || skip(n)) return false;
     edge(n);
     if (n.nodeName === "#text") out.push(n.value);
     if (alts && n.tagName === "img" && attr(n, "alt")) out.push(` ${attr(n, "alt")} `);
@@ -107,6 +110,15 @@ export function structure(md, prefix) {
 }
 const inline = (tokens) => tokens.flatMap((t) => (t.children ? [t, ...t.children] : [t]));
 
+const before = (n) => { const all = kids(n.parentNode).filter((x) => x.tagName); return all[all.indexOf(n) - 1]; };
+/** `shown` without the copies a table header makes: a header over several columns is written in each. */
+function once(shown, plain, header) {
+  const count = (list) => { const m = new Map(); for (const w of list) m.set(w, (m.get(w) ?? 0) + 1); return m; };
+  const a = count(shown), b = count(plain), drop = count(header);
+  for (const [w, n] of drop) drop.set(w, Math.min(n - 1, Math.max(0, a.get(w) - Math.max(b.get(w) ?? 0, 1))));
+  return shown.filter((w) => { const n = drop.get(w) ?? 0; if (n > 0) drop.set(w, n - 1); return n <= 0; });
+}
+
 export function checkMarkdown(md, text, htmlRoot) {
   const { out, tokens } = structure(md, "md");
   const safe = SAFE.render(md), root = fragment(safe);
@@ -124,33 +136,47 @@ export function checkMarkdown(md, text, htmlRoot) {
   if (raw) out.push(["md:raw HTML (marked)", clip(raw)]);
   if (bad) out.push([`md:unsafe link ${scheme(bad)}:`, clip(bad)]);
   if (/data:image\/[^\s)>]{1100,}/i.test(md)) out.push(["md:large data image", ""]);
-  const blob = /(?<![\w/:.%+=&?#-])[A-Za-z0-9+/]{400,}={0,2}/.exec(md);
+  // Small pictures written into the page keep their address; the check above limits their size.
+  const blob = /(?<![\w/:.%+=&?#-])[A-Za-z0-9+/]{400,}={0,2}/.exec(md.replace(/data:image\/[^\s)>]*/gi, ""));
   if (blob && !/^(.)\1+$/.test(blob[0])) out.push(["md:long unbroken token", clip(blob[0], 60)]);
-  const shown = words(visible(root, true).replace(/\[image: ?/g, " ")), plain = words(text.replace(/\[image: ?/g, " "));
+  // What only one of the two forms has by design: "[image: …]", "[deleted: …]", the
+  // links listed after a listing, the name of a video or frame, and the number a renderer gives a note.
+  const ours = (s) => s.replace(/\[(image|deleted): ?/g, " ").replace(/\uFE0E|\uFE0F/g, ""), listed = (n) => (n.tagName === "p" && /^Links: /.test(textOf(n)) && before(n)?.tagName === "pre") || (n.tagName === "a" && /^(iframe|video|audio|embed)$/.test(textOf(n)));
+  const notes = new Set([...md.matchAll(/\[\^([^\]\s]+)\]/g)].map((m) => m[1]));
+  const plain = words(ours(text.replace(/\[([^\]\s[]+)\]/g, (all, name) => (notes.has(name) ? " " : all)))), shown = once(words(ours(visible(root, true, listed))), plain, find(root, "th").flatMap((h) => words(visible(h, true))));
   let f = overlap(shown, plain);
   // Text writes out the numbers of an ordered list; the HTML of a renderer does not hold them.
   const wordy = (w) => !/^\d{1,4}$/.test(w), g = overlap(shown.filter(wordy), plain.filter(wordy));
   if (g.f1 > f.f1) f = g;
   if (f.f1 < 0.99 && Math.max(shown.length, plain.length) * (1 - f.f1) > 1.5) out.push(["md:words differ from text", `f1=${f.f1.toFixed(3)} md+ ${f.extra.slice(0, 8)} text+ ${f.lost.slice(0, 8)}`]);
   // What the HTML of the same extraction shows must be in the Markdown.
-  const urls = (r, tag, key) => new Set(find(r, tag).map((n) => attr(n, key)).filter(Boolean).map((u) => { try { u = new URL(u).href; } catch {} try { return decodeURI(u); } catch { return u; } }));
+  const urls = (r, tag, key, but = new Set()) => new Set(find(r, tag).filter((n) => !but.has(n)).map((n) => attr(n, key)).filter(Boolean).map((u) => { try { u = new URL(u).href; } catch {} try { return decodeURI(u); } catch { return u; } }));
   const have = urls(root, "a", "href"), pics = urls(root, "img", "src");
-  const lostLinks = find(htmlRoot, "a").filter((a) => /^https?:/.test(attr(a, "href") ?? "") && visible(a).trim() && !badUrl(attr(a, "href")));
+  // A browser shows what stands inside a video or audio element only when it cannot play it.
+  const fallback = new Set(["video", "audio"].flatMap((t) => find(htmlRoot, t)).flatMap((v) => [...find(v, "a"), ...find(v, "img")]));
+  const lostLinks = find(htmlRoot, "a").filter((a) => !fallback.has(a) && /^https?:/.test(attr(a, "href") ?? "") && visible(a).trim() && !badUrl(attr(a, "href")));
   const miss = [...new Set(lostLinks.map((a) => { let u = attr(a, "href"); try { u = new URL(u).href; } catch {} try { return decodeURI(u); } catch { return u; } }))].filter((u) => !have.has(u) && !/#/.test(u));
   if (miss.length) out.push(["md:link lost", `${miss.length}/${lostLinks.length} ${clip(miss[0])}`]);
-  const imgs = [...urls(htmlRoot, "img", "src")].filter((u) => /^https?:/.test(u) && !pics.has(u));
+  const imgs = [...urls(htmlRoot, "img", "src", fallback)].filter((u) => /^https?:/.test(u) && !pics.has(u));
   if (imgs.length) out.push(["md:image lost", `${imgs.length} ${clip(imgs[0])}`]);
+  // `^` and `_` mark raised and lowered text, and a note mark `[^1]` stands for the page's `1`.
+  const line = (s) => squeeze(s).replace(/\[\^?([^\[\]]{1,60})\]/g, "$1").replace(/[\^_]/g, "");
   const squeeze = (s) => s.replace(/\s+/g, ""), code = squeeze(tokens.filter((t) => t.type === "fence" || t.type === "code_block").map((t) => t.content).join("")), all = squeeze(visible(root));
   for (const p of find(htmlRoot, "pre")) {
     const s = squeeze(textOf(p));
     if (s && !code.includes(s)) { out.push([all.includes(s) ? "md:pre not a code block" : "md:pre text changed", clip(textOf(p).trim(), 100)]); break; }
   }
-  const heads = squeeze(find(root, "h1").concat(...["h2", "h3", "h4", "h5", "h6"].map((h) => find(root, h))).map((h) => visible(h)).join("\n"));
+  const pres = new Set(find(htmlRoot, "pre").flatMap((p) => ["h1", "h2", "h3", "h4", "h5", "h6", "li"].flatMap((x) => find(p, x))));
+  const heads = line(find(root, "h1").concat(...["h2", "h3", "h4", "h5", "h6"].map((h) => find(root, h))).map((h) => visible(h)).join("\n"));
   for (const h of ["h1", "h2", "h3", "h4", "h5", "h6"].flatMap((x) => find(htmlRoot, x))) {
-    const s = squeeze(visible(h));
-    if (s && !heads.includes(s)) { out.push([all.includes(s) ? "md:heading not a heading" : "md:heading text changed", clip(visible(h).trim(), 100)]); break; }
+    // A listing is written as it stands, so what lies in it is neither a heading nor a list.
+    if (pres.has(h) || find(h, "li").length > 1) continue;
+    const s = line(visible(h));
+    if (s && !heads.includes(s)) { out.push([line(visible(root)).includes(s) ? "md:heading not a heading" : "md:heading text changed", clip(visible(h).trim(), 100)]); break; }
   }
-  const items = find(htmlRoot, "li").filter((l) => visible(l).trim()).length, got = find(root, "li").length;
+  // Letters drawn in a picture are not the words of an item.
+  const drawing = (n) => n.tagName === "svg";
+  const items = find(htmlRoot, "li").filter((l) => !pres.has(l) && visible(l, false, drawing).trim()).length, got = find(root, "li").length;
   if (items > 4 && got < items * 0.8 && !find(htmlRoot, "table").length) out.push(["md:list items lost", `${got}/${items}`]);
   if (tokens.some((t) => t.type === "code_block") ) out.push(["md:indented code", clip(tokens.find((t) => t.type === "code_block").content)]);
   return out;

@@ -49,6 +49,9 @@ priv struct Writer {
     rowtable: u32 = 4294967295
     headers: Vec<str> = []
     heading: bool = false
+    // How many heading elements are open, and whether a list ended the outermost one early.
+    heads: u64 = 0
+    unheaded: bool = false
     want: u64 = 0
     br: bool = false
     space: bool = false
@@ -66,6 +69,15 @@ priv struct Writer {
     gap: bool = false
     /// A picture that left no text ended here: it kept the words around it apart.
     pictured: bool = false
+    /// The last word written ended in a letter or digit, whatever markers have closed since.
+    lettered: bool = false
+    /// Closers written before another marker, and where they end: what follows them is not known yet.
+    owed: u64 = 0
+    owed_at: u64 = 0
+    /// The open emphasis lost its opening bracket: that had to stay outside, next to the word.
+    moved: bool = false
+    /// Plain text only: a code element ended here, so one that starts here is another word.
+    coded: bool = false
     lead: str = ""
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
@@ -300,6 +312,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
                 w.lead = "${hashes[0..(tag.byte(1) - 48).to_u64()]} "
             }
             w.oneline += 1
+            w.heads += 1
         },
         "br" => {
             if w.oneline > 0 {
@@ -323,6 +336,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "ul" | "ol" | "menu" => {
+            end_heading(mut w, d, n)
             flush_label(mut w)
             if !wraps_list(d, n) { open_list(mut w, d, n, tag == "ol") }
         },
@@ -423,6 +437,8 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "strong" | "b" => push_mark(mut w, 1, "**", "**", n),
+        // An empty one is an icon.
+        "em" | "i" if !d.tune.compat && bleedability.arena.first_child(d, n) == bleedability.types.NONE => w.pictured = true,
         "em" | "i" => push_mark(mut w, 2, "*", "*", n),
         "del" | "s" | "strike" => {
             if w.plain { push_mark(mut w, 3, "[deleted: ", "]", n) } else { push_mark(mut w, 3, "~~", "~~", n) }
@@ -448,9 +464,12 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
                 code_element(mut w, d, n)
                 return false
             }
+            if w.plain && w.coded && w.lettered && !w.bol && !w.br && w.want == 0 && !d.tune.compat && is_alnum(first_byte(d, n)) { w.space = true }
         },
         "img" => {
+            let before = w.out.len()
             if images || w.plain { image(mut w, d, n) }
+            if w.out.len() == before && !d.tune.compat { w.pictured = true }
             return false
         },
         "picture" => {
@@ -481,6 +500,12 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         "figure" | "figcaption" | "dl" | "address" | "details" | "summary" | "caption" => brk(mut w, 2),
         "dt" | "dd" | "center" | "form" | "fieldset" => brk(mut w, 1),
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+            w.heads -= 1
+            if w.unheaded && w.heads == 0 {
+                w.unheaded = false
+                brk(mut w, 2)
+                return
+            }
             w.oneline -= 1
             keep_hashes(mut w)
             brk(mut w, 2)
@@ -506,6 +531,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             brk(mut w, 2)
             if w.oneline == 0 { pop_frame(mut w) }
         },
+        "code" => w.coded = true,
         "rt" => {
             if !bleedability.arena.text_content(d, n).is_empty() {
                 w.space = false
@@ -919,6 +945,24 @@ pub fn heading_text(s: str) -> str {
     "${escaped(line[0..end].clone(), false, 1)}${if end < line.len() { "\\" } else { "" }}${line[end..line.len()]}"
 }
 
+/// A list in a heading, mostly one never closed, ends it: a heading is one line. A list of one
+/// item is a title wrapped in a list.
+priv fn end_heading(mut w: Writer, d: bleedability.types.Doc, list: u32) {
+    if d.tune.compat || w.heads != 1 || w.oneline != 1 || w.unheaded { return }
+    let items: u64 = 0
+    let c = bleedability.arena.first_child(d, list)
+    while c != bleedability.types.NONE && items < 2 {
+        if bleedability.arena.is_tag(d, c, "li") { items += 1 }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    if items < 2 { return }
+    keep_hashes(mut w)
+    brk(mut w, 2)
+    w.lead = ""
+    w.oneline = 0
+    w.unheaded = true
+}
+
 /// Escapes `#`s that end a heading's text (`Learn C #`), which Markdown would drop.
 priv fn keep_hashes(mut w: Writer) {
     if w.plain { return }
@@ -1194,6 +1238,16 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
     out.to_str() ?? ""
 }
 
+/// The first byte of the text in `root`, 0 for none.
+priv fn first_byte(d: bleedability.types.Doc, root: u32) -> u8 {
+    let n = bleedability.arena.first_child(d, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) && !d.nodes[n.to_u64()].text.is_empty() { return d.nodes[n.to_u64()].text.byte(0) }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    0
+}
+
 /// Whether anything but white space is inside `root`.
 priv fn has_text(d: bleedability.types.Doc, root: u32) -> bool {
     let n = bleedability.arena.first_child(d, root)
@@ -1364,20 +1418,29 @@ priv fn push_mark(mut w: Writer, kind: u8, head: str, tail: str, node: u32) {
             }
         }
     }
+    let owed = closer_tail(w)
     flush_closers(mut w)
+    w.owed = owed
+    w.owed_at = w.out.len()
     w.marks.push(Mark { kind: kind, head: head.clone(), tail: tail.clone(), node: node })
 }
 
-/// Writes one unbreakable piece, preceded by whatever separation is pending.
-priv fn raw(mut w: Writer, s: str) {
-    let tail: u64 = 0
+/// Bytes of the emphasis closers that end the output once those due are written.
+priv fn closer_tail(w: Writer) -> u64 {
+    let tail = if w.out.len() == w.owed_at { w.owed } else { 0 }
     let top = w.marks.len()
     while top > 0 && w.marks[top - 1].closing {
         top -= 1
         if w.marks[top].open { tail = if w.marks[top].kind == 4 { 0 } else { tail + w.marks[top].tail.len() } }
     }
+    tail
+}
+
+/// Writes one unbreakable piece, preceded by whatever separation is pending.
+priv fn raw(mut w: Writer, s: str) {
+    let tail = closer_tail(w)
     flush_closers(mut w)
-    if tail > 0 && !w.plain && !w.space && !w.br && w.want == 0 { fix_closer(mut w, tail, s) }
+    if tail > 0 && !w.plain && ((!w.space && !w.br && w.want == 0) || w.moved) { fix_closer(mut w, tail, s) }
     if w.out.len() > 0 && (w.want > 0 || w.br) {
         if w.want == 0 && !w.plain { w.out.push_byte(92) }
         w.out.push_byte(10)
@@ -1404,9 +1467,11 @@ priv fn raw(mut w: Writer, s: str) {
     w.space = false
     w.bol = false
     w.pictured = false
+    w.coded = false
     w.fresh = false
     w.low = w.frames.len()
     let from = flank(mut w, s)
+    if from > 0 { w.moved = s.byte(0) == 40 }
     // Everything moved outside the marker: open it only once there is something to wrap.
     if from > 0 && from == s.len() { return }
     for k in 0..w.marks.len() {
@@ -1466,6 +1531,14 @@ priv fn link_outside(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     }
     if inner == n { return }
     let next = bleedability.arena.next_sibling(d, inner)
+    // The word may start in a sibling's first element. Bounded, so nested spans stay linear.
+    for _ in 0..8 {
+        if next == bleedability.types.NONE || bleedability.arena.is_text(d, next) { break }
+        next = match bleedability.arena.tag_of(d, next) {
+            "span" | "font" | "a" | "strong" | "b" | "em" | "i" | "u" | "mark" | "small" => bleedability.arena.first_child(d, next),
+            _ => bleedability.types.NONE,
+        }
+    }
     let after = next != bleedability.types.NONE && bleedability.arena.is_text(d, next) && !d.nodes[next.to_u64()].text.is_empty() && is_alnum(d.nodes[next.to_u64()].text.byte(0)) && space_at(d.nodes[next.to_u64()].text, 0) == 0
     let before = !w.space && !w.bol && !w.br && w.want == 0 && is_glued(w)
     if !after && !before { return }
@@ -1516,7 +1589,7 @@ priv fn punct_at(s: str, i: u64) -> u64 {
     if c == 38 && i + 4 <= s.len() && s.byte(i + 1) == 'l' && s.byte(i + 2) == 't' && s.byte(i + 3) == 59 { return 4 }
     if c > 32 && c < 127 && !is_alnum(c) && c != 91 { return 1 }
     let width: u64 = 0
-    if c == 194 || c == 195 {
+    if c == 194 || c == 195 || c == 206 {
         if i + 1 < s.len() && wide_punct(c, s.byte(i + 1), 0) { width = 2 }
     } else if c >= 226 && i + 2 < s.len() && wide_punct(c, s.byte(i + 1), s.byte(i + 2)) {
         width = 3
@@ -1532,7 +1605,8 @@ priv fn wide_punct(a: u8, b: u8, c: u8) -> bool {
     match a {
         194 => (b >= 161 && b <= 169) || b == 171 || b == 172 || (b >= 174 && b <= 177) || b == 180 || (b >= 182 && b <= 184) || b == 187 || b == 191,
         195 => b == 151 || b == 183,
-        226 => (b == 128 && ((c >= 144 && c <= 167) || c >= 176)) || (b == 129 && c <= 158) || (b == 130 && c >= 160) || (b == 132 && c == 162) || (b >= 134 && b <= 143) || (b >= 148 && b <= 156),
+        206 => b == 132 || b == 133,
+        226 => (b == 128 && ((c >= 144 && c <= 167) || c >= 176)) || (b == 129 && c <= 158) || (b == 130 && c >= 160) || (b == 132 && c == 162) || (b >= 134 && b <= 143) || (b >= 148 && b <= 156) || b == 184,
         227 => (b == 128 && ((c >= 129 && c <= 131) || (c >= 136 && c <= 145) || (c >= 148 && c <= 159) || c == 176 || c == 189)) || (b == 131 && c == 187),
         239 => (b == 188 && ((c >= 129 && c <= 143) || (c >= 154 && c <= 160) || (c >= 187 && c <= 189) || c == 191)) || (b == 189 && (c == 155 || c == 157 || (c >= 159 && c <= 165))),
         _ => false,
@@ -1542,15 +1616,18 @@ priv fn wide_punct(a: u8, b: u8, c: u8) -> bool {
 /// Byte width of the punctuation outside ASCII that ends at `end`, else 0.
 priv fn unicode_punct(s: [u8], end: u64) -> u64 {
     if end >= 3 && s[end - 3] >= 226 && wide_punct(s[end - 3], s[end - 2], s[end - 1]) { return 3 }
-    if end >= 2 && (s[end - 2] == 194 || s[end - 2] == 195) && wide_punct(s[end - 2], s[end - 1], 0) { return 2 }
+    if end >= 2 && (s[end - 2] == 194 || s[end - 2] == 195 || s[end - 2] == 206) && wide_punct(s[end - 2], s[end - 1], 0) { return 2 }
     0
 }
 
 /// Records a just-written closer that follows punctuation and precedes a word.
 priv fn fix_closer(mut w: Writer, tail: u64, next: str) {
-    if next.len() == 0 || !is_alnum(next.byte(0)) || punct_at(next, 0) > 0 { return }
     let end = w.out.len()
     let at = end - tail
+    // Where the opening bracket had to leave the emphasis, the closing one leaves it too.
+    let bracket = w.moved && at > 0 && w.out.view_of()[at - 1] == 41
+    w.moved = false
+    if !bracket && (next.len() == 0 || !is_alnum(next.byte(0)) || punct_at(next, 0) > 0) { return }
     let stop = at
     // Before the last sign alone: between two signs a marker closes too.
     let last = at
@@ -1580,10 +1657,32 @@ priv fn fix_closer(mut w: Writer, tail: u64, next: str) {
     }
     // Nothing would be left between the markers.
     if at > 0 && (w.out.view_of()[at - 1] == 42 || w.out.view_of()[at - 1] == 126) {
-        if last == stop || last <= at { return }
+        if last == stop || last <= at {
+            if (passed && at == from && stop == to) || (!passed && last <= at) { unwrap(mut w, at, tail) }
+            return
+        }
         at = last
     }
     if at > 0 && at < stop && w.out.view_of()[at - 1] > 32 { w.fixes.push((at, stop, end)) }
+}
+
+/// Takes the emphasis off a link, address or code span that starts at `from` and fills it alone, when
+/// a word follows its closing marker, which would stay text. Moves only that piece.
+priv fn unwrap(mut w: Writer, from: u64, tail: u64) {
+    let end = w.out.len() - tail
+    if from < tail { return }
+    let head = from - tail
+    for i in 0..tail {
+        if w.out.view_of()[head + i] != w.out.view_of()[end + i] { return }
+    }
+    let opened = w.out.view_of()[head]
+    if (opened != 42 && opened != 126) || (head > 0 && w.out.view_of()[head - 1] == opened) { return }
+    let piece: str = std.text.from_utf8_slice(w.out.view_of()[from..end]) ?? ""
+    if piece.is_empty() { return }
+    w.out.truncate(head)
+    w.out.push_str(piece)
+    w.piece_at = head
+    w.piece_end = w.out.len()
 }
 
 priv fn prefix(mut w: Writer, depth: u64, blank: bool) {
@@ -1643,7 +1742,8 @@ priv fn words(mut w: Writer, s: str) {
 priv fn word(mut w: Writer, s: str, last: bool) {
     if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
-    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && is_alnum(w.out.view_of()[w.out.len() - 1]) && spaced_script(s.byte(0)) { w.space = true }
+    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && spaced_script(s.byte(0)) { w.space = true }
+    w.lettered = s.len() > 0 && is_alnum(s.byte(s.len() - 1))
     if w.plain {
         raw(mut w, s)
         return
@@ -1651,10 +1751,12 @@ priv fn word(mut w: Writer, s: str, last: bool) {
     let start = w.bol || w.br || w.want > 0
     let linked: bool = false
     let struck: bool = false
+    let stressed: bool = false
     let from: u64 = 0
     for k in 0..w.marks.len() {
         if w.marks[k].kind == 4 && !w.marks[k].closing { linked = true }
         if w.marks[k].kind == 3 && !w.marks[k].closing { struck = true }
+        if w.marks[k].kind < 3 && !w.marks[k].closing { stressed = true }
     }
     // A backslash would become part of a bare address, which `<>` makes a link.
     let end = if linked || !w.links || w.table != bleedability.types.NONE || (!start && !w.space) { 0 } else { address_end(s) }
@@ -1668,7 +1770,7 @@ priv fn word(mut w: Writer, s: str, last: bool) {
     escape_word(s[from..s.len()], start, linked, w.table != bleedability.types.NONE, from > 0 || (!start && !w.space), last, w.joined, w.dollars, mut e)
     let done: str = e.to_str() ?? ""
     // It would join the marker.
-    if struck && done.starts_with("~") { done = "\\$done" }
+    if (struck && done.starts_with("~")) || (stressed && done.starts_with("*")) { done = "\\$done" }
     raw(mut w, done)
 }
 
@@ -2123,7 +2225,18 @@ priv fn media(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         words(mut w, " (${tag}) ")
         return
     }
+    // A link cannot hold a link: the one around it ends here and goes on after it.
+    let around = false
+    for k in 0..w.marks.len() {
+        if w.marks[k].kind == 4 { around = true }
+    }
+    if around {
+        flush_closers(mut w)
+        suspend(mut w)
+        w.hold = true
+    }
     raw(mut w, "[${tag}](${src})")
+    if around { w.hold = false }
 }
 
 /// A `colspan`, cut to one more than the widest pipe table.
