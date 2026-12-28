@@ -80,8 +80,14 @@ priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
         let prev = bleedability.arena.prev_element(d, noscript)
         if prev == bleedability.types.NONE || !is_single_image(d, prev) { continue }
         let prev_img = if bleedability.arena.is_tag(d, prev, "img") { prev } else { elements(d, prev, "|img|").get_cloned(0) ?? bleedability.types.NONE }
-        let new_img = elements(d, noscript, "|img|").get_cloned(0) ?? bleedability.types.NONE
         let first = bleedability.arena.first_element(d, noscript)
+        if d.tune.compat && first != bleedability.types.NONE {
+            // Readability copies the image, so this `noscript` is itself an image to replace for the next one.
+            let holder = bleedability.arena.new_element(mut d, "div")
+            first = copy_tree(mut d, first)
+            bleedability.arena.append(mut d, holder, first)
+        }
+        let new_img = if first == bleedability.types.NONE || bleedability.arena.is_tag(d, first, "img") { first } else { elements(d, first, "|img|").get_cloned(0) ?? bleedability.types.NONE }
         if prev_img == bleedability.types.NONE || new_img == bleedability.types.NONE || first == bleedability.types.NONE { continue }
         for i in 0..d.nodes[prev_img.to_u64()].attrs.len() {
             let name = d.nodes[prev_img.to_u64()].attrs[i].name.clone()
@@ -95,6 +101,42 @@ priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
         }
         bleedability.arena.replace(mut d, prev, first)
     }
+}
+
+/// A detached copy of one node.
+priv fn copy_node(mut d: bleedability.types.Doc, n: u32) -> u32 {
+    let node = d.nodes[n.to_u64()].clone()
+    node.parent = bleedability.types.NONE
+    node.first = bleedability.types.NONE
+    node.last = bleedability.types.NONE
+    node.prev = bleedability.types.NONE
+    node.next = bleedability.types.NONE
+    d.nodes.push(node)
+    (d.nodes.len() - 1).to_u32()
+}
+
+/// A detached copy of `top` with everything in it.
+priv fn copy_tree(mut d: bleedability.types.Doc, top: u32) -> u32 {
+    let copy = copy_node(mut d, top)
+    let n = top
+    let at = copy
+    loop {
+        let c = bleedability.arena.first_child(d, n)
+        if c == bleedability.types.NONE {
+            while n != top && bleedability.arena.next_sibling(d, n) == bleedability.types.NONE {
+                n = bleedability.arena.parent(d, n)
+                at = bleedability.arena.parent(d, at)
+            }
+            if n == top { break }
+            c = bleedability.arena.next_sibling(d, n)
+            at = bleedability.arena.parent(d, at)
+        }
+        let k = copy_node(mut d, c)
+        bleedability.arena.append(mut d, at, k)
+        n = c
+        at = k
+    }
+    copy
 }
 
 /// Readability _nextNode: skips non-elements that are blank. It stops at a comment that says something, which a reader never sees.
@@ -1073,6 +1115,44 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// Words an invitation to get mail starts with, and those that name the mail.
+priv const INVITES: str = "subscribe|sign up|sign-up|signup|join |get |receive |straight to |delivered |abonnieren|abonnez|inscrivez|suscr|iscriviti"
+priv const MAILS: str = "newsletter|your inbox|email updates|mailing list|news briefing"
+
+/// Whether `text` is a short invitation to get mail. A question or a sentence that goes on is prose.
+priv fn invites_to_mail(text: str) -> bool {
+    let t: view str = text.trim()
+    if t.len() < 10 || t.len() > 90 || t.ends_with("?") || t.ends_with(":") || t.ends_with(",") { return false }
+    let l = bleedability.heuristics.lower(t)
+    let starts = false
+    for w in INVITES.split("|") { if l.starts_with(w) { starts = true } }
+    starts && bleedability.heuristics.has_any(l, MAILS)
+}
+
+/// Drops a small block that invites to a newsletter, also when its form is elsewhere or gone already. A page
+/// about newsletters keeps its text, and so does one that is hardly longer than the block.
+priv fn drop_mail_invites(mut d: bleedability.types.Doc, article: u32, title: str) {
+    if bleedability.heuristics.contains_any_case(title, "newsletter") || bleedability.heuristics.contains_any_case(title, "subscri") { return }
+    let found: Vec<u32> = []
+    let n = article
+    while n != bleedability.types.NONE && found.len() < SMALL {
+        if bleedability.arena.is_text(d, n) && invites_to_mail(d.nodes[n.to_u64()].text) { found.push(n) }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    if found.is_empty() || text_shorter_than(d, article, 1600) { return }
+    for text in found {
+        let block = bleedability.types.NONE
+        let p = bleedability.arena.parent(d, text)
+        let up: u64 = 0
+        while p != article && p != bleedability.types.NONE && up < 8 && text_shorter_than(d, p, 400) {
+            if bleedability.arena.is_any(d, p, "|div|form|section|aside|") && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
+            up += 1
+            p = bleedability.arena.parent(d, p)
+        }
+        if block != bleedability.types.NONE { bleedability.arena.detach(mut d, block) }
+    }
+}
+
 /// A small subtree made only of figures and their captions, with no more links than images.
 priv fn is_figure_only(d: bleedability.types.Doc, root: u32, max_links: u64) -> bool {
     let figures: u64 = 0
@@ -1194,7 +1274,12 @@ priv fn promote_lazy_sources(mut d: bleedability.types.Doc, article: u32) {
 priv fn clean_share(mut d: bleedability.types.Doc, top: u32) {
     let n = bleedability.arena.next_in(d, top, top)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && bleedability.heuristics.is_share("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}") && text_shorter_than(d, n, 500) {
+        if !bleedability.arena.is_element(d, n) {
+            n = bleedability.arena.next_in(d, top, n)
+            continue
+        }
+        let class: view str = if d.tune.compat { bleedability.heuristics.class_name(d, n) } else { bleedability.arena.attr(d, n, "class") }
+        if bleedability.heuristics.is_share("${class} ${bleedability.arena.attr(d, n, "id")}") && text_shorter_than(d, n, 500) {
             let next = bleedability.arena.next_skip(d, top, n)
             bleedability.arena.detach(mut d, n)
             n = next
@@ -1224,6 +1309,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         cards = teaser_cards(d, article)
         promote_lazy_sources(mut d, article)
         drop_signup_blocks(mut d, article)
+        drop_mail_invites(mut d, article, title)
         drop_named_furniture(mut d, article)
         drop_orphan_labels(mut d, article)
     }

@@ -1062,6 +1062,60 @@ test "compat: a paragraph made inside another ends it when the page is read agai
     assert a.content.contains("Policies and returns</a><p>${long}</p>")
 }
 
+test "compat: a rule inside bold text ends the paragraph made around it when the page is read again" {
+    let line = "Fresh bread needs time, warmth, and a little patience from the baker."
+    let a = run_compat("<table id=banner><tr><td><div id=main_item><article><h2>Rye loaf</h2><section id=text>Our loaf is baked on Friday, so please order early, if you can.<br><br><b>${line}<hr>${line}</b></section><b>Price: 4 coins, with the bag</b></article></div></table>")
+    assert a.content.contains("<p><b>${line}</b></p><hr><b>${line}</b></section>")
+    assert a.text_content.contains("Rye loaf")
+    assert a.text_content.contains("Price: 4 coins")
+}
+
+test "compat: a carriage return written as a reference is a line feed when the page is read again" {
+    let a = run_compat("<div class=sidebar><p>Fresh bread needs time, warmth, and patience.&#13;</p></div>")
+    assert a.text_content.contains("patience.\n")
+    assert !a.text_content.contains("\r")
+}
+
+test "compat: a drawing with a share class stays, as its class is no text in a browser" {
+    let a = run_compat("<article>${prose("Main")}<p>Pass it on <svg class=\"icon share\" width=\"9\"><path class=\"share\"></path></svg><i class=\"share\">Share</i></p></article>")
+    assert a.content.contains("<svg width=\"9\"><path></path></svg></p>")
+    let b = run("<article>${prose("Main")}<p>Pass it on <svg class=\"icon share\" width=\"9\"><path></path></svg></p></article>")
+    assert !b.content.contains("<svg")
+}
+
+test "compat: each of two noscript images replaces what stands before it" {
+    let a = run_compat("<article>${prose("Main")}<div><img src=\"/zero.png\"><noscript><img src=\"/one.png\"></noscript><noscript><img src=\"/two.png\"></noscript></div></article>")
+    assert a.content.contains("<img src=\"/one.png\" data-old-src=\"/zero.png\"><img src=\"/two.png\" data-old-src=\"/one.png\">")
+}
+
+/// The first attempt drops the sidebar, so the page is read again.
+priv fn reread(body: str) -> str {
+    run_compat("<title>Rivers and towns here</title><div class=sidebar>${body}</div>").content.clone()
+}
+
+test "compat: links and formatting open again after a paragraph closed them" {
+    assert reread("<p>w<a href=/q><br><br>one<br><br>two</a></p>").contains("<p><a href=\"/q\">two</a></p>")
+    assert !reread("34255 <br><br><i class=x><br><br><button size=1></button><s>").contains("<s>")
+    // At most three of the same element open again.
+    assert reread("<p>w<b><b><b><b><br><br>one<br><br>two</b></b></b></b></p>").contains("<p><b><b><b>two</b></b></b></p>")
+}
+
+test "compat: a paragraph inside any inline element ends the outer one when read again" {
+    // The new paragraph stands after the outer one, not inside the element.
+    for tag in ["video", "audio", "canvas", "nobr", "acronym", "ruby", "output", "meter"] {
+        let html = reread("<p>w<${tag}><br><br>one two</${tag}></p>")
+        assert html.contains("<p>w<${tag}></${tag}></p><p>") && html.contains("one two")
+    }
+}
+
+test "compat: formatting copied without end on the second reading is reported as a limit" {
+    let many = reread("${"<p><b><br><br>x</b></p>".repeat(4200)}")
+    assert many.split("<b>").len() == 4201
+    let o = bleedability.types.Options { char_threshold: 9999999, tune: bleedability.types.Tune { compat: true } }
+    let a = bleedability.extract.extract("<div class=sidebar><p><b class=${"k".repeat(20000)}>${"<br><br>x".repeat(3000)}</b></p></div>", o)
+    assert (a.limits & bleedability.types.LIMIT_FORMATTING) != 0
+}
+
 priv fn run_at(html: str, url: str, compat: bool) -> bleedability.types.Article {
     bleedability.extract.extract(html, bleedability.types.Options { url: url.clone(), tune: bleedability.types.Tune { compat: compat } })
 }
@@ -1173,5 +1227,25 @@ test "a section or article for screen readers only is left out" {
         let a = run("<html><body><article>${prose("Main")}$label${prose("Next")}</article></body></html>")
         assert !a.text_content.contains("HIDDEN words")
         assert a.text_content.contains("Next paragraph number 4")
+    }
+}
+
+test "a short invitation to a newsletter inside the article is left out" {
+    let block = "<div class=\"box\"><h3>Harbour letters</h3><p>Get the harbour newsletter every Friday.</p><p>PROMISE of fresh news.</p></div>"
+    let text = "${prose("Main")}${prose("More")}$block${prose("Next")}"
+    let a = run("<html><head><title>The harbour at dawn</title></head><body><article>$text</article></body></html>")
+    assert !a.text_content.contains("PROMISE")
+    assert a.text_content.contains("Main paragraph number 4")
+    assert a.text_content.contains("Next paragraph number 0")
+    assert run_compat("<html><head><title>The harbour at dawn</title></head><body><article>$text</article></body></html>").text_content.contains("PROMISE")
+}
+
+test "text about newsletters is not an invitation" {
+    let block = "<div class=\"box\"><p>Get the harbour newsletter every Friday.</p><p>PROMISE of fresh news.</p></div>"
+    let titled = run("<html><head><title>How to write a newsletter people read</title></head><body><article>${prose("Main")}${prose("More")}$block${prose("Next")}</article></body></html>")
+    assert titled.text_content.contains("PROMISE")
+    for line in ["Get a newsletter going before the shop opens, because the first readers are the ones who will tell their friends.", "Join the mailing list?", "The harbour newsletter began in 1950."] {
+        let a = run("<html><head><title>The harbour at dawn</title></head><body><article>${prose("Main")}${prose("More")}<div><p>$line</p><p>KEPT with it.</p></div>${prose("Next")}</article></body></html>")
+        assert a.text_content.contains("KEPT with it")
     }
 }
