@@ -334,6 +334,12 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
+/// The panel of a consent service, which is never article text, not even on a retry.
+priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
+    if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
+    named(d, n, "onetrust-|ot-sdk|cybotcookiebot|didomi-|qc-cmp2|usercentrics|truste-") && !holds_article(d, n, mut 2000)
+}
+
 /// Consent dialogs, video player controls and modals, which are never article text.
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
@@ -345,7 +351,6 @@ priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     for t in cls.split(" ") {
         if t == "modal" || t.ends_with("-modal") || t.ends_with("_modal") { modal = true }
     }
-    if bleedability.heuristics.has_any(cls, "onetrust-|ot-sdk|cybotcookiebot|didomi-|qc-cmp2|usercentrics|truste-") && !holds_article(d, n, mut 2000) { return true }
     (consent || modal) && bleedability.heuristics.inner_len(d, n) < (if consent { 5000 } else { 1500 }) && !holds_article(d, n, mut 2000)
 }
 
@@ -473,7 +478,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 inner = bleedability.arena.next_in(d, node, inner)
             }
         }
-        if modern && f.strip_unlikely && is_chrome(d, node, bleedability.arena.tag_of(d, node).to_owned()) {
+        let tag_name = bleedability.arena.tag_of(d, node).to_owned()
+        if modern && (is_consent_panel(d, node, tag_name) || (f.strip_unlikely && is_chrome(d, node, tag_name))) {
             node = remove_and_next(mut d, node)
             continue
         }
