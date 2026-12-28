@@ -29,7 +29,7 @@ priv fn open(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) -> boo
     }
     let tag: view str = bleedability.arena.tag_of(d, n)
     if tag == "script" || tag == "style" { return false }
-    if !named(tag) { return true }
+    if !is_written(d, tag) { return true }
     out.push_byte(60)
     out.push_str(tag)
     for k in 0..d.nodes[i].attrs.len() {
@@ -54,11 +54,14 @@ priv fn open(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) -> boo
 
 priv fn close(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) {
     let tag: view str = bleedability.arena.tag_of(d, n)
-    if !named(tag) || is_void(tag) { return }
+    if !is_written(d, tag) || is_void(tag) { return }
     out.push_str("</")
     out.push_str(tag)
     out.push_byte(62)
 }
+
+/// Whether `tag` is written: `--compat` keeps frames as Readability does, although they mean nothing in an article.
+priv fn is_written(d: bleedability.types.Doc, tag: str) -> bool { named(tag) || (d.tune.compat && (tag == "frame" || tag == "frameset")) }
 
 /// Whether `tag` can be written as markup; other elements are unwrapped.
 priv fn named(tag: str) -> bool {
@@ -79,7 +82,7 @@ priv fn named(tag: str) -> bool {
 
 priv fn is_void(tag: str) -> bool {
     match tag {
-        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" => true,
+        "area" | "base" | "br" | "col" | "embed" | "frame" | "hr" | "img" | "input" => true,
         "link" | "meta" | "source" | "track" | "wbr" | "param" | "keygen" => true,
         _ => false,
     }

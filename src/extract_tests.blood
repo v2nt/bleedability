@@ -868,3 +868,112 @@ test "a frameset replaces the body unless the page has content" {
     let a = run_compat(page_with("", "<br><frameset><frame></frameset><p>Still here.</p>"))
     assert a.content.contains("Still here.")
 }
+
+test "compat: an html or body that Readability removed stays away on the retry" {
+    // `<html>` goes as unlikely, and only body's children come back, so nothing is walked for a byline again.
+    let html = run_compat("<html class=header><body><a rel=author>Ann Lee</a><div class=comment>Aside.</div><p>A short text.</p></body></html>")
+    assert html.byline == ""
+    assert html.text_content.contains("Ann Lee")
+    assert html.text_content.contains("Aside.")
+    let body = run_compat("<html dir=rtl><body role=dialog><a rel=author>Ann Lee</a><p>A short text.</p></body></html>")
+    assert body.byline == ""
+    assert body.dir == ""
+    assert body.text_content.contains("Ann Lee")
+    // The body itself is no unlikely candidate, so here the retry finds the byline.
+    assert run_compat("<html><body class=header><a rel=author>Ann Lee</a><p>A short text.</p></body></html>").byline == "Ann Lee"
+    assert run("<html class=header><body><a rel=author>Ann Lee</a><p>A short text.</p></body></html>").byline == "Ann Lee"
+}
+
+test "compat: an object goes unless its own attributes name a video, as Readability compares tag names" {
+    let inner = page("<div><object><param name=movie value=\"https://www.youtube.com/v/abc\"></object></div>")
+    assert !run_compat(inner).content.contains("<object")
+    assert run(inner).content.contains("youtube.com/v/abc")
+    assert run_compat(page("<object data=\"https://www.youtube.com/v/abc\"></object>")).content.contains("<object")
+    // In SVG the tag name is lower case, except inside `foreignObject`.
+    let drawn = "<object><param value=\"https://www.youtube.com/v/abc\"></param></object>"
+    assert run_compat(page("<svg>$drawn</svg>")).content.contains("<object")
+    assert !run_compat(page("<svg><foreignObject>$drawn</foreignObject></svg>")).content.contains("<object")
+}
+
+test "compat: frames are kept, without script and data addresses or event attributes" {
+    let src = "<frameset onload=\"x()\"><frame src=menu.html name=a><frameset cols=1 onload=\"x()\"><frame src=\"javascript:x()\" onload=\"x()\"><frame src=\" java&#9;script:x()\"></frameset><frame src=\"data:text/html,x\" srcdoc=\"<b>\"><noframes>No frames here</noframes></frameset>"
+    let a = run_compat(src)
+    assert a.content.contains("<frame src=\"menu.html\" name=\"a\"><frameset cols=\"1\"><frame><frame></frameset><frame><noframes>No frames here</noframes>")
+    assert !run(src).content.contains("<frame")
+}
+
+test "a main column named as a sidebar is not lost to the teasers beside it" {
+    let teaser = "<article><h2><a href=/x>Another post with a much longer title, as posts often have</a></h2><p>A short teaser, with a comma, for another post on this site, which is not the article and ends.</p></article>"
+    let teasers = "<div>$teaser$teaser$teaser$teaser</div>"
+    let main = "${prose("Main")}${prose("Second")}"
+    let src = "<html><body><article><div class=theiaStickySidebar><div>$main</div></div>$teasers</article></body></html>"
+    let a = run(src)
+    assert a.text_content.contains("Main paragraph number 0")
+    assert a.text_content.contains("Second paragraph number 4")
+    assert !run_compat(src).text_content.contains("Main paragraph")
+    // A block named just "sidebar" is one, and a wrapper that holds little of the page's text is no main column.
+    let named = run("<html><body><div id=sidebar2>$main</div>$teasers</body></html>")
+    assert !named.text_content.contains("Main paragraph")
+    let long = "${prose("Story")}${prose("Tale")}${prose("Saga")}"
+    let beside = run("<html><body><article>$long</article><div class=theiaStickySidebar>${prose("Main")}</div></body></html>")
+    assert beside.text_content.contains("Story paragraph number 0")
+    assert !beside.text_content.contains("Main paragraph")
+}
+
+priv fn run_keeping(html: str) -> bleedability.types.Article {
+    let o = bleedability.types.Options {}
+    o.tune.keep_comments = true
+    bleedability.extract.extract(html, o)
+}
+
+priv fn remarks(count: u64) -> str {
+    let out = ""
+    for i in 0..count { out = "$out<div class=\"comment\"><p>Remark number $i is a reply, with a comma, that is long enough to count.</p></div>" }
+    out
+}
+
+test "comments beside the article are kept after it and never instead of it" {
+    let story = "${prose("Main")}${prose("Second")}"
+    let pages = [
+        "<article>$story</article><section id=\"comments\">${remarks(5)}</section>",
+        "<div class=\"post\">$story</div><div id=\"comments\">${remarks(5)}</div>",
+        "<div class=\"post\">$story</div><div id=\"comments\">${remarks(60)}</div>",
+        "<article>$story</article><section id=\"comments\">${remarks(1)}</section>",
+    ]
+    for body in pages {
+        let src = "<html><body>$body</body></html>"
+        let a = run_keeping(src)
+        assert a.text_content.contains("Main paragraph number 0")
+        assert a.text_content.contains("Second paragraph number 4")
+        assert a.text_content.contains("Remark number 0 is")
+        assert a.content.split("readability-page-1").len() == 2
+        assert !run(src).text_content.contains("Remark number 0 is")
+    }
+}
+
+test "a story card open for comments is not a reply" {
+    let card = "<div class=\"fc-item fc-item--is-commentable\"><p>Another story on this site, with a comma, that readers may comment on.</p></div>"
+    let a = run_keeping("<html><body><article>${prose("Main")}${prose("Second")}</article><div>$card$card$card$card$card</div></body></html>")
+    assert a.text_content.contains("Main paragraph number 0")
+    assert a.text_content.contains("Second paragraph number 4")
+    assert !a.text_content.contains("Another story on this site")
+}
+
+test "replies inside one link do not stop the extraction" {
+    let src = "<html><body><main><p>A page with some words on it.</p><a href=\"/x\">${remarks(4)}</a></main></body></html>"
+    assert run(src).length > 0
+    assert run_keeping(src).length > 0
+}
+
+test "a comment known by its number and a very short one are kept" {
+    let story = "<article>${prose("Main")}${prose("Second")}</article>"
+    let numbered = run_keeping("<html><body>$story<section id=\"comments\"><div id=\"comment-1\"><p>Remark by number, with a comma, that is long enough to count.</p></div></section></body></html>")
+    assert numbered.text_content.contains("Main paragraph number 0")
+    assert numbered.text_content.contains("Remark by number")
+    let short = run_keeping("<html><body>$story<section id=\"comments\">${remarks(2)}<div class=\"comment\"><p>Thanks!</p></div></section></body></html>")
+    assert short.text_content.contains("Main paragraph number 0")
+    assert short.text_content.contains("Thanks!")
+    let form = run_keeping("<html><body>$story<div id=\"comment-form\"><p>Write a remark here, with a comma, and send it to us.</p></div></body></html>")
+    assert form.text_content.contains("Main paragraph number 0")
+    assert !form.text_content.contains("Write a remark")
+}

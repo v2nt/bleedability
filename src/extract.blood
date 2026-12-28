@@ -34,6 +34,10 @@ priv const NOSCRIPT: u32 = 2
 priv struct Run {
     doc: bleedability.types.Doc
     article: u32
+    /// Comments added after the article (`score.Grab.remarks`).
+    remarks: u32
+    /// Whether the article is a block of comments (`score.Grab.threaded`).
+    threaded: bool
     len: u64
     dir: str
     byline: str
@@ -93,9 +97,15 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best = bleedability.arena.new_doc()
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
+    let remarks = bleedability.types.NONE
+    let threaded = false
+    // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
+    let gone = bleedability.types.NONE
     loop (attempt: u64 = 0) {
         // Each attempt takes the signature out of the text, also when an earlier one read it.
-        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline })
+        let root = bleedability.arena.first_element(d, 0)
+        let page = bleedability.score.body_of(d)
+        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone)
         if g.article == bleedability.types.NONE { break }
         if d.tune.compat || !g.byline.is_empty() { byline = g.byline.clone() }
         if g.widened && byline.is_empty() {
@@ -107,13 +117,21 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // Readability restores only body's children between attempts, so `html` and `body` keep their
         // scores and, being initialized already, never become candidates again.
         limits = limits | d.limits
+        if d.tune.compat && gone == bleedability.types.NONE {
+            if bleedability.arena.parent(d, root) == bleedability.types.NONE { gone = root } else if bleedability.arena.parent(d, page) == bleedability.types.NONE { gone = page }
+        }
         let kept = root_scores(d)
-        let len = bleedability.heuristics.inner_len(d, g.article)
+        let whole = bleedability.heuristics.inner_len(d, g.article)
+        // Comments added after the article are no part of it, so they do not end the search.
+        let added = if g.remarks == bleedability.types.NONE { 0 } else { bleedability.heuristics.inner_len(d, g.remarks) }
+        let len = if whole > added { whole - added } else { 0 }
         let enough = len >= threshold
         dir = if enough { g.dir.clone() } else { g.detached_dir.clone() }
         if enough || len > best_len {
             best = d
             best_article = g.article
+            remarks = g.remarks
+            threaded = g.threaded
             best_len = len
             d = bleedability.arena.new_doc()
         }
@@ -140,11 +158,71 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         restore_scores(mut d, kept)
         continue(attempt + 1)
     }
-    Run { doc: move best, article: best_article, len: best_len, dir: move dir, byline: move byline, limits: limits, leads: move leads }
+    Run { doc: move best, article: best_article, remarks: remarks, threaded: threaded, len: best_len, dir: move dir, byline: move byline, limits: limits, leads: move leads }
 }
 
 /// Whether a fallback result is clearly more of an article than a near-empty one.
 priv fn much_better(len: u64, than: u64) -> bool { len >= 2 * TINY && len > 2 * than + 100 }
+
+/// The longer pieces of text below `root`, sorted.
+priv fn pieces(d: bleedability.types.Doc, root: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    if root == bleedability.types.NONE { return out }
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            let t = bleedability.arena.normalize(d.nodes[n.to_u64()].text)
+            if t.len() > 40 { out.push(t) }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    out.sort()
+    out
+}
+
+/// Copies `block` of another document to the end of the article of `run`.
+priv fn graft(mut run: Run, from: bleedability.types.Doc, block: u32) {
+    let copies: Vec<u32> = Vec.filled(from.nodes.len(), bleedability.types.NONE)
+    let page = bleedability.arena.first_element(run.doc, run.article)
+    let n = block
+    while n != bleedability.types.NONE {
+        let copy = run.doc.nodes.len().to_u32()
+        let node = from.nodes[n.to_u64()].clone()
+        // The id of the article's own block may stand in the document only once.
+        if n == block { node.attrs = [] }
+        node.parent = bleedability.types.NONE
+        node.first = bleedability.types.NONE
+        node.last = bleedability.types.NONE
+        node.prev = bleedability.types.NONE
+        node.next = bleedability.types.NONE
+        run.doc.nodes.push(node)
+        copies[n.to_u64()] = copy
+        let up = if n == block { page } else { copies[bleedability.arena.parent(from, n).to_u64()] }
+        bleedability.arena.append(mut run.doc, if up == bleedability.types.NONE { run.article } else { up }, copy)
+        n = bleedability.arena.next_in(from, block, n)
+    }
+}
+
+/// Whether any piece of `some` is also in `all`; both are sorted.
+priv fn shares(all: Vec<str>, some: Vec<str>) -> bool {
+    let at: u64 = 0
+    for i in 0..some.len() {
+        while at < all.len() && all[at] < some[i] { at += 1 }
+        if at == all.len() { return false }
+        if all[at] == some[i] { return true }
+    }
+    false
+}
+
+/// Whether every piece of `some` is also in `all`; both are sorted.
+priv fn holds_all(all: Vec<str>, some: Vec<str>) -> bool {
+    let at: u64 = 0
+    for i in 0..some.len() {
+        while at < all.len() && all[at] < some[i] { at += 1 }
+        if at == all.len() || all[at] != some[i] { return false }
+    }
+    true
+}
 
 /// Runs the whole pipeline with Readability's retry flags.
 pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
@@ -171,6 +249,18 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     }
     let wanted = !opts.tune.compat && opts.keep_images && may_have_lead(src)
     let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline, wanted)
+    if !opts.tune.compat && opts.tune.keep_comments {
+        // Comments are an addition: they never cost a part of the article.
+        let bare = opts.clone()
+        bare.tune.keep_comments = false
+        let plain = run(src, bare, PLAIN, mut load(src, bare, PLAIN), meta.title, meta.byline, wanted)
+        if !holds_all(pieces(r.doc, r.article), pieces(plain.doc, plain.article)) {
+            // The comments that were found then go after that article, unless a part of it is among them.
+            let block = if r.threaded { bleedability.arena.first_element(r.doc, r.article) } else { r.remarks }
+            if block != bleedability.types.NONE && plain.article != bleedability.types.NONE && !shares(pieces(plain.doc, plain.article), pieces(r.doc, block)) { graft(mut plain, r.doc, block) }
+            r = plain
+        }
+    }
     let limits = r.limits | meta.limits
     let primary = true
     if !opts.tune.compat && r.len < TINY {

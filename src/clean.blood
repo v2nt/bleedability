@@ -372,14 +372,29 @@ priv fn has_video_attr(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
+/// Whether `n` belongs to SVG or MathML, where a tag name keeps its lower case.
+priv fn is_foreign(d: bleedability.types.Doc, n: u32) -> bool {
+    let a = bleedability.arena.parent(d, n)
+    while a != bleedability.types.NONE {
+        match bleedability.arena.tag_of(d, a) {
+            "svg" | "math" => return true,
+            "foreignObject" | "desc" | "title" | "annotation-xml" | "mi" | "mo" | "mn" | "ms" | "mtext" => return false,
+            _ => {},
+        }
+        a = bleedability.arena.parent(d, a)
+    }
+    false
+}
+
 /// The allowed-video test on an embed's attributes and, for objects, its inner markup.
+/// Readability means to read an object's markup but compares `tagName` with "object", and that is "OBJECT" in HTML.
 priv fn is_allowed_embed(d: bleedability.types.Doc, n: u32) -> bool {
     if has_video_attr(d, n) { return true }
     if !d.tune.compat && is_embed_frame(d, n) { return true }
     if !bleedability.arena.is_tag(d, n, "object") { return false }
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE {
-        if has_video_attr(d, c) || (bleedability.arena.is_text(d, c) && bleedability.heuristics.is_video_for(d, d.nodes[c.to_u64()].text)) { return true }
+        if has_video_attr(d, c) || (bleedability.arena.is_text(d, c) && bleedability.heuristics.is_video_for(d, d.nodes[c.to_u64()].text)) { return !d.tune.compat || is_foreign(d, n) }
         c = bleedability.arena.next_in(d, n, c)
     }
     false
@@ -489,13 +504,55 @@ priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
     bleedability.heuristics.link_density(d, node) < 0.2
 }
 
+/// Lowercase class and id text without "sidebar" when it is only a part of longer names, else "sidebar". Scripts that
+/// keep a sidebar in view wrap the main column in the same way; a block named just "sidebar" is one.
+pub fn without_sidebar(names: str) -> str {
+    for word in names.split(" ") {
+        if word.starts_with("sidebar") && word.len() <= 8 { return "sidebar" }
+    }
+    names.replace("sidebar", " ")
+}
+
+/// The length of the paragraphs below `n` that are long enough to be running text and are not mostly links.
+pub fn prose_len(d: bleedability.types.Doc, n: u32) -> u64 {
+    let prose: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if !bleedability.arena.is_tag(d, c, "p") {
+            c = bleedability.arena.next_in(d, n, c)
+            continue
+        }
+        let len = bleedability.heuristics.inner_len(d, c)
+        if len >= 80 && bleedability.heuristics.link_density(d, c) < 0.2 { prose += len }
+        c = bleedability.arena.next_skip(d, n, c)
+    }
+    prose
+}
+
+/// Whether `node` is the main column under a sidebar's name: its paragraphs are at least half of what its parent holds.
+priv fn is_prose_column(d: bleedability.types.Doc, node: u32) -> bool {
+    let label = label_of(d, node)
+    if !label.contains("sidebar") || bleedability.heuristics.has_any(without_sidebar(label), NOT_PROSE) { return false }
+    // As above, only the outermost of deeply nested blocks are measured.
+    let outer: u64 = 0
+    let a = bleedability.arena.parent(d, node)
+    while a != bleedability.types.NONE {
+        if label_of(d, a).contains("sidebar") { outer += 1 }
+        if outer == 16 { return false }
+        a = bleedability.arena.parent(d, a)
+    }
+    let prose = prose_len(d, node)
+    // Reads no more of the parent than twice this block, so many blocks side by side stay linear.
+    prose >= 500 && text_shorter_than(d, bleedability.arena.parent(d, node), prose * 2 + 1)
+}
+
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
     if !d.tune.compat && bleedability.heuristics.is_thread(d, node) { return false }
     let weight = bleedability.heuristics.class_weight(d, node, f)
     if weight < 0.0 {
         if !d.tune.compat && tag == "div" && is_section_group(d, node) { return false }
-        if !d.tune.compat && is_prose_widget(d, node) { return false }
+        if !d.tune.compat && (is_prose_widget(d, node) || is_prose_column(d, node)) { return false }
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }

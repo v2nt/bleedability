@@ -9,13 +9,18 @@ pub struct Grab {
     pub detached_dir: str = ""
     /// The winner was replaced by an ancestor (see `widen`).
     pub widened: bool = false
+    /// The block of comments added after the article, or NONE.
+    pub remarks: u32 = bleedability.types.NONE
+    /// Whether the article was looked for in the block of comments.
+    pub threaded: bool = false
 }
 
 /// The byline as an attempt that keeps unlikely blocks would find it; uses up `d`.
 pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     let found = ""
     let titled = bleedability.types.NONE
-    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled)
+    let lost: u64 = 0
+    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost)
     found
 }
 
@@ -133,13 +138,41 @@ priv fn is_reply_item(d: bleedability.types.Doc, n: u32) -> bool {
     item == "comment" || item == "suggestedAnswer" || item == "acceptedAnswer"
 }
 
+/// `all` less `part`, or 0: text in links counts for a reply inside the link but not for the blocks around it.
+priv fn beyond(all: u64, part: u64) -> u64 { if all > part { all - part } else { 0 } }
+
+/// Whether an id names one comment by its number, as in "comment-12"; "comments" and "comment-form" do not.
+priv fn is_reply_id(id: str) -> bool {
+    let name = bleedability.heuristics.lower(id)
+    if !name.starts_with("comment") { return false }
+    let number = name.replace("comment", "").replace("-", "").replace("_", "")
+    if number.is_empty() { return false }
+    // 48 to 57 are the digits.
+    for i in 0..number.len() {
+        if number.byte(i) < 48 || number.byte(i) > 57 { return false }
+    }
+    true
+}
+
+/// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
+priv fn least_reply(d: bleedability.types.Doc) -> u64 { if d.tune.keep_comments { 1 } else { 20 } }
+
 priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") && (is_reply_item(d, n) || bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")), REPLIES))
+    if !bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") { return false }
+    if is_reply_item(d, n) { return true }
+    let class = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class"))
+    // A card that says its story can be commented on is no comment.
+    if d.tune.keep_comments {
+        if is_reply_id(bleedability.arena.attr(d, n, "id")) { return true }
+        class = class.replace("commentable", " ")
+    }
+    bleedability.heuristics.has_any(class, REPLIES)
 }
 
 /// The block of a page that is a discussion: its replies hold most of the text and no part is marked as an
 /// article. Its replies are marked, so that their names do not count against them. NONE on other pages.
-priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
+/// `apart` is set when comments were asked for and the article is outside that block, with only the body around both.
+priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -> u32 {
     let order: Vec<u32> = []
     let n = page
     while n != bleedability.types.NONE {
@@ -165,7 +198,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     let kinds: Vec<Replies> = []
     for i in 1..order.len() {
         let c = order[i]
-        if text[c.to_u64()] < 20 || !is_reply_block(d, c) { continue }
+        if text[c.to_u64()] < least_reply(d) || !is_reply_block(d, c) { continue }
         let tag = bleedability.arena.tag_of(d, c).to_owned()
         let class = first_class(d, c)
         let at: u64 = 0
@@ -196,7 +229,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     if best == kinds.len() { return bleedability.types.NONE }
     let total = kinds[best].total
     // A long text beside the replies is an article with comments unless they dwarf it.
-    let rest = text[page.to_u64()] - total
+    let rest = beyond(text[page.to_u64()], total)
     if opening == bleedability.types.NONE && !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
     let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let until: u64 = 0
@@ -205,7 +238,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
         if i < until { continue }
         let c = order[i]
         if !bleedability.arena.is_element(d, c) { continue }
-        if text[c.to_u64()] >= 20 && is_reply_block(d, c) && bleedability.arena.tag_of(d, c) == kinds[best].tag && first_class(d, c) == kinds[best].class {
+        if text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c) && bleedability.arena.tag_of(d, c) == kinds[best].tag && first_class(d, c) == kinds[best].class {
             held[c.to_u64()] = 1
             until = i + size[c.to_u64()]
         } else if is_story(d, c) || !body_name(d, c).is_empty() {
@@ -225,15 +258,18 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     // The opening post stands beside the replies, a few wrappers up.
     // Asked to keep comments, the article is most of what is beside them.
     let beside: u64 = if d.tune.keep_comments && rest / 2 > 80 { rest / 2 } else { 80 }
+    let reached = false
     let a = root
     while a != page && bleedability.arena.parent(d, a) != page && !(opening != bleedability.types.NONE && within(d, opening, root)) {
         a = bleedability.arena.parent(d, a)
-        if if opening != bleedability.types.NONE { within(d, opening, a) } else { text[a.to_u64()] - text[root.to_u64()] >= beside } {
+        if if opening != bleedability.types.NONE { within(d, opening, a) } else { beyond(text[a.to_u64()], text[root.to_u64()]) >= beside } {
             root = a
+            reached = true
             break
         }
     }
     if root == page { return bleedability.types.NONE }
+    apart = d.tune.keep_comments && !reached && opening == bleedability.types.NONE && beyond(text[page.to_u64()], text[root.to_u64()]) >= beside
     if opening != bleedability.types.NONE {
         a = opening
         while a != page {
@@ -262,7 +298,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     for i in 1..order.len() {
         let c = order[i]
         // Who wrote a reply is told in a block of its own, which gets no protection.
-        if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= 20 && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
+        if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
             let name = "readability-thread ${bleedability.arena.attr(d, c, "class")}"
             bleedability.arena.set_attr(mut d, c, "class", name)
         }
@@ -270,18 +306,45 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
     root
 }
 
+/// Takes `block` off the page; returns the nodes of `list` that are not in it.
+priv fn set_aside(mut d: bleedability.types.Doc, block: u32, list: Vec<u32>) -> Vec<u32> {
+    let inside: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    let n = block
+    while n != bleedability.types.NONE {
+        inside[n.to_u64()] = true
+        n = bleedability.arena.next_in(d, block, n)
+    }
+    bleedability.arena.detach(mut d, block)
+    let out: Vec<u32> = []
+    for i in 0..list.len() {
+        if !inside[list[i].to_u64()] { out.push(list[i]) }
+    }
+    out
+}
+
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
-pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str) -> Grab {
+/// `gone` is the `html` or `body` element that an earlier attempt removed, or NONE.
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32) -> Grab {
     let page = body_of(d)
     if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
+    if gone != bleedability.types.NONE { bleedability.arena.detach(mut d, gone) }
     let found = byline.clone()
     let titled = bleedability.types.NONE
     let thread = bleedability.types.NONE
+    let apart = false
     if !d.tune.compat {
         drop_controls(mut d, page)
-        thread = mark_thread(mut d, page)
+        thread = mark_thread(mut d, page, mut apart)
     }
-    let to_score = select(mut d, f, title, mut found, mut titled)
+    let lost: u64 = 0
+    let to_score = select(mut d, f, title, mut found, mut titled, mut lost)
+    // Comments that stand apart are kept out of the search for the article and added after it.
+    let remarks = bleedability.types.NONE
+    if apart && within(d, thread, page) {
+        remarks = thread
+        to_score = set_aside(mut d, thread, to_score)
+    }
+    if apart { thread = bleedability.types.NONE }
     let candidates = score_elements(mut d, f, to_score)
     let top_list = rank(mut d, candidates)
 
@@ -356,13 +419,23 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
-    if whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500) {
+    let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
+    // Nor may an article that is shorter than the main column dropped as a sidebar.
+    if emptied || lost > bleedability.heuristics.inner_len(d, article) {
         let c = bleedability.arena.first_child(d, article)
         while c != bleedability.types.NONE {
             let next = bleedability.arena.next_sibling(d, c)
             bleedability.arena.detach(mut d, c)
             c = next
         }
+    }
+
+    let block = bleedability.types.NONE
+    if remarks != bleedability.types.NONE {
+        block = bleedability.arena.new_element(mut d, "div")
+        bleedability.arena.append(mut d, block, remarks)
+        bleedability.clean.prep_article(mut d, block, f, title)
+        bleedability.arena.append(mut d, if synthetic { top } else { article }, block)
     }
 
     if synthetic {
@@ -378,10 +451,10 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
 
     let dir = direction(d, holder, top, false)
     let detached_dir = direction(d, holder, top, true)
-    Grab { article, byline: found, dir, detached_dir, widened }
+    Grab { article, byline: found, dir, detached_dir, widened, remarks: block, threaded: thread != bleedability.types.NONE }
 }
 
-priv fn body_of(d: bleedability.types.Doc) -> u32 {
+pub fn body_of(d: bleedability.types.Doc) -> u32 {
     let c = bleedability.arena.first_element(d, 0)
     while c != bleedability.types.NONE {
         if bleedability.arena.tag_of(d, c) == "body" { return c }
@@ -621,6 +694,24 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
+/// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", when they
+/// are at least half of the page's unlinked text, `page_text`; else 0. Scripts that keep a sidebar in view wrap
+/// the main column in the same way.
+priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u64) -> u64 {
+    let rest = bleedability.heuristics.lower(names)
+    if !rest.contains("sidebar") || bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest)) { return 0 }
+    let prose = bleedability.clean.prose_len(d, n)
+    if prose >= 500 && prose * 2 >= page_text { prose } else { 0 }
+}
+
+/// The length of the text below `n` that is not in links.
+priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
+    let linked: u64 = 0
+    for a in bleedability.arena.by_tag(d, n, "a") { linked += bleedability.heuristics.inner_len(d, a) }
+    let all = bleedability.heuristics.inner_len(d, n)
+    if linked < all { all - linked } else { 0 }
+}
+
 /// The panel of a consent service, which is never article text, not even on a retry.
 priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
@@ -734,8 +825,9 @@ priv fn alnum(s: str) -> str {
     out.to_str() ?? ""
 }
 
-/// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score.
-priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32) -> Vec<u32> {
+/// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score. `lost` counts the text
+/// of dropped blocks that may be the main column (see `column_prose`).
+priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
@@ -743,6 +835,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
     let looks: u64 = d.nodes.len() * 4
+    let page_text: u64 = 0
+    let measured = false
     // Blocks still to come keep their text, except when a byline is taken out of one.
     let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
@@ -808,6 +902,14 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     kept = true
                 } else {
                     kept = holds_article(d, node, mut looks)
+                    // A block that goes is not walked, so each one is measured once.
+                    if !kept && match_string.contains("idebar") {
+                        if !measured {
+                            page_text = unlinked_len(d, body_of(d))
+                            measured = true
+                        }
+                        lost += column_prose(d, node, match_string, page_text)
+                    }
                 }
             }
             if (unlikely && !kept) || role {
@@ -823,7 +925,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if tag == "div" {
             wrap_phrasing(mut d, node)
             // A footnote block keeps its wrapper, whose class is what marks it as one.
-            if !(modern && names_notes(d, node)) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
+            if !(modern && (names_notes(d, node) || (d.tune.keep_comments && bleedability.heuristics.is_thread(d, node)))) && bleedability.heuristics.has_single_tag(d, node, "p") && bleedability.heuristics.link_density(d, node) < 0.25 {
                 let only = bleedability.arena.first_element(d, node)
                 bleedability.clean.carry_classes(mut d, node, only)
                 bleedability.arena.replace(mut d, node, only)
