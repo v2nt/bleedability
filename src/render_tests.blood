@@ -62,3 +62,50 @@ test "md without links keeps text and structure" {
     assert a.markdown.contains("See a map and `f()`.")
     assert page(src, bleedability.types.Options {}).markdown.contains("[one **two**](https://e.example/a)")
 }
+
+priv fn after(s: str, n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let seen: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) < 128 || s.byte(i) >= 192 { seen += 1 }
+        if seen > n { out.push_byte(s.byte(i)) }
+    }
+    out.to_str() ?? ""
+}
+
+test "an outline gives the place of each heading in the full output" {
+    let a = page("<h2>Été — one</h2><p>é</p><pre>x\n\n# not a heading\n```\n## nor this</pre><blockquote><h3>Quoted</h3><p>q</p></blockquote>", bleedability.types.Options {})
+    let full = render(a, .Md, false, Shape { title: true })
+    let out = render(a, .Md, false, Shape { title: true, outline: true })
+    assert out.contains("\nCharacters: ") || out.starts_with("Characters: ")
+    assert !out.contains("not a heading") && !out.contains("nor this")
+    let found: u64 = 0
+    for l in out.split("\n") {
+        let hash = l.find("#") ?? 0
+        if hash > 2 {
+            let n: u64 = 0
+            for i in 0..hash - 2 { n = n * 10 + l.byte(i).to_u64() - 48 }
+            assert after(full, n).starts_with(l[hash..l.len()])
+            found += 1
+        }
+    }
+    assert found == 2
+}
+
+test "a character limit cuts between blocks and counts its note" {
+    let a = page("<h2>Été</h2><pre>é1\n\né2\n\né3</pre><table><tr><th>é</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>", bleedability.types.Options {})
+    let full = render(a, .Md, false, Shape {})
+    let total = chars(full, 0, full.len())
+    assert render(a, .Md, false, Shape { max_chars: total }) == full
+    for n in 70..total {
+        let out = render(a, .Md, false, Shape { max_chars: n })
+        assert chars(out, 0, out.len()) <= n
+        assert out.contains("[Cut: the first ") && out.ends_with(" of $total characters are shown.]\n")
+        assert out.split("```").len() % 2 == 1
+        let at = out.find("[Cut: ") ?? 0
+        if at > 0 { assert full.starts_with(out[0..at - 1]) && full[at - 1..full.len()].starts_with("\n") }
+    }
+    assert render(a, .Md, false, Shape { max_chars: 5 }) == "[Cut: the first 0 of $total characters are shown.]\n"
+    let list = bleedability.types.Article { ok: true, markdown: "- one item\n".repeat(50) }
+    assert render(list, .Md, false, Shape { max_chars: 100 }).starts_with("- one item\n- one item\n")
+}
