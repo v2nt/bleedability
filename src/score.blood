@@ -28,14 +28,14 @@ pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
 /// label that only a screen reader speaks. None of it is text of the page for a reader.
 priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     let role = bleedability.arena.attr(d, n, "role")
-    if role == "tooltip" || role == "menuitem" { return true }
+    if role == "menuitem" { return true }
     if bleedability.arena.is_tag(d, n, "a") {
         if !bleedability.arena.attr(d, n, "href").starts_with("#") || bleedability.heuristics.inner_len(d, n) > 40 { return false }
         let said = bleedability.heuristics.lower(js_trim(bleedability.arena.inner_text(d, n)))
         return said.starts_with("skip to ") || said.starts_with("skip navigation")
     }
     if !bleedability.arena.is_any(d, n, "|div|span|p|ul|details-menu|") { return false }
-    let hidden = false
+    let hidden = role == "tooltip"
     for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
         if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" || t == "dropdown-menu" || t == "tooltip" || t.starts_with("tooltip_") || t.contains("-tooltip-") { hidden = true }
     }
@@ -50,16 +50,33 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     true
 }
 
-priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) {
+/// Detaches the controls of `page`. `put_back` undoes it with the result: each control and what followed it.
+priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) -> Vec<(u32, u32, u32)> {
+    let gone: Vec<(u32, u32, u32)> = []
     let n = bleedability.arena.next_in(d, page, page)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) && is_control(d, n) {
             let next = bleedability.arena.next_skip(d, page, n)
+            gone.push((n, bleedability.arena.parent(d, n), bleedability.arena.next_sibling(d, n)))
             bleedability.arena.detach(mut d, n)
             n = next
         } else {
             n = bleedability.arena.next_in(d, page, n)
         }
+    }
+    gone
+}
+
+/// Removes the controls of the whole page before anything is scored.
+pub fn drop_labels(mut d: bleedability.types.Doc) {
+    let page = body_of(d)
+    if page != bleedability.types.NONE { let _gone = drop_controls(mut d, page) }
+}
+
+priv fn put_back(mut d: bleedability.types.Doc, gone: Vec<(u32, u32, u32)>) {
+    for i in 0..gone.len() {
+        let (n, parent, next) = gone[gone.len() - 1 - i]
+        if next == bleedability.types.NONE { bleedability.arena.append(mut d, parent, n) } else { bleedability.arena.insert_before(mut d, parent, n, next) }
     }
 }
 
@@ -157,6 +174,23 @@ priv fn is_reply_id(id: str) -> bool {
 /// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
 priv fn least_reply(d: bleedability.types.Doc) -> u64 { if d.tune.keep_comments { 1 } else { 20 } }
 
+/// Whether blocks named as replies are none: the answers of a list of common questions, or a form to send a message.
+priv fn is_no_thread(d: bleedability.types.Doc, page: u32, longest: u32) -> bool {
+    let a = longest
+    while a != page && a != bleedability.types.NONE {
+        let name = bleedability.heuristics.lower("${bleedability.arena.attr(d, a, "class")} ${bleedability.arena.attr(d, a, "id")}")
+        if bleedability.heuristics.has_any(name, "faq|accordion") { return true }
+        a = bleedability.arena.parent(d, a)
+    }
+    if bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, longest, "class")), "comment|commtext|reply|replies|answer") || is_reply_item(d, longest) { return false }
+    a = bleedability.arena.next_in(d, longest, longest)
+    while a != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, a, "|textarea|input|") && bleedability.arena.attr(d, a, "type") != "hidden" { return true }
+        a = bleedability.arena.next_in(d, longest, a)
+    }
+    false
+}
+
 priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
     if !bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") { return false }
     if is_reply_item(d, n) { return true }
@@ -212,6 +246,11 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         kinds[at].count += 1
         kinds[at].total += text[c.to_u64()]
         if text[c.to_u64()] > text[kinds[at].longest.to_u64()] { kinds[at].longest = c }
+    }
+    let all = move kinds
+    kinds = []
+    for i in 0..all.len() {
+        if !is_no_thread(d, page, all[i].longest) { kinds.push(all[i].clone()) }
     }
     let best = kinds.len()
     let least: u64 = if d.tune.keep_comments { 1 } else { 4 }
@@ -333,8 +372,11 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     let thread = bleedability.types.NONE
     let apart = false
     if !d.tune.compat {
-        drop_controls(mut d, page)
+        // Labels for screen readers must not decide what is a discussion, but without them posts and
+        // products can fall below the lengths that the search for the article asks for.
+        let gone = drop_controls(mut d, page)
         thread = mark_thread(mut d, page, mut apart)
+        if thread == bleedability.types.NONE { put_back(mut d, gone) }
     }
     let lost: u64 = 0
     let to_score = select(mut d, f, title, mut found, mut titled, mut lost)
@@ -417,6 +459,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         drop_menus(mut d, article, main)
         whole = bleedability.heuristics.inner_len(d, main)
     }
+    if !d.tune.compat { let _gone = drop_controls(mut d, article) }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)

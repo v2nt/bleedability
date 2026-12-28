@@ -28,6 +28,8 @@ priv const SHORT: u64 = 140
 /// Retry transforms.
 priv const PLAIN: u32 = 0
 priv const UNHIDE: u32 = 1
+/// Without the labels for screen readers, tooltips and menus from the start.
+priv const UNLABELED: u32 = 3
 priv const NOSCRIPT: u32 = 2
 
 /// The best attempt of one run of the retry loop.
@@ -84,11 +86,16 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
     d
 }
 
+priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
+    bleedability.clean.prep_document(mut d)
+    if mode == UNLABELED { bleedability.score.drop_labels(mut d) }
+}
+
 /// Readability's retry loop over one source.
 priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str, wanted: bool) -> Run {
     // As in Readability, a zero threshold means the default.
     let threshold = if opts.char_threshold == 0 { 500 } else { opts.char_threshold }
-    bleedability.clean.prep_document(mut d)
+    prepare(mut d, mode)
     let leads = if wanted { lead_candidates(d, opts.url) } else { Leads {} }
     let limits = d.limits
     let flags = bleedability.types.Flags {}
@@ -139,7 +146,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         if enough || !flags.clean_conditionally { break }
         // Every attempt starts from an unmodified prepared document.
         d = load(src, opts, mode)
-        bleedability.clean.prep_document(mut d)
+        prepare(mut d, mode)
         if !opts.tune.compat && attempt == 0 && len >= SHORT {
             // Looser rules let menus and comments into a short post that is complete already.
             let post = bleedability.score.post_len(d)
@@ -282,6 +289,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
                 primary = false
             }
         }
+        if r.len < TINY && bleedability.heuristics.has_any(low, "screen-reader-text|sr-only|visually-hidden|visuallyhidden|tooltip|dropdown-menu|menuitem") {
+            let t = run(src, opts, UNLABELED, mut load(src, opts, UNLABELED), meta.title, meta.byline, wanted)
+            if much_better(t.len, r.len) { r = t }
+        }
         if r.len < TINY && (low.contains("hidden") || low.contains("display")) {
             let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline, false)
             if much_better(t.len, r.len) {
@@ -297,6 +308,17 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         strict.tune.compat = true
         let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
         if t.article != bleedability.types.NONE && t.len < r.len && bleedability.score.js_trim(bleedability.arena.inner_text(t.doc, t.article)) == meta.title {
+            r = t
+            primary = false
+        }
+    }
+    // Where nothing was found, text that Readability would give is better than none, unless it is mostly links.
+    if !opts.tune.compat && r.article == bleedability.types.NONE {
+        let strict = opts.clone()
+        strict.tune.compat = true
+        strict.tune.keep_comments = false
+        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
+        if t.len >= TINY && bleedability.heuristics.link_density(t.doc, t.article) < 0.4 {
             r = t
             primary = false
         }
