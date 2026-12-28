@@ -1,0 +1,1 @@
+{"name":"bleedability-scale","private":true,"type":"module","description":"Runs the binary over a large page set and checks every output","dependencies":{"marked":"16.4.1"}}

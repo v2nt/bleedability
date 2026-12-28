@@ -1,0 +1,35 @@
+// node tests/scale/report.mjs --out RUN_DIR [--sig TEXT] [--samples 3] [--last 2000]
+// Groups the findings of a run. With --sig: samples of the groups whose name starts with TEXT.
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : process.argv[i + 1]; };
+const out = arg("--out"), sig = arg("--sig"), samples = +arg("--samples", 3), last = +arg("--last", 2000);
+const groups = new Map(), oracle = new Map(), sizes = new Map();
+let pages = 0, top = 0, excluded = 0;
+for await (const l of readline.createInterface({ input: fs.createReadStream(path.join(out, "results.jsonl")) })) {
+  const r = JSON.parse(l);
+  if (r.excluded) excluded++;
+  pages++; top = Math.max(top, +r.id);
+  sizes.set(r.sizeClass, (sizes.get(r.sizeClass) ?? 0) + 1);
+  if (r.oracle) oracle.set(r.oracle, (oracle.get(r.oracle) ?? 0) + 1);
+  for (const [name, detail] of new Map(r.f)) {
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push({ id: +r.id, page: r, detail });
+  }
+}
+const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
+if (sig) {
+  for (const [name, list] of sorted) if (name.startsWith(sig)) {
+    console.log(`${name}: ${list.length}`);
+    const step = Math.max(1, Math.floor(list.length / samples));
+    for (const { page, detail } of list.filter((_, i) => i % step === 0).slice(0, samples)) console.log(`  ${page.id} ${page.sizeClass} ${page.lang} ${page.url.slice(0, 90)}\n     ${detail}`);
+  }
+} else {
+  console.log(`${pages} pages, ${excluded} of them removed by the virus scanner,`, Object.fromEntries(sizes), "\ncompared with Readability:", Object.fromEntries([...oracle].sort((a, b) => b[1] - a[1])));
+  console.log(`pages  in the last ${last}  group`);
+  for (const [name, list] of sorted) {
+    const late = list.filter((x) => x.id > top - last).length;
+    console.log(`${String(list.length).padStart(5)} ${String(late).padStart(6)}${late === list.length ? " only there" : ""}  ${name}`);
+  }
+}
