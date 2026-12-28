@@ -108,7 +108,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // scores and, being initialized already, never become candidates again.
         limits = limits | d.limits
         let kept = root_scores(d)
-        let len = bleedability.arena.js_len(bleedability.arena.inner_text(d, g.article))
+        let len = bleedability.heuristics.inner_len(d, g.article)
         let enough = len >= threshold
         dir = if enough { g.dir.clone() } else { g.detached_dir.clone() }
         if enough || len > best_len {
@@ -224,9 +224,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     if !dir.is_empty() { out.dir = dir }
     out.ok = true
     if opts.metadata_only { return out }
-    out.text_content = bleedability.arena.text_content(best, best_article)
-    out.length = bleedability.arena.js_len(out.text_content)
+    // The spaced copy goes before the next one is made: on a large page each is as big as the article.
     out.reading_time_min = reading_time(bleedability.arena.spaced_text(best, best_article))
+    out.text_content = bleedability.arena.whole_text(best, best_article)
+    out.length = bleedability.arena.js_len(out.text_content)
     if (opts.outputs & bleedability.types.OUT_HTML) != 0 {
         out.content = bleedability.serialize_html.render(best, best_article)
     }
@@ -594,7 +595,7 @@ priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, leads: Le
     let tries = if paragraphs.len() < 8 { paragraphs.len() } else { 8 }
     for i in 0..tries {
         let p = paragraphs[i]
-        if start == 0 && p.to_u64() < leads.places.len() && leads.places[p.to_u64()] != 0 && bleedability.arena.js_len(bleedability.arena.inner_text(best, p)) >= 80 {
+        if start == 0 && p.to_u64() < leads.places.len() && leads.places[p.to_u64()] != 0 && bleedability.heuristics.inner_len(best, p) >= 80 {
             start = leads.places[p.to_u64()]
         }
     }

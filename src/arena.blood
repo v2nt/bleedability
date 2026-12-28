@@ -248,14 +248,27 @@ pub fn is_inside(d: bleedability.types.Doc, n: u32, root: u32) -> bool {
 }
 
 /// Raw DOM `textContent`.
-pub fn text_content(d: bleedability.types.Doc, root: u32) -> str {
-    let out = std.bytes.Bytes.new()
+pub fn text_content(d: bleedability.types.Doc, root: u32) -> str { gather(d, root, 0) }
+
+/// `text_content` of a whole article: measured first, so that a large one does not grow by copying.
+pub fn whole_text(d: bleedability.types.Doc, root: u32) -> str {
+    let size: u64 = 0
+    let n = root
+    while n != bleedability.types.NONE {
+        if is_text(d, n) { size += d.nodes[n.to_u64()].text.len() }
+        n = next_in(d, root, n)
+    }
+    gather(d, root, size)
+}
+
+priv fn gather(d: bleedability.types.Doc, root: u32, size: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(size)
     let n = root
     while n != bleedability.types.NONE {
         if is_text(d, n) { out.push_str(d.nodes[n.to_u64()].text) }
         n = next_in(d, root, n)
     }
-    out.to_str() ?? ""
+    std.bytes.Bytes.into_str(out) ?? ""
 }
 
 /// Whether `c` matches JavaScript's `\s`.
@@ -351,5 +364,5 @@ pub fn spaced_text(d: bleedability.types.Doc, root: u32) -> str {
         if n == root { break }
         n = d.nodes[n.to_u64()].next
     }
-    std.text.from_utf8_lossy(out.view_of())
+    std.bytes.Bytes.into_str_lossy(out)
 }
