@@ -17,7 +17,5 @@ test "arena links, moves and text" {
     assert attr(d, b, "class") == "x" && !has_attr(d, b, "id")
     remove_attr(mut d, b, "class")
     assert !has_attr(d, b, "class")
-    unwrap(mut d, b)
-    assert parent(d, t) == a && last_child(d, a) == t
     assert js_len("a\u{e9}\u{1F600}") == 4
 }

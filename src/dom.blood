@@ -169,12 +169,19 @@ priv fn text(mut p: P, s: str) {
     if s.is_empty() || p.open.is_empty() { return }
     let (parent, before) = place(p, cur(p))
     let prev = if before == NONE { p.d.nodes[parent.to_u64()].last } else { p.d.nodes[before.to_u64()].prev }
-    if prev != NONE && p.d.nodes[prev.to_u64()].kind == .Text {
+    if prev != NONE && p.d.nodes[prev.to_u64()].kind == .Text && !bleedability.arena.is_comment(p.d, prev) {
         p.d.nodes[prev.to_u64()].text.push(s)
         return
     }
     let n = bleedability.arena.new_text(mut p.d, s)
     bleedability.arena.insert_before(mut p.d, parent, n, before)
+}
+
+/// Comments are never foster-parented; they only matter because they split runs of text and phrasing content.
+priv fn comment(mut p: P) {
+    if p.open.is_empty() { return }
+    let n = bleedability.arena.new_comment(mut p.d)
+    bleedability.arena.append(mut p.d, cur(p), n)
 }
 
 priv fn in_open(p: P, n: u32) -> Option<u64> {
@@ -344,6 +351,10 @@ priv fn adopt(mut p: P, name: str) {
         let .Some(si) = in_open(p, fe) else {
             fmt_remove(mut p, fi)
             return
+        }
+        // Not in scope (a table, cell or caption opened since): the end tag is ignored.
+        for j in si + 1..p.open.len() {
+            if p.ns[j] == 0 && barrier(name_of(p, p.open[j])) { return }
         }
         let k = si + 1
         while k < p.open.len() && !special(name_of(p, p.open[k])) { k += 1 }
@@ -791,6 +802,10 @@ priv fn table_part(n: str) -> bool {
 /// Processes one token in the current mode; true means reprocess it.
 priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
     let k = t.kind
+    if k == 5 {
+        comment(mut p)
+        return false
+    }
     let n = t.name.clone()
     match p.mode {
         .Initial => {
@@ -1144,6 +1159,11 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
         }
         foreign_start(mut p, t, ns)
         return true
+    }
+    // `</p>` and `</br>` break out of foreign content and are then handled as HTML.
+    if t.kind == 3 && (t.name == "p" || t.name == "br") {
+        while cur_ns(p) != 0 && !integration(p) { pop(mut p) }
+        return false
     }
     if t.kind == 3 {
         let i = p.open.len()

@@ -86,6 +86,12 @@ jobs:
         run: |
           npm ci --prefix tests/oracle
           node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90
+      - name: Hostile input suite
+        run: node tests/hostile/hostile.mjs --bin "dist/bleedability${{ matrix.exe }}"
+      - name: Markdown round trip
+        run: |
+          npm ci --prefix tests/markdown
+          node tests/markdown/roundtrip.mjs --bin "dist/bleedability${{ matrix.exe }}" --min-text-f1 0.99
       - uses: actions/upload-artifact@v4
         with:
           name: bleedability-${{ matrix.host }}

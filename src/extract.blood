@@ -1,5 +1,25 @@
 namespace bleedability.extract
 
+/// Parsing and preparing are deterministic, so node ids carry over to the next attempt's tree.
+priv fn root_scores(d: bleedability.types.Doc) -> Vec<(u32, f64)> {
+    let out: Vec<(u32, f64)> = []
+    for n in bleedability.arena.by_tag(d, 0, "html") {
+        if d.nodes[n.to_u64()].scored { out.push((n, d.nodes[n.to_u64()].score)) }
+    }
+    for n in bleedability.arena.by_tag(d, 0, "body") {
+        if d.nodes[n.to_u64()].scored { out.push((n, d.nodes[n.to_u64()].score)) }
+    }
+    out
+}
+
+priv fn restore_scores(mut d: bleedability.types.Doc, kept: Vec<(u32, f64)>) {
+    for i in 0..kept.len() {
+        let (n, score) = kept[i]
+        d.nodes[n.to_u64()].scored = true
+        d.nodes[n.to_u64()].score = score
+    }
+}
+
 /// Runs the whole pipeline with Readability's retry flags.
 pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
     let d = bleedability.dom.parse(src)
@@ -31,9 +51,12 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         let g = bleedability.score.grab(mut d, flags, meta.title, byline)
         if g.article == bleedability.types.NONE { break }
         byline = g.byline.clone()
-        dir = g.dir.clone()
+        // Readability restores only body's children between attempts, so `html` and `body` keep their
+        // scores and, being initialized already, never become candidates again.
+        let kept = root_scores(d)
         let len = bleedability.arena.js_len(bleedability.arena.inner_text(d, g.article))
         let enough = len >= opts.char_threshold
+        dir = if enough { g.dir.clone() } else { g.detached_dir.clone() }
         if enough || len > best_len {
             best = d
             best_article = g.article
@@ -53,6 +76,7 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         // Every attempt starts from an unmodified prepared document.
         d = bleedability.dom.parse(src)
         bleedability.clean.prep_document(mut d)
+        restore_scores(mut d, kept)
         continue(attempt + 1)
     }
     if best_article == bleedability.types.NONE { return out }

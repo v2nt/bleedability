@@ -5,6 +5,8 @@ pub struct Grab {
     pub article: u32 = bleedability.types.NONE
     pub byline: str = ""
     pub dir: str = ""
+    /// `dir` as reported when no attempt reaches the threshold.
+    pub detached_dir: str = ""
 }
 
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
@@ -43,8 +45,9 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         bleedability.arena.append(mut d, article, wrap)
     }
 
-    let dir = direction(d, holder, top)
-    Grab { article, byline: found, dir }
+    let dir = direction(d, holder, top, false)
+    let detached_dir = direction(d, holder, top, true)
+    Grab { article, byline: found, dir, detached_dir }
 }
 
 priv fn body_of(d: bleedability.types.Doc) -> u32 {
@@ -152,7 +155,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
         }
         let tag = bleedability.arena.tag_of(d, node).to_owned()
-        if remove_title && (tag == "h1" || tag == "h2") && bleedability.heuristics.text_similarity(title, bleedability.arena.inner_text(d, node)) > 0.75 {
+        if remove_title && bleedability.heuristics.header_duplicates_title(d, node, title) {
             remove_title = false
             node = remove_and_next(mut d, node)
             continue
@@ -234,13 +237,6 @@ priv fn initialize(mut d: bleedability.types.Doc, n: u32, f: bleedability.types.
     d.nodes[n.to_u64()].scored = true
 }
 
-priv fn comma_count(s: str) -> u64 {
-    let k: u64 = 0
-    for c in s.chars() {
-        if c == 0x2c || c == 0x60c || c == 0xfe50 || c == 0xfe10 || c == 0xfe11 || c == 0x2e41 || c == 0x2e34 || c == 0x2e32 || c == 0xff0c { k += 1 }
-    }
-    k
-}
 
 priv fn score_elements(mut d: bleedability.types.Doc, f: bleedability.types.Flags, elements: Vec<u32>) -> Vec<u32> {
     let candidates: Vec<u32> = []
@@ -252,7 +248,7 @@ priv fn score_elements(mut d: bleedability.types.Doc, f: bleedability.types.Flag
         let len = bleedability.arena.js_len(text)
         if len < 25 { continue }
         let bonus = if len / 100 < 3 { len / 100 } else { 3 }
-        let points = (2 + comma_count(text) + bonus).to_f64()
+        let points = (2 + bleedability.heuristics.count_commas(text) + bonus).to_f64()
         let a = up
         let level: u64 = 0
         while a != bleedability.types.NONE && level < 5 {
@@ -388,12 +384,15 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, holder: u32, top: u32, art
     }
 }
 
-priv fn direction(d: bleedability.types.Doc, holder: u32, top: u32) -> str {
+/// `detached` is the view after a failed attempt: Readability has reset `body`'s children, which cuts
+/// the walk from a node below `body` before it reaches `body` or `html`.
+priv fn direction(d: bleedability.types.Doc, holder: u32, top: u32, detached: bool) -> str {
     if holder == bleedability.types.NONE { return "" }
     if !bleedability.arena.attr(d, holder, "dir").is_empty() { return bleedability.arena.attr(d, holder, "dir").to_owned() }
     if !bleedability.arena.attr(d, top, "dir").is_empty() { return bleedability.arena.attr(d, top, "dir").to_owned() }
     let a = bleedability.arena.parent(d, holder)
     while a != bleedability.types.NONE {
+        if detached && bleedability.arena.is_tag(d, a, "body") { break }
         if !bleedability.arena.attr(d, a, "dir").is_empty() { return bleedability.arena.attr(d, a, "dir").to_owned() }
         a = bleedability.arena.parent(d, a)
     }

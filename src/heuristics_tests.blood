@@ -39,7 +39,7 @@ test "text measures, visibility and ancestors" {
     let _ = tx(mut d, a, "  cd, ")
     bleedability.arena.set_attr(mut d, a, "href", "#x")
     assert inner_len(d, p) == bleedability.arena.js_len(bleedability.arena.inner_text(d, p))
-    assert char_count(d, p) == 1 && count_commas("a,b\u{ff0c}c") == 2
+    assert count_commas("a,b\u{ff0c}c") == 2
     assert link_density(d, p) > 0.14 && link_density(d, p) < 0.16
     assert is_phrasing(d, p) == false && is_phrasing(d, a)
     assert has_ancestor(d, a, "p", 3) && !has_ancestor(d, a, "div", 0)

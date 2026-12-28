@@ -46,3 +46,33 @@ test "reading time rounds up and counts cjk" {
     assert bleedability.extract.reading_time(s) == 2
     assert bleedability.extract.reading_time("漢字") == 1
 }
+
+test "comments split phrasing runs as they do in the DOM" {
+    let a = run("<body><div id=\"m\"><div><!--a-->Alpha text, long enough to count.<!--b-->Beta text follows it.</div></div></body>")
+    assert a.content.contains("<p>Alpha text, long enough to count.</p><p>Beta text follows it.</p>")
+}
+
+test "body is not a candidate again on a retry" {
+    let a = run("<ul class=\"hidden\"><li>\n  <li><p class=\"terms\">The opinion expressed here belongs to the author of the message.")
+    assert !a.content.contains("<ul>")
+}
+
+test "a short page only inherits dir from nodes still attached after the last retry" {
+    let a = run("<html dir=\"ltr\"><body dir=\"rtl\"><article><div><p>A short paragraph, far below the threshold, with commas, one, two.</p><p>And a second one, also short, again, and again.</p></div><p>Third, outer.</p></article></body></html>")
+    assert a.dir == ""
+}
+
+test "an end p tag breaks out of svg" {
+    let a = run("<body><svg></p>Text after a stray end tag stays readable.")
+    assert a.text_content.contains("Text after a stray end tag")
+}
+
+test "a formatting end tag cannot reach past an open table" {
+    let a = run("<body><div><p>Lead text for the page.</p><b><table><li>Item kept bold</b></div>")
+    assert a.content.contains("<b><li>Item kept bold</li></b>")
+}
+
+test "math is not phrasing content" {
+    let a = run("<body><div id=\"m\"><div><p>Lead paragraph of the page.</p></div><math><mi>x</mi></math></div></body>")
+    assert !a.content.contains("<p><math")
+}

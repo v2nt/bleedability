@@ -112,22 +112,6 @@ pub fn count_commas(s: str) -> u64 {
     k
 }
 
-/// Readability _getCharCount(e, ","): ASCII commas only.
-pub fn char_count(d: bleedability.types.Doc, root: u32) -> u64 {
-    let k: u64 = 0
-    let n = root
-    while n != bleedability.types.NONE {
-        if bleedability.arena.is_text(d, n) {
-            let t: view str = d.nodes[n.to_u64()].text
-            for i in 0..t.len() {
-                if t.byte(i) == ',' { k += 1 }
-            }
-        }
-        n = bleedability.arena.next_in(d, root, n)
-    }
-    k
-}
-
 /// Readability _getLinkDensity.
 pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 {
     let total = inner_len(d, n)
@@ -194,14 +178,16 @@ pub fn row_column_count(d: bleedability.types.Doc, table: u32) -> TableSize {
     TableSize { rows, columns }
 }
 
+// No "math": MathML names are lowercase in the DOM, so Readability's "MATH" entry never matches.
 priv fn is_phrasing_tag(tag: str) -> bool {
-    "|abbr|audio|b|bdo|br|button|cite|code|data|datalist|dfn|em|embed|i|img|input|kbd|label|mark|math|meter|noscript|object|output|progress|q|ruby|samp|script|select|small|span|strong|sub|sup|textarea|time|var|wbr|".contains("|${tag}|")
+    "|abbr|audio|b|bdo|br|button|cite|code|data|datalist|dfn|em|embed|i|img|input|kbd|label|mark|meter|noscript|object|output|progress|q|ruby|samp|script|select|small|span|strong|sub|sup|textarea|time|var|wbr|".contains("|${tag}|")
 }
 
 /// Readability _isPhrasingContent.
 pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool {
     let c = n
     while c != bleedability.types.NONE {
+        if bleedability.arena.is_comment(d, c) { return false }
         if bleedability.arena.is_text(d, c) {
             c = bleedability.arena.next_in(d, n, c)
             continue
@@ -227,6 +213,7 @@ priv fn is_blank(s: str) -> bool {
 
 /// Readability _isWhitespace (blank text or br).
 pub fn is_whitespace(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.is_comment(d, n) { return false }
     if bleedability.arena.is_text(d, n) { return is_blank(d.nodes[n.to_u64()].text) }
     bleedability.arena.is_tag(d, n, "br")
 }
@@ -376,5 +363,5 @@ pub fn text_similarity(a: str, b: str) -> f64 {
 /// Readability _headerDuplicatesTitle (used while grabbing, on each node).
 pub fn header_duplicates_title(d: bleedability.types.Doc, n: u32, title: str) -> bool {
     if !bleedability.arena.is_tag(d, n, "h1") && !bleedability.arena.is_tag(d, n, "h2") { return false }
-    text_similarity(title, bleedability.arena.text_content(d, n)) > 0.75
+    text_similarity(title, bleedability.arena.inner_text(d, n)) > 0.75
 }
