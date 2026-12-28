@@ -140,7 +140,9 @@ function generate(sums) {
 }
 
 test('formula and manifest carry the checksums of the release', () => {
-  const { status, stderr, out } = generate(allSums.join(''));
+  // The release also lists the npm package and the install scripts.
+  const others = ['bleedability-v9.8.7-npm.tgz', 'install.ps1', 'install.sh'].map((name) => `${sha256(name)}  ${name}\n`);
+  const { status, stderr, out } = generate([...allSums, ...others].join(''));
   assert.equal(status, 0, stderr);
   const formula = readFileSync(join(out, 'bleedability.rb'), 'utf8');
   for (const name of ['linux-x86_64', 'linux-arm64', 'macos-arm64']) {
