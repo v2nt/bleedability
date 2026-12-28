@@ -103,7 +103,7 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 Most of the single-page gap is Node starting up. In a Node process that is already warm, Readability takes 3.0 ms for the 756 B article and 7.1 ms for the 15 KB one, so starting this binary for each small article is slower or no faster.
 
-The first batch run took 11.4 s against 11.1 s for Node, far slower than later runs; the cause was not investigated. The binary is 1.16 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (Linux, macOS; not yet run there).
+The first batch run took 11.4 s against 11.1 s for Node, far slower than later runs; the cause was not investigated. The binary is 1.16 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux; not yet run on Linux).
 
 ## Untrusted input
 
