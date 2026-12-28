@@ -88,149 +88,107 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
     d
 }
 
-/// Before another attempt Readability reads the body again from its own HTML, and jsdom does that by the rules for
-/// a page with a doctype: a table then ends the paragraph it stands in, and what follows it is outside too.
-priv fn reread_tables(mut d: bleedability.types.Doc) {
-    let tables = bleedability.arena.by_tag(d, 0, "table")
-    for table in tables {
-        let p = bleedability.arena.parent(d, table)
-        if p == bleedability.types.NONE || !bleedability.arena.is_tag(d, p, "p") { continue }
-        let holder = bleedability.arena.parent(d, p)
-        if holder == bleedability.types.NONE { continue }
-        let after = bleedability.arena.next_sibling(d, p)
-        let c = table
-        while c != bleedability.types.NONE {
-            let next = bleedability.arena.next_sibling(d, c)
-            bleedability.arena.insert_before(mut d, holder, c, after)
-            c = next
-        }
-        // The end tag that is left over makes an empty paragraph.
-        bleedability.arena.insert_before(mut d, holder, bleedability.arena.new_element(mut d, "p"), after)
+/// Elements whose text the HTML standard writes as it is.
+priv const LITERAL: str = "|style|script|xmp|iframe|noembed|noframes|plaintext|"
+/// Elements without an end tag.
+priv const VOID: str = "|area|base|basefont|bgsound|br|col|embed|frame|hr|img|input|keygen|link|meta|param|source|track|wbr|"
+
+/// Writes `s` as the HTML standard does for `innerHTML`; `quoted` is inside an attribute.
+priv fn push_escaped(mut out: std.bytes.Bytes, s: str, quoted: bool) {
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        // A no-break space is two bytes in UTF-8, C2 A0.
+        let wide = c == 194 && i + 1 < s.len() && s.byte(i + 1) == 160
+        let name = if c == 38 { "&amp;" } else if wide { "&nbsp;" } else if c == 34 && quoted { "&quot;" } else if c == 60 && !quoted { "&lt;" } else if c == 62 && !quoted { "&gt;" } else { "" }
+        if name.is_empty() { continue }
+        out.push_str(s[from..i])
+        out.push_str(name)
+        from = if wide { i + 2 } else { i + 1 }
     }
+    out.push_str(s[from..s.len()])
 }
 
-/// Elements that keep what is in them when a paragraph inside is read again.
-priv const CLOSED: str = "|svg|math|select|textarea|iframe|object|button|audio|video|canvas|"
-/// Elements that a later text opens again after a paragraph closed them.
-priv const REOPENED: str = "|a|b|big|code|em|font|i|s|small|strike|strong|tt|u|"
-/// Elements copied for one page while paragraphs are read again, and the bytes of their attributes.
-priv const COPIES: u64 = 4096
-priv const COPIED_BYTES: u64 = 1048576
-
-/// The start and end tags in `outer`, when a paragraph stands in it and nothing but inline elements beside it.
-priv fn nested_tags(d: bleedability.types.Doc, outer: u32) -> Vec<(u32, bool)> {
-    let tags: Vec<(u32, bool)> = []
-    let found = false
-    let c = bleedability.arena.first_child(d, outer)
-    while c != bleedability.types.NONE {
-        tags.push((c, false))
+/// The `innerHTML` of `root`; of a comment only whether it says something is known.
+priv fn inner_html(d: bleedability.types.Doc, root: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    // The outermost `svg` or `math` that is open; void elements have an end tag in there.
+    let drawing = bleedability.types.NONE
+    let n = bleedability.arena.first_child(d, root)
+    while n != bleedability.types.NONE {
+        let i = n.to_u64()
         let down = bleedability.types.NONE
-        if bleedability.arena.is_element(d, c) && !bleedability.arena.is_any(d, c, CLOSED) {
-            if bleedability.arena.is_tag(d, c, "p") {
-                found = true
-            } else if !bleedability.arena.is_any(d, c, REOPENED) && !bleedability.arena.is_any(d, c, "|span|br|img|wbr|input|embed|abbr|bdi|bdo|cite|data|dfn|kbd|label|mark|q|samp|sub|sup|time|var|del|ins|noscript|script|") {
-                return []
+        if bleedability.arena.is_comment(d, n) {
+            out.push_str(if bleedability.arena.is_remark(d, n) { "<!--.-->" } else { "<!---->" })
+        } else if bleedability.arena.is_text(d, n) {
+            if bleedability.arena.is_any(d, bleedability.arena.parent(d, n), LITERAL) { out.push_str(d.nodes[i].text) } else { push_escaped(mut out, d.nodes[i].text, false) }
+        } else {
+            out.push_byte(60)
+            out.push_str(d.nodes[i].tag)
+            for k in 0..d.nodes[i].attrs.len() {
+                out.push_byte(32)
+                out.push_str(d.nodes[i].attrs[k].name)
+                out.push_str("=\"")
+                push_escaped(mut out, d.nodes[i].attrs[k].value, true)
+                out.push_byte(34)
             }
-            down = bleedability.arena.first_child(d, c)
+            out.push_byte(62)
+            if drawing == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|svg|math|") { drawing = n }
+            down = bleedability.arena.first_child(d, n)
         }
         if down != bleedability.types.NONE {
-            c = down
+            n = down
             continue
         }
-        tags.push((c, true))
-        while c != outer && bleedability.arena.next_sibling(d, c) == bleedability.types.NONE {
-            c = bleedability.arena.parent(d, c)
-            if c != outer { tags.push((c, true)) }
+        while n != root {
+            if bleedability.arena.is_element(d, n) && (drawing != bleedability.types.NONE || !bleedability.arena.is_any(d, n, VOID)) {
+                out.push_str("</")
+                out.push_str(d.nodes[n.to_u64()].tag)
+                out.push_byte(62)
+            }
+            if n == drawing { drawing = bleedability.types.NONE }
+            let next = bleedability.arena.next_sibling(d, n)
+            if next != bleedability.types.NONE {
+                n = next
+                break
+            }
+            n = bleedability.arena.parent(d, n)
         }
-        if c == outer { break }
-        c = bleedability.arena.next_sibling(d, c)
+        if n == root { break }
     }
-    if found { tags } else { [] }
+    out.to_str() ?? ""
 }
 
-/// The same second reading for a paragraph that Readability made inside `<p><font>`: its start tag ends the
-/// outer one, and the formatting around it opens again with the next text.
-priv fn reread_paragraphs(mut d: bleedability.types.Doc) {
-    let copies: u64 = 0
-    let bytes: u64 = 0
-    for outer in bleedability.arena.by_tag(d, 0, "p") {
-        let tags = nested_tags(d, outer)
-        let holder = bleedability.arena.parent(d, outer)
-        if tags.is_empty() || holder == bleedability.types.NONE { continue }
-        let after = bleedability.arena.next_sibling(d, outer)
-        // The open elements as they are now, each with the one it was in the page.
-        let open: Vec<(u32, u32)> = [(outer, outer)]
-        let again: Vec<u32> = []
-        let in_p = true
-        tags.push((outer, true))
-        for t in tags {
-            let (n, ends) = t
-            let is_p = bleedability.arena.is_tag(d, n, "p")
-            let whole = !bleedability.arena.is_element(d, n) || bleedability.arena.is_any(d, n, CLOSED)
-            if ends {
-                if whole { continue }
-                if is_p && !in_p {
-                    // The end tag that is left over makes an empty paragraph.
-                    let empty = bleedability.arena.new_element(mut d, "p")
-                    put(mut d, open, holder, after, empty)
-                    continue
-                }
-                let at = open.len()
-                while at > 0 && (if is_p { !bleedability.arena.is_tag(d, open[at - 1].0, "p") } else { open[at - 1].1 != n }) { at -= 1 }
-                if at > 0 {
-                    while open.len() >= at { let _ = open.pop() catch { NotFound => (outer, outer) } }
-                    if is_p { in_p = false }
-                }
-                if !is_p {
-                    let kept: Vec<u32> = []
-                    for k in again { if k != n { kept.push(k) } }
-                    again = kept
-                }
-                continue
-            }
-            if is_p {
-                if in_p {
-                    let more = true
-                    let closed: Vec<u32> = []
-                    while more && !open.is_empty() {
-                        let (top, was) = open.pop() catch { NotFound => (outer, outer) }
-                        if bleedability.arena.is_tag(d, top, "p") {
-                            more = false
-                        } else if bleedability.arena.is_any(d, top, REOPENED) {
-                            closed.push(was)
-                        }
-                    }
-                    // Popped from the inside out; they open again from the outside in.
-                    let next: Vec<u32> = []
-                    for i in 0..closed.len() { next.push(closed[closed.len() - 1 - i]) }
-                    for k in again { next.push(k) }
-                    again = next
-                }
-                in_p = true
-            } else if bleedability.arena.is_element(d, n) || bleedability.arena.is_text(d, n) {
-                for old in again {
-                    for i in 0..d.nodes[old.to_u64()].attrs.len() { bytes += 48 + d.nodes[old.to_u64()].attrs[i].value.len() }
-                    copies += 1
-                    if copies > COPIES || bytes > COPIED_BYTES { break }
-                    let name = bleedability.arena.tag_of(d, old).to_owned()
-                    let attrs = d.nodes[old.to_u64()].attrs.clone()
-                    let copy = bleedability.arena.new_element(mut d, name)
-                    d.nodes[copy.to_u64()].attrs = attrs
-                    put(mut d, open, holder, after, copy)
-                    open.push((copy, old))
-                }
-                again = []
-            }
-            put(mut d, open, holder, after, n)
-            if !whole { open.push((n, n)) }
-        }
+/// Before another attempt Readability reads the body again from its own HTML, and jsdom does that by the rules for
+/// a page with a doctype. A block that the preparation put into a paragraph then ends it, for example. The `html`,
+/// `head` and `body` elements stay, with their node ids.
+priv fn reread(mut d: bleedability.types.Doc, max_nodes: u64) {
+    let body = bleedability.score.body_of(d)
+    if body == bleedability.types.NONE { return }
+    // The content of a `frameset` cannot be read as that of a body.
+    let c = bleedability.arena.first_element(d, body)
+    if c != bleedability.types.NONE && bleedability.arena.is_any(d, c, "|frame|frameset|") { return }
+    let again = bleedability.dom.parse_limited("<!DOCTYPE html><body>${inner_html(d, body)}", max_nodes)
+    let from = bleedability.score.body_of(again)
+    if from == bleedability.types.NONE || (again.limits & bleedability.types.LIMIT_NODES) != 0 { return }
+    d.limits |= again.limits
+    let shift = d.nodes.len().to_u32()
+    let first = again.nodes[from.to_u64()].first
+    let last = again.nodes[from.to_u64()].last
+    for i in 0..again.nodes.len() {
+        let node = again.nodes[i].clone()
+        node.parent = if node.parent == from { body } else { moved(node.parent, shift) }
+        node.first = moved(node.first, shift)
+        node.last = moved(node.last, shift)
+        node.prev = moved(node.prev, shift)
+        node.next = moved(node.next, shift)
+        d.nodes.push(node)
     }
+    d.nodes[body.to_u64()].first = moved(first, shift)
+    d.nodes[body.to_u64()].last = moved(last, shift)
 }
 
-/// Appends `n` to the innermost open element, or puts it before `after` in `holder` when none is open.
-priv fn put(mut d: bleedability.types.Doc, open: Vec<(u32, u32)>, holder: u32, after: u32, n: u32) {
-    if open.is_empty() { bleedability.arena.insert_before(mut d, holder, n, after) } else { bleedability.arena.append(mut d, open[open.len() - 1].0, n) }
-}
+priv fn moved(n: u32, shift: u32) -> u32 { if n == bleedability.types.NONE { n } else { n + shift } }
 
 priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
     bleedability.clean.prep_document(mut d)
@@ -293,10 +251,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // Every attempt starts from an unmodified prepared document.
         d = load(src, opts, mode)
         prepare(mut d, mode)
-        if opts.tune.compat {
-            reread_tables(mut d)
-            reread_paragraphs(mut d)
-        }
+        if opts.tune.compat { reread(mut d, opts.max_nodes) }
         if !opts.tune.compat && attempt == 0 && len >= SHORT {
             // Looser rules let menus and comments into a short post that is complete already.
             let post = bleedability.score.post_len(d)

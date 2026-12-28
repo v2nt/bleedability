@@ -1062,6 +1062,32 @@ test "compat: a paragraph made inside another ends it when the page is read agai
     assert a.content.contains("Policies and returns</a><p>${long}</p>")
 }
 
+test "compat: a rule inside bold text ends the paragraph made around it when the page is read again" {
+    let line = "Fresh bread needs time, warmth, and a little patience from the baker."
+    let a = run_compat("<table id=banner><tr><td><div id=main_item><article><h2>Rye loaf</h2><section id=text>Our loaf is baked on Friday, so please order early, if you can.<br><br><b>${line}<hr>${line}</b></section><b>Price: 4 coins, with the bag</b></article></div></table>")
+    assert a.content.contains("<p><b>${line}</b></p><hr><b>${line}</b></section>")
+    assert a.text_content.contains("Rye loaf")
+    assert a.text_content.contains("Price: 4 coins")
+}
+
+test "compat: a carriage return written as a reference is a line feed when the page is read again" {
+    let a = run_compat("<div class=sidebar><p>Fresh bread needs time, warmth, and patience.&#13;</p></div>")
+    assert a.text_content.contains("patience.\n")
+    assert !a.text_content.contains("\r")
+}
+
+test "compat: a drawing with a share class stays, as its class is no text in a browser" {
+    let a = run_compat("<article>${prose("Main")}<p>Pass it on <svg class=\"icon share\" width=\"9\"><path class=\"share\"></path></svg><i class=\"share\">Share</i></p></article>")
+    assert a.content.contains("<svg width=\"9\"><path></path></svg></p>")
+    let b = run("<article>${prose("Main")}<p>Pass it on <svg class=\"icon share\" width=\"9\"><path></path></svg></p></article>")
+    assert !b.content.contains("<svg")
+}
+
+test "compat: each of two noscript images replaces what stands before it" {
+    let a = run_compat("<article>${prose("Main")}<div><img src=\"/zero.png\"><noscript><img src=\"/one.png\"></noscript><noscript><img src=\"/two.png\"></noscript></div></article>")
+    assert a.content.contains("<img src=\"/one.png\" data-old-src=\"/zero.png\"><img src=\"/two.png\" data-old-src=\"/one.png\">")
+}
+
 priv fn run_at(html: str, url: str, compat: bool) -> bleedability.types.Article {
     bleedability.extract.extract(html, bleedability.types.Options { url: url.clone(), tune: bleedability.types.Tune { compat: compat } })
 }
