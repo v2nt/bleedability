@@ -198,3 +198,9 @@ test "md header rows on hostile tables" {
     assert md(src).len() < src.len() * 2 + 300000
     assert md("<table><tr><th>a</th><th>b</th></tr>${"<tr><td rowspan=65534 colspan=1000>x</td></tr>".repeat(5000)}</table>").len() < 200000
 }
+
+test "md titles keep entities as text" {
+    assert md("<p><a href=/u title=\"A &amp;copy; B & C;\">x</a></p>") == "[x](/u \"A \\&copy; B & C;\")\n"
+    assert md("<p><img src=/i alt=\"&amp;#65;\" title=\"&amp;#65;\"></p>") == "![\\&#65;](/i \"\\&#65;\")\n"
+    assert md("<p><code><a href=/u title=\"&amp;lt;\">x</a></code></p>") == "[`x`](/u \"\\&lt;\")\n"
+}

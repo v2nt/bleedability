@@ -1591,7 +1591,9 @@ priv fn title_of(title: str) -> str {
     out.push_str(" \"")
     for i in 0..t.len() {
         let c = t.byte(i)
-        if c == 34 || c == 92 || c == 124 { out.push_byte(92) }
+        // Markdown decodes entities in titles, so an `&` that could start one is escaped.
+        let entity = c == 38 && i + 1 < t.len() && (is_alnum(t.byte(i + 1)) || t.byte(i + 1) == 35) && near_semicolon(t, i)
+        if c == 34 || c == 92 || c == 124 || entity { out.push_byte(92) }
         out.push_byte(c)
     }
     out.push_byte(34)
