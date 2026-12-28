@@ -860,6 +860,7 @@ priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, p
             if story != bleedability.types.NONE { wide = if outweighs(long, text, story, top, true) { story } else { bleedability.types.NONE } }
         }
     }
+    if wide == bleedability.types.NONE && main != bleedability.types.NONE && inner != bleedability.types.NONE && is_one_of_sections(d, long, plain, main, top) && lone_story(d, text, main, top) == bleedability.types.NONE { wide = main }
     if wide == bleedability.types.NONE && inner != bleedability.types.NONE {
         wide = entries(d, text, page, top)
         if wide != bleedability.types.NONE && !(text[wide.to_u64()] >= 500 && text[top.to_u64()] * 4 < text[wide.to_u64()]) { return top }
@@ -881,16 +882,45 @@ priv fn whole_main(mut d: bleedability.types.Doc, f: bleedability.types.Flags, p
     wide
 }
 
+/// Whether `top` holds less than half of the text of `wide` and stands, itself or in a wrapper, in a row
+/// of four or more blocks that each have a heading and text of their own.
+priv fn is_one_of_sections(d: bleedability.types.Doc, long: Vec<u64>, plain: Vec<u64>, wide: u32, top: u32) -> bool {
+    let all = plain[wide.to_u64()]
+    if all < 500 || plain[top.to_u64()] * 2 >= all || (long[top.to_u64()] >= 300 && long[top.to_u64()] * 3 >= long[wide.to_u64()] * 2) { return false }
+    let a = top
+    while a != wide {
+        a = bleedability.arena.parent(d, a)
+        let count: u64 = 0
+        let c = bleedability.arena.first_element(d, a)
+        while c != bleedability.types.NONE {
+            let tag: view str = bleedability.arena.tag_of(d, c)
+            if (tag == "div" || tag == "section") && plain[c.to_u64()] >= 60 && holds_heading(d, c) { count += 1 }
+            c = bleedability.arena.next_element(d, c)
+        }
+        if count >= 4 { return true }
+    }
+    false
+}
+
+priv fn holds_heading(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "h1") || bleedability.arena.is_tag(d, c, "h2") || bleedability.arena.is_tag(d, c, "h3") { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
 /// On a page without `main`, the smallest block with most of the page's unlinked text when the winner is
 /// a small section of it, or NONE. A winner inside the page's one post is no section of the page.
 priv fn implied_main(d: bleedability.types.Doc, long: Vec<u64>, plain: Vec<u64>, page: u32, top: u32) -> u32 {
     let all = plain[page.to_u64()]
-    if all < 500 || plain[top.to_u64()] * 4 >= all || lone_story(d, plain, page, top) != bleedability.types.NONE { return bleedability.types.NONE }
+    if all < 500 || plain[top.to_u64()] * 2 >= all || lone_story(d, plain, page, top) != bleedability.types.NONE { return bleedability.types.NONE }
     let a = top
     while a != page && plain[a.to_u64()] * 10 < all * 8 {
         a = bleedability.arena.parent(d, a)
     }
-    if outweighs(long, plain, a, top, true) { a } else { bleedability.types.NONE }
+    if outweighs(long, plain, a, top, true) || is_one_of_sections(d, long, plain, a, top) { a } else { bleedability.types.NONE }
 }
 
 /// Removes what frames a page rather than fills it: headers, menus and other blocks of mostly links
