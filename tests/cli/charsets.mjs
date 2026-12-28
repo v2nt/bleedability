@@ -1,7 +1,13 @@
 // Decodes every byte and byte pair of each legacy encoding with the binary and with Node's
 // TextDecoder. Usage: node tests/cli/charsets.mjs BIN
 import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 const bin = process.argv[2];
+const tmp = mkdtempSync(join(tmpdir(), "bleedability-charsets-"));
+process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
+const page = join(tmp, "page.html");
 const singles = ("ibm866 iso-8859-2 iso-8859-3 iso-8859-4 iso-8859-5 iso-8859-6 iso-8859-7 iso-8859-8 iso-8859-8-i " +
   "iso-8859-10 iso-8859-13 iso-8859-14 iso-8859-15 iso-8859-16 koi8-r koi8-u macintosh windows-874 windows-1250 " +
   "windows-1251 windows-1252 windows-1253 windows-1254 windows-1255 windows-1256 windows-1257 windows-1258 x-mac-cyrillic").split(" ");
@@ -30,7 +36,12 @@ for (const name of [...singles, ...pairs, "iso-2022-jp"]) {
   // A newline ends each cell, so a mistake in one cannot spill into the next.
   const body = cells.flatMap((c) => [...c, 0x0a]);
   const html = Buffer.concat([Buffer.from(`<meta charset="${name}"><title>t</title><article><pre>\nstart, `), Buffer.from(body), Buffer.from("</pre></article>")]);
-  const run = spawnSync(bin, ["--format", "text"], { input: html, maxBuffer: 1 << 27 });
+  // Stdin is a file here: on macOS, Node's `input` sometimes never ends, for any program that reads it.
+  writeFileSync(page, html);
+  const stdin = openSync(page, "r");
+  const run = spawnSync(bin, ["--format", "text"], { stdio: [stdin, "pipe", "pipe"], maxBuffer: 1 << 27, timeout: 60000 });
+  closeSync(stdin);
+  if (run.error) throw run.error;
   const clean = (s) => s.split("\n").map((l) => l.replace(/[<&]/g, "").trim());
   const got = clean(run.stdout.toString("utf8"));
   const from = got.findIndex((l) => l.startsWith("start,"));
