@@ -122,6 +122,7 @@ stress("captions", () => doc(Array.from({ length: 20000 }, (_, i) => `<div class
 stress("break-comments", () => doc("<p>x" + "<br><!-- x -->".repeat(80000) + "</p>"));
 stress("font-list", () => "<ul><li>" + "<font>".repeat(20000) + REAL + "</li></ul>");
 stress("post-footers", () => doc('<div class="post-footer">'.repeat(20000) + "by Ann Lee" + "</div>".repeat(20000)));
+stress("widgets", () => `<article>${P.repeat(8)}${'<div class="widget">'.repeat(480)}${"<b>word </b>".repeat(200000)}${"</div>".repeat(480)}</article>`);
 stress("discussions", () => doc(`<h3>9 Comments</h3><div class="slideshow">${P}</div>`.repeat(20000)));
 stress("md-nasty", () => doc("<p>" + "* _ ` [ ] ( ) # \\ ".repeat(1e5) + "</p><pre>" + "```".repeat(1e5) + "</pre>"), "md");
 

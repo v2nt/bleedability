@@ -476,7 +476,16 @@ priv fn opens_page(d: bleedability.types.Doc, node: u32) -> bool {
 priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
     let label = label_of(d, node)
     if !label.contains("widget") || bleedability.heuristics.has_any(label, NOT_PROSE) { return false }
-    !text_shorter_than(d, node, 300) && bleedability.heuristics.link_density(d, node) < 0.2
+    if text_shorter_than(d, node, 300) { return false }
+    // Each link count reads the whole block, so only the outermost of deeply nested widgets get one.
+    let outer: u64 = 0
+    let a = bleedability.arena.parent(d, node)
+    while a != bleedability.types.NONE {
+        if label_of(d, a).contains("widget") { outer += 1 }
+        if outer == 16 { return false }
+        a = bleedability.arena.parent(d, a)
+    }
+    bleedability.heuristics.link_density(d, node) < 0.2
 }
 
 /// The removal test of _cleanConditionally, after the table and code exemptions.
