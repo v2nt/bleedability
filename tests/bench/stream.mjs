@@ -47,6 +47,7 @@ export const open = (bin, args = []) => {
         child.stdin.write(`${body.length} ${url} ${charset}\n`);
         child.stdin.write(body);
       }),
-    close: () => child.stdin.end(),
+    // Resolves when the process has ended, so its file can be deleted.
+    close: () => new Promise((done) => { child.once("close", done); child.stdin.end(); }),
   };
 };

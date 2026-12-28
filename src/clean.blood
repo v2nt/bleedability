@@ -15,7 +15,7 @@ priv fn elements(d: bleedability.types.Doc, root: u32, tags: str) -> Vec<u32> {
     let out: Vec<u32> = []
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && tags.contains("|${bleedability.arena.tag_of(d, n)}|") { out.push(n) }
+        if bleedability.arena.is_any(d, n, tags) { out.push(n) }
         n = bleedability.arena.next_in(d, root, n)
     }
     out
@@ -109,7 +109,7 @@ priv fn skip_blank(d: bleedability.types.Doc, start: u32) -> u32 {
 priv fn holds_block(d: bleedability.types.Doc, n: u32) -> bool {
     let c = bleedability.arena.first_element(d, n)
     while c != bleedability.types.NONE {
-        if "|blockquote|div|ul|ol|table|pre|".contains("|${bleedability.arena.tag_of(d, c)}|") { return true }
+        if bleedability.arena.listed("|blockquote|div|ul|ol|table|pre|", bleedability.arena.tag_of(d, c)) { return true }
         c = bleedability.arena.next_element(d, c)
     }
     false
@@ -177,8 +177,8 @@ priv fn clean_styles(mut d: bleedability.types.Doc, root: u32) {
             continue
         }
         if bleedability.arena.is_element(d, n) {
-            let sized = "|table|th|td|hr|pre|".contains("|${bleedability.arena.tag_of(d, n)}|")
-            d.nodes[n.to_u64()].attrs.retain({ a => !"|align|background|bgcolor|border|cellpadding|cellspacing|frame|hspace|rules|style|valign|vspace|".contains("|${a.name}|") && !(sized && (a.name == "width" || a.name == "height")) })
+            let sized = bleedability.arena.listed("|table|th|td|hr|pre|", bleedability.arena.tag_of(d, n))
+            d.nodes[n.to_u64()].attrs.retain({ a => !bleedability.arena.listed("|align|background|bgcolor|border|cellpadding|cellspacing|frame|hspace|rules|style|valign|vspace|", a.name) && !(sized && (a.name == "width" || a.name == "height")) })
         }
         n = bleedability.arena.next_in(d, root, n)
     }
@@ -187,24 +187,21 @@ priv fn clean_styles(mut d: bleedability.types.Doc, root: u32) {
 priv fn has_any_descendant(d: bleedability.types.Doc, root: u32, tags: str) -> bool {
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && tags.contains("|${bleedability.arena.tag_of(d, n)}|") { return true }
+        if bleedability.arena.is_any(d, n, tags) { return true }
         n = bleedability.arena.next_in(d, root, n)
     }
     false
 }
 
 /// The data-table verdict of _markDataTables for one table.
-priv fn is_data_table(d: bleedability.types.Doc, table: u32) -> bool {
+priv fn is_data_table(d: bleedability.types.Doc, t: Table) -> bool {
+    let table = t.node
     if bleedability.arena.attr(d, table, "role") == "presentation" { return false }
     if bleedability.arena.attr(d, table, "datatable") == "0" { return false }
     if bleedability.arena.attr(d, table, "summary") != "" { return true }
-    let n = bleedability.arena.next_in(d, table, table)
-    while n != bleedability.types.NONE && !bleedability.arena.is_tag(d, n, "caption") {
-        n = bleedability.arena.next_in(d, table, n)
-    }
-    if n != bleedability.types.NONE && bleedability.arena.first_child(d, n) != bleedability.types.NONE { return true }
-    if has_any_descendant(d, table, "|col|colgroup|tfoot|thead|th|") { return true }
-    if has_any_descendant(d, table, "|table|") { return false }
+    if t.caption != bleedability.types.NONE && bleedability.arena.first_child(d, t.caption) != bleedability.types.NONE { return true }
+    if t.has_parts { return true }
+    if t.has_table { return false }
     let size = bleedability.heuristics.row_column_count(d, table)
     if size.columns == 1 || size.rows == 1 { return false }
     if size.rows >= 10 || size.columns > 4 { return true }
@@ -212,10 +209,60 @@ priv fn is_data_table(d: bleedability.types.Doc, table: u32) -> bool {
 }
 
 /// Readability _markDataTables.
+priv struct Table {
+    node: u32
+    /// Index of the enclosing table; `NO_TABLE` without one.
+    up: u64
+    /// First caption inside in document order, and its place in that order.
+    caption: u32
+    caption_at: u64
+    has_parts: bool = false
+    has_table: bool = false
+}
+priv const NO_TABLE: u64 = 0xFFFFFFFFFFFFFFFF
+
 priv fn mark_data_tables(mut d: bleedability.types.Doc, root: u32) {
-    for table in elements(d, root, "|table|") {
-        let data = is_data_table(d, table)
-        d.nodes[table.to_u64()].data_table = data
+    // One walk notes what each table holds directly; nested tables then pass it outwards.
+    let tables: Vec<Table> = []
+    let near: Vec<u64> = []
+    for i in 0..d.nodes.len() { near.push(NO_TABLE) }
+    let at: u64 = 0
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        at += 1
+        let owner = near[bleedability.arena.parent(d, n).to_u64()]
+        near[n.to_u64()] = owner
+        if bleedability.arena.is_tag(d, n, "table") {
+            if owner != NO_TABLE { tables[owner].has_table = true }
+            near[n.to_u64()] = tables.len()
+            tables.push(Table { node: n, up: owner, caption: bleedability.types.NONE, caption_at: 0 })
+        } else if owner != NO_TABLE {
+            if bleedability.arena.is_tag(d, n, "caption") {
+                if tables[owner].caption == bleedability.types.NONE {
+                    tables[owner].caption = n
+                    tables[owner].caption_at = at
+                }
+            } else if bleedability.arena.is_any(d, n, "|col|colgroup|tfoot|thead|th|") {
+                tables[owner].has_parts = true
+            }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    let k = tables.len()
+    while k > 0 {
+        k -= 1
+        let up = tables[k].up
+        if up != NO_TABLE {
+            if tables[k].has_parts { tables[up].has_parts = true }
+            let caption = tables[k].caption
+            let place = tables[k].caption_at
+            if caption != bleedability.types.NONE && (tables[up].caption == bleedability.types.NONE || place < tables[up].caption_at) {
+                tables[up].caption = caption
+                tables[up].caption_at = place
+            }
+        }
+        let data = is_data_table(d, tables[k])
+        d.nodes[tables[k].node.to_u64()].data_table = data
     }
 }
 
@@ -366,16 +413,6 @@ priv fn comma_count_reaches(d: bleedability.types.Doc, root: u32, limit: u64) ->
     false
 }
 
-priv fn count_tag(d: bleedability.types.Doc, root: u32, tag: str) -> u64 {
-    let k: u64 = 0
-    let n = bleedability.arena.next_in(d, root, root)
-    while n != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, n, tag) { k += 1 }
-        n = bleedability.arena.next_in(d, root, n)
-    }
-    k
-}
-
 /// REGEXPS.adWords or REGEXPS.loadingWords over the whole inner text.
 priv fn is_ad_or_loading(text: str) -> bool {
     let t = bleedability.heuristics.lower(text)
@@ -440,30 +477,23 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }
-    let length = bleedability.heuristics.inner_len(d, node)
-    let is_list = tag == "ul" || tag == "ol"
-    if !is_list && length > 0 {
-        let listed: u64 = 0
-        for list in elements(d, node, "|ul|ol|") {
-            listed += bleedability.heuristics.inner_len(d, list)
-        }
-        is_list = listed.to_f64() / length.to_f64() > 0.9
-    }
-    let p = count_tag(d, node, "p")
-    let img = count_tag(d, node, "img")
-    let lis = count_tag(d, node, "li")
+    let seen = bleedability.heuristics.survey(d, node)
+    let length = seen.length
+    let is_list = tag == "ul" || tag == "ol" || (length > 0 && seen.lists.to_f64() / length.to_f64() > 0.9)
+    let p = seen.p
+    let img = seen.img
+    let lis = seen.li
     let li = lis.to_i64() - 100
-    let input = count_tag(d, node, "input")
-    let heading_density = bleedability.heuristics.text_density(d, node, "|h1|h2|h3|h4|h5|h6|")
-    let embeds: u64 = 0
-    for e in elements(d, node, "|object|embed|iframe|") {
+    let input = seen.input
+    let heading_density = if length > 0 { seen.headings.to_f64() / length.to_f64() } else { 0.0 }
+    let embeds = seen.embeds.len()
+    for e in seen.embeds {
         if is_allowed_embed(d, e) { return false }
-        embeds += 1
     }
     // The longest ad or loading word is well under 40 UTF-16 units.
     if length > 0 && length < 40 && is_ad_or_loading(bleedability.arena.inner_text(d, node)) { return true }
-    let link_density = bleedability.heuristics.link_density(d, node)
-    let text_density = bleedability.heuristics.text_density(d, node, "|span|li|td|blockquote|dl|div|img|ol|p|pre|table|ul|")
+    let link_density = seen.link_density
+    let text_density = if length > 0 { seen.texts.to_f64() / length.to_f64() } else { 0.0 }
     let figure_child = bleedability.heuristics.has_ancestor(d, node, "figure", 3)
     let remove = (!figure_child && img > 1 && p.to_f64() / img.to_f64() < 0.5) || (!is_list && li > p.to_i64()) || input > p / 3 || (!is_list && !figure_child && heading_density < 0.9 && length < 25 && (img == 0 || img > 2) && link_density > 0.0) || (!is_list && weight < 25.0 && link_density > 0.2 + d.tune.link_density_modifier) || (weight >= 25.0 && link_density > 0.5 + d.tune.link_density_modifier) || (embeds == 1 && length < 75) || embeds > 1 || (img == 0 && text_density == 0.0)
     if is_list && remove {
@@ -578,7 +608,7 @@ priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|m
 priv const SMALL: u64 = 64
 
 priv fn is_heading(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_element(d, n) && HEADINGS.contains("|${bleedability.arena.tag_of(d, n)}|")
+    bleedability.arena.is_any(d, n, HEADINGS)
 }
 
 /// Inside a modal dialog, which repeats pictures for an overlay the reader never opens.
@@ -712,12 +742,12 @@ priv fn drop_comment_links(mut d: bleedability.types.Doc, article: u32) {
         let cur = a
         let p = bleedability.arena.parent(d, a)
         let length = bleedability.heuristics.inner_len(d, a)
-        while p != article && p != bleedability.types.NONE && "|p|div|span|li|strong|em|".contains("|${bleedability.arena.tag_of(d, p)}|") && text_shorter_than(d, p, length + 1) {
+        while p != article && p != bleedability.types.NONE && bleedability.arena.listed("|p|div|span|li|strong|em|", bleedability.arena.tag_of(d, p)) && text_shorter_than(d, p, length + 1) {
             cur = p
             p = bleedability.arena.parent(d, p)
         }
-        let alone = cur == a && "|header|div|section|".contains("|${bleedability.arena.tag_of(d, p)}|") && !has_direct_text(d, p)
-        if alone || "|p|div|li|".contains("|${bleedability.arena.tag_of(d, cur)}|") { bleedability.arena.detach(mut d, cur) }
+        let alone = cur == a && bleedability.arena.listed("|header|div|section|", bleedability.arena.tag_of(d, p)) && !has_direct_text(d, p)
+        if alone || bleedability.arena.listed("|p|div|li|", bleedability.arena.tag_of(d, cur)) { bleedability.arena.detach(mut d, cur) }
     }
 }
 
@@ -726,7 +756,7 @@ priv fn drop_title_paragraph(mut d: bleedability.types.Doc, article: u32, title:
     if title.len() < 10 { return }
     let n = bleedability.arena.next_in(d, article, article)
     while n != bleedability.types.NONE && !(bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim() != "") {
-        if "|img|video|iframe|".contains("|${bleedability.arena.tag_of(d, n)}|") && bleedability.arena.is_element(d, n) { return }
+        if bleedability.arena.listed("|img|video|iframe|", bleedability.arena.tag_of(d, n)) && bleedability.arena.is_element(d, n) { return }
         n = bleedability.arena.next_in(d, article, n)
     }
     let bold = false
@@ -944,7 +974,7 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
         let block = bleedability.types.NONE
         let up: u64 = 0
         while p != article && p != bleedability.types.NONE && up < 3 && text_shorter_than(d, p, 300) {
-            if "|div|form|section|aside|".contains("|${bleedability.arena.tag_of(d, p)}|") && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
+            if bleedability.arena.listed("|div|form|section|aside|", bleedability.arena.tag_of(d, p)) && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
             up += 1
             p = bleedability.arena.parent(d, p)
         }
@@ -976,7 +1006,7 @@ priv fn is_figure_only(d: bleedability.types.Doc, root: u32, max_links: u64) -> 
         if bleedability.arena.is_tag(d, n, "figure") || (bleedability.arena.is_tag(d, n, "picture") && !bleedability.heuristics.has_ancestor(d, n, "figure", 3)) { figures += 1 }
         if bleedability.arena.is_tag(d, n, "img") { images += 1 }
         if bleedability.arena.is_tag(d, n, "a") { links += 1 }
-        if bleedability.arena.is_element(d, n) && "|input|iframe|embed|object|".contains("|${bleedability.arena.tag_of(d, n)}|") { return false }
+        if bleedability.arena.is_any(d, n, "|input|iframe|embed|object|") { return false }
         n = bleedability.arena.next_in(d, root, n)
     }
     figures + captions > 0 && images > 0 && images >= figures && links <= max_links
@@ -1030,7 +1060,7 @@ priv fn retag_orphan_parts(mut d: bleedability.types.Doc, article: u32) {
     while n != bleedability.types.NONE {
         let under = n != article && (inside.get_cloned(bleedability.arena.parent(d, n).to_u64()) ?? false)
         inside[n.to_u64()] = under || bleedability.arena.is_tag(d, n, "table")
-        if !under && bleedability.arena.is_element(d, n) && "|caption|thead|tbody|tfoot|tr|td|th|".contains("|${bleedability.arena.tag_of(d, n)}|") {
+        if !under && bleedability.arena.is_any(d, n, "|caption|thead|tbody|tfoot|tr|td|th|") {
             bleedability.arena.set_tag(mut d, n, "div")
         }
         n = bleedability.arena.next_in(d, article, n)
@@ -1283,10 +1313,34 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) -> Vec<(str
     let lost: Vec<(str, u32)> = []
     // Where the ids lost in the wrapper chain being collapsed start.
     let chain: u64 = 0
+    // Per subtree: holds text, and how many `br` and `hr`. The loop only drops or unwraps nodes it
+    // has reached, which leaves the subtrees of all later nodes as they were.
+    let solid: Vec<bool> = []
+    let breaks: Vec<u64> = []
+    let zero: u64 = 0
+    for i in 0..d.nodes.len() {
+        solid.push(false)
+        breaks.push(zero)
+    }
+    let order: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        order.push(n)
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    let k = order.len()
+    while k > 0 {
+        k -= 1
+        let c = order[k].to_u64()
+        let up = bleedability.arena.parent(d, order[k]).to_u64()
+        if solid[c] || (bleedability.arena.is_text(d, order[k]) && !bleedability.heuristics.is_blank(d.nodes[c].text)) { solid[up] = true }
+        breaks[up] += breaks[c]
+        if bleedability.arena.is_tag(d, order[k], "br") || bleedability.arena.is_tag(d, order[k], "hr") { breaks[up] += 1 }
+    }
     let node = bleedability.arena.next_in(d, article, article)
     while node != bleedability.types.NONE {
         if (bleedability.arena.is_tag(d, node, "div") || bleedability.arena.is_tag(d, node, "section")) && !bleedability.arena.attr(d, node, "id").starts_with("readability") {
-            if bleedability.heuristics.is_empty_element(d, node) {
+            if !solid[node.to_u64()] && bleedability.arena.element_count(d, node) == breaks[node.to_u64()] {
                 let next = bleedability.arena.next_skip(d, article, node)
                 bleedability.arena.detach(mut d, node)
                 node = next
@@ -1427,7 +1481,7 @@ priv fn is_bare(d: bleedability.types.Doc, root: u32) -> bool {
             continue
         }
         if bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim() != "" { return false }
-        if bleedability.arena.is_element(d, n) && "|video|audio|iframe|embed|object|math|canvas|table|".contains("|${bleedability.arena.tag_of(d, n)}|") { return false }
+        if bleedability.arena.is_any(d, n, "|video|audio|iframe|embed|object|math|canvas|table|") { return false }
         n = bleedability.arena.next_in(d, root, n)
     }
     true
@@ -1543,7 +1597,7 @@ priv fn link_embeds(mut d: bleedability.types.Doc, article: u32) {
         let text = bleedability.arena.new_text(mut d, label)
         bleedability.arena.append(mut d, n, text)
         let up = bleedability.arena.parent(d, n)
-        if up == article || "|div|section|article|main|blockquote|figure|".contains("|${bleedability.arena.tag_of(d, up)}|") {
+        if up == article || bleedability.arena.listed("|div|section|article|main|blockquote|figure|", bleedability.arena.tag_of(d, up)) {
             let p = bleedability.arena.new_element(mut d, "p")
             bleedability.arena.replace(mut d, n, p)
             bleedability.arena.append(mut d, p, n)
@@ -1616,11 +1670,11 @@ priv fn index_of(ids: Vec<str>, id: str) -> u64 {
 
 /// Something a reader sees: media or text of the article, or removed text longer than a mark like "¶".
 priv fn is_landmark(d: bleedability.types.Doc, n: u32, kept: bool) -> bool {
-    if bleedability.arena.is_element(d, n) { return kept && MEDIA.contains("|${bleedability.arena.tag_of(d, n)}|") }
+    if bleedability.arena.is_element(d, n) { return kept && bleedability.arena.listed(MEDIA, bleedability.arena.tag_of(d, n)) }
     if bleedability.heuristics.is_whitespace(d, n) { return false }
     if kept { return true }
     let up = bleedability.arena.parent(d, n)
-    if up != bleedability.types.NONE && "|script|style|noscript|template|title|".contains("|${bleedability.arena.tag_of(d, up)}|") { return false }
+    if up != bleedability.types.NONE && bleedability.arena.listed("|script|style|noscript|template|title|", bleedability.arena.tag_of(d, up)) { return false }
     bleedability.arena.js_len(d.nodes[n.to_u64()].text.trim()) > 2
 }
 
@@ -1630,7 +1684,7 @@ priv fn landing(d: bleedability.types.Doc, t: u32, next: Vec<u32>) -> u32 {
     let top = t
     let depth: u64 = 0
     loop {
-        if depth >= SMALL || "|nav|aside|footer|script|style|noscript|template|svg|head|".contains("|${bleedability.arena.tag_of(d, top)}|") { return bleedability.types.NONE }
+        if depth >= SMALL || bleedability.arena.listed("|nav|aside|footer|script|style|noscript|template|svg|head|", bleedability.arena.tag_of(d, top)) { return bleedability.types.NONE }
         let up = bleedability.arena.parent(d, top)
         if up == bleedability.types.NONE || up == 0 { break }
         top = up
@@ -1689,7 +1743,7 @@ priv fn place_id(mut d: bleedability.types.Doc, article: u32, at: u32, id: str) 
     while e != article && e != bleedability.types.NONE && depth < 8 {
         if bleedability.arena.attr(d, e, "id") == "" {
             found = e
-            if !INLINE.contains("|${bleedability.arena.tag_of(d, e)}|") { break }
+            if !bleedability.arena.listed(INLINE, bleedability.arena.tag_of(d, e)) { break }
         } else if bleedability.arena.attr(d, e, "id").starts_with("readability") { break }
         if has_content_before(d, e) { break }
         e = bleedability.arena.parent(d, e)

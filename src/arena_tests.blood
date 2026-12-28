@@ -25,3 +25,10 @@ test "spaced text separates blocks but not inline elements" {
     let words = bleedability.arena.normalize(bleedability.arena.spaced_text(d, bleedability.arena.by_tag(d, 0, "div")[0]))
     assert words == "ab c d e"
 }
+
+test "normalize collapses every kind of white space and nothing else" {
+    assert bleedability.arena.normalize("  a  b\n\tc ") == "a b c"
+    assert bleedability.arena.normalize("\u{a0}a\u{a0}\u{2003}b\u{3000}\u{feff}") == "a b"
+    assert bleedability.arena.normalize("a\u{200b}b \u{e9}\u{1f600}") == "a\u{200b}b \u{e9}\u{1f600}"
+    assert bleedability.arena.normalize(" \u{a0}\n") == "" && bleedability.arena.normalize("") == ""
+}

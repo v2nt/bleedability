@@ -130,3 +130,62 @@ test "caller video hosts match the URL's host name only" {
     assert !bleedability.heuristics.is_video_for(d, "https://evil.test/?u=https://media.example/v")
     assert !bleedability.heuristics.is_video_for(d, "https://evil.test//media.example/v")
 }
+
+test "word lists match like the regular expressions they stand for" {
+    assert has_any("post share-bar", "nav|share") && !has_any("post shar", "nav|share")
+    assert has_any("x", "") && has_any("x", "nav|") && !has_any("", "nav")
+    // A node without class and id gives a lone space.
+    assert !has_any(" ", "nav|share") && has_any(" ", "nav| ")
+    assert has_any("sshare", "share") && has_any("caf\u{e9}", "\u{e9}")
+    assert lower("ABC \u{c9}x-Z") == "abc \u{c9}x-z" && lower("abc") == "abc" && lower("") == ""
+}
+
+/// Length of the trimmed text with single spaces, straight from its definition.
+priv fn plain_len(d: bleedability.types.Doc, n: u32) -> u64 {
+    bleedability.arena.js_len(bleedability.arena.normalize(bleedability.arena.inner_text(d, n)))
+}
+
+test "one walk measures what separate walks do" {
+    let tags = ["div", "a", "ul", "li", "h2", "p", "b", "img", "input", "iframe", "table", "td"]
+    let texts = [" ", "ab", " ab ", "\u{a0}", "x\u{a0} y", "\u{1f600}, z", "\u{3000}w", "\n"]
+    let seed: u64 = 7
+    for round in 0..60 {
+        let d = bleedability.arena.new_doc()
+        let nodes: Vec<u32> = [el(mut d, 0, "div")]
+        for i in 0..40 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            let up = nodes[(seed / 64) % nodes.len()]
+            if (seed / 7) % 3 == 0 {
+                let _ = tx(mut d, up, texts[(seed / 512) % texts.len()])
+            } else {
+                let n = el(mut d, up, tags[(seed / 512) % tags.len()])
+                if (seed / 16384) % 2 == 0 { bleedability.arena.set_attr(mut d, n, "href", "#x") }
+                nodes.push(n)
+            }
+        }
+        for n in nodes {
+            let s = survey(d, n)
+            assert s.length == plain_len(d, n) && s.length == inner_len(d, n)
+            let links = 0.0
+            let lists: u64 = 0
+            let headings: u64 = 0
+            let texts_len: u64 = 0
+            let c = bleedability.arena.next_in(d, n, n)
+            while c != bleedability.types.NONE {
+                let len = plain_len(d, c)
+                let tag = d.nodes[c.to_u64()].tag.clone()
+                if tag == "a" { links += len.to_f64() * (if bleedability.arena.has_attr(d, c, "href") { 0.3 } else { 1.0 }) }
+                if tag == "ul" { lists += len }
+                if tag == "h2" { headings += len }
+                if bleedability.arena.listed("|div|ul|li|p|img|table|td|", tag) { texts_len += len }
+                c = bleedability.arena.next_in(d, n, c)
+            }
+            assert s.lists == lists && s.headings == headings && s.texts == texts_len
+            assert s.link_density == (if s.length == 0 { 0.0 } else { links / s.length.to_f64() })
+            assert s.link_density == link_density(d, n)
+            assert s.li == bleedability.arena.by_tag(d, n, "li").len() && s.p == bleedability.arena.by_tag(d, n, "p").len()
+            assert s.img == bleedability.arena.by_tag(d, n, "img").len() && s.input == bleedability.arena.by_tag(d, n, "input").len()
+            assert s.embeds.len() == bleedability.arena.by_tag(d, n, "iframe").len()
+        }
+    }
+}

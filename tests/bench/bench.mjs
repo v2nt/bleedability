@@ -118,20 +118,23 @@ try {
     }
     small.push([`${Buffer.byteLength(html)} bytes, bleedability, warm --stream`, { warm }]);
   }
-  stream.close();
+  await stream.close();
   table("Small articles", small);
 
   const count = fs.readdirSync(corpus).length;
-  const nativeBatch = ["--dir", corpus, "--out", path.join(work, "out-native"), "--format", "text", "--url", URL_BASE];
-  const nodeBatch = [nodeScript, "--dir", corpus, "--out", path.join(work, "out-node"), "--url", URL_BASE];
+  // A new output folder for every run: replacing files takes a slower path than creating them.
+  let batches = 0;
+  const output = () => path.join(work, `out-${(batches += 1)}`);
+  const nativeBatch = () => ["--dir", corpus, "--out", output(), "--format", "text", "--url", URL_BASE];
+  const nodeBatch = () => [nodeScript, "--dir", corpus, "--out", output(), "--url", URL_BASE];
   table(`Batch of ${count} pages, one process`, [
-    ["bleedability", coldWarm(() => run(exe, nativeBatch), corpusRuns)],
-    ["node", coldWarm(() => run(process.execPath, nodeBatch), corpusRuns)],
+    ["bleedability", coldWarm(() => run(exe, nativeBatch()), corpusRuns)],
+    ["node", coldWarm(() => run(process.execPath, nodeBatch()), corpusRuns)],
   ]);
 
   lines.push("", "## Peak resident memory", "", "| Case | bleedability KiB | node KiB |", "|:---|---:|---:|");
   lines.push(`| One page (${page}) | ${peak(exe, native(single))} | ${peak(process.execPath, node(single))} |`);
-  lines.push(`| Batch of ${count} pages | ${peak(exe, nativeBatch)} | ${peak(process.execPath, nodeBatch)} |`);
+  lines.push(`| Batch of ${count} pages | ${peak(exe, nativeBatch())} | ${peak(process.execPath, nodeBatch())} |`);
 
   const header = [
     "# Benchmark results",

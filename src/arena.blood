@@ -49,6 +49,28 @@ pub fn is_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element && d.nodes[n.to_u64()].tag == tag
 }
 
+/// Whether `word` is in `tags`, a list delimited by `|` on both ends (`|a|b|`).
+pub fn listed(tags: str, word: view str) -> bool {
+    let t: [u8] = tags
+    let w: [u8] = word
+    let n = w.len()
+    let i: u64 = 0
+    while i + n + 1 < t.len() {
+        if t[i] == '|' && t[i + n + 1] == '|' {
+            let k: u64 = 0
+            while k < n && t[i + 1 + k] == w[k] { k += 1 }
+            if k == n { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+/// Whether `n` is an element whose tag is in `tags` (`|a|b|`).
+pub fn is_any(d: bleedability.types.Doc, n: u32, tags: str) -> bool {
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element && listed(tags, d.nodes[n.to_u64()].tag)
+}
+
 pub fn tag_of(d: bleedability.types.Doc, n: u32) -> view str {
     d.nodes[n.to_u64()].tag
 }
@@ -233,30 +255,43 @@ pub fn is_space(c: u32) -> bool {
 
 /// Trims JavaScript whitespace, then collapses runs of two or more to one space (Readability `_getInnerText`).
 pub fn normalize(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
+    let t: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(t.len())
+    // Characters of white space just passed, where they start and where the unwritten rest starts.
     let run: u64 = 0
-    let at: u64 = 0
     let start: u64 = 0
-    for c in s.chars() {
-        let w: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t[i]
+        let c = b.to_u32()
+        let w: u64 = 1
+        if b >= 0xf0 {
+            c = 0x10000
+            w = 4
+        } else if b >= 0xe0 {
+            c = (c & 15) * 4096 + (t[i + 1] & 63).to_u32() * 64 + (t[i + 2] & 63).to_u32()
+            w = 3
+        } else if b >= 0x80 {
+            c = (c & 31) * 64 + (t[i + 1] & 63).to_u32()
+            w = 2
+        }
         if is_space(c) {
-            if run == 0 { start = at }
+            if run == 0 { start = i }
             run += 1
-        } else {
-            if run > 0 && !out.is_empty() {
-                if run == 1 {
-                    let gap: view str = s[start..at]
-                    out.push_str(gap)
-                } else {
-                    out.push_byte(' ')
-                }
+        } else if run > 0 {
+            if start == 0 {
+                from = i
+            } else if run > 1 {
+                out.push_bytes(t[from..start])
+                out.push_byte(' ')
+                from = i
             }
             run = 0
-            let piece: view str = s[at..at + w]
-            out.push_str(piece)
         }
-        at += w
+        i += w
     }
+    out.push_bytes(t[from..if run > 0 { std.num.max(start, from) } else { t.len() }])
     out.to_str() ?? ""
 }
 
@@ -266,8 +301,9 @@ pub fn inner_text(d: bleedability.types.Doc, root: u32) -> str { normalize(text_
 /// Length in UTF-16 code units, as JavaScript's `.length` counts.
 pub fn js_len(s: str) -> u64 {
     let k: u64 = 0
-    for i in 0..s.len() {
-        let b = s.byte(i)
+    let t: [u8] = s
+    for i in 0..t.len() {
+        let b = t[i]
         if b < 0x80 || b >= 0xc0 { k += 1 }
         if b >= 0xf0 { k += 1 }
     }

@@ -8,3 +8,26 @@ test "first_duplicate_attribute_wins" {
     assert(t.attrs[0].value == "1")
     assert(t.attrs[2].value == "&")
 }
+
+test "the first of many duplicate attributes wins" {
+    // Few and many attributes are compared in different ways.
+    for size in [3u64, 16, 17, 40] {
+        let page = "<a"
+        for round in ["first", "again"] {
+            for i in 0..size { page.push(" k$i=$round") }
+        }
+        page.push(">")
+        let x = bleedability.tokenizer.lexer(page)
+        let t = bleedability.tokenizer.next(mut x, false)
+        assert t.attrs.len() == size
+        for i in 0..size { assert t.attrs[i].name == "k$i" && t.attrs[i].value == "first" }
+    }
+}
+
+test "script content ends only at its own end tag" {
+    for body in ["a<b", "x</scriptx>", "<!-- <script> </script> -->", "<", "</", "<<!--"] {
+        let x = bleedability.tokenizer.lexer("$body</script >rest")
+        let t = bleedability.tokenizer.raw_text(mut x, "script", false)
+        assert t == body
+    }
+}
