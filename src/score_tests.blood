@@ -340,3 +340,42 @@ test "posts marked as comments in schema.org terms are the replies of a thread" 
     let got = full("<div id=\"wrap\"><h1>A topic</h1><div class=\"topic\"><p>Openingpost ${sentence(5)}</p><p>${sentence(3)}</p></div>$posts</div>", false)
     assert got.contains("Openingpost") && got.contains("Reply0 ") && got.contains("Reply11 ")
 }
+
+/// An issue tracker's page: the opening post and the replies in blocks of one kind, among events and labels.
+priv fn issue_page(post: str, replies: u64) -> str {
+    let list = ""
+    for i in 0..replies {
+        list = "${list}<li class=\"event\"><div class=\"tag-row\">someone added a label and moved this to another board</div></li><li class=\"entry-row\"><div class=\"issue-comment\"><div class=\"who\"><a href=\"/u\">user$i</a></div><task-body><table><tr><td class=\"md-text\"><p>Reply$i works for me, and the last release has it as well.</p></td></tr></table></task-body></div></li>"
+    }
+    let side = "<div class=\"side\"><div>Nobody is assigned to this yet</div><div>No milestone was set for this one</div></div>"
+    "<div class=\"app\"><header><a href=\"/\">Tracker</a></header><main><div class=\"content\"><div class=\"headerRow\"><div class=\"commentBorder\"><table><tr><td class=\"md-text\">${post}</td></tr></table></div></div><div class=\"comments-container\"><ol>${list}</ol></div><div class=\"join\">Sign up for free to join this conversation. Already have an account? Sign in to comment on it.</div></div>${side}</main></div>"
+}
+
+test "an issue keeps its opening post, with many short replies, a few or a long one" {
+    for replies in [30u64, 6, 2] {
+        let got = full(issue_page("<p>Openingpost ${sentence(3)}</p><p>${sentence(2)}</p>", replies), false)
+        assert got.contains("Openingpost") && got.contains("Reply0 ") && got.contains("Reply1 ")
+    }
+    // An opening post that is mostly a link, in a wrapper named after a header.
+    let linked = full(issue_page("<p>Openingpost is broken.</p><p><a href=\"/a\">${sentence(2)}</a></p>", 30), false)
+    assert linked.contains("Openingpost") && linked.contains("Reply29 ")
+}
+
+test "comments in blocks of a kind the article does not use still go" {
+    let notes = ""
+    for i in 0..3 {
+        notes = "${notes}<div class=\"comment\"><div class=\"comment-text\"><p>Reply$i ${sentence(2)}</p></div></div>"
+    }
+    let got = full("<div id=\"wrap\"><div class=\"text\"><p>Openingpost ${sentence(8)}</p><p>${sentence(8)}</p></div><div class=\"comments\">$notes</div></div>", false)
+    assert got.contains("Openingpost") && !got.contains("Reply1 ")
+}
+
+test "scraps around an emptied main text do not end the search" {
+    let cards = ""
+    for i in 0..12 {
+        cards = "${cards}<div class=\"item\"><a href=\"/c$i\"><div class=\"right\"><h3>Card number $i</h3><div class=\"text\"><p>Cardmarker$i ${sentence(6)}</p></div></div></a></div>"
+    }
+    let lead = "<div id=\"drop\"><div class=\"block\"><p>Somewhere Street 7, Room 200</p></div></div><div class=\"bg\"><div class=\"view\"><p>Leadmarker ${sentence(9)}</p></div></div>"
+    let got = full("<div class=\"canvas\"><div class=\"layout\">$lead<main role=\"main\"><div class=\"content\">$cards</div></main></div></div>", false)
+    assert got.contains("Cardmarker0 ") && got.contains("Cardmarker11 ")
+}
