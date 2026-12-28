@@ -911,6 +911,19 @@ priv fn holds_heading(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
+/// Lists hold more than half of the text of `wide` outside `top`: teasers and tables around a
+/// short article rather than more of it.
+priv fn is_amid_lists(d: bleedability.types.Doc, plain: Vec<u64>, wide: u32, top: u32) -> bool {
+    let listed: u64 = 0
+    let n = bleedability.arena.next_in(d, wide, wide)
+    while n != bleedability.types.NONE {
+        let list = bleedability.arena.is_any(d, n, "|ul|ol|")
+        if list { listed += plain[n.to_u64()] }
+        n = if list || n == top { bleedability.arena.next_skip(d, wide, n) } else { bleedability.arena.next_in(d, wide, n) }
+    }
+    listed * 2 > plain[wide.to_u64()] - plain[top.to_u64()]
+}
+
 /// On a page without `main`, the smallest block with most of the page's unlinked text when the winner is
 /// a small section of it, or NONE. A winner inside the page's one post is no section of the page.
 priv fn implied_main(d: bleedability.types.Doc, long: Vec<u64>, plain: Vec<u64>, page: u32, top: u32) -> u32 {
@@ -920,7 +933,7 @@ priv fn implied_main(d: bleedability.types.Doc, long: Vec<u64>, plain: Vec<u64>,
     while a != page && plain[a.to_u64()] * 10 < all * 8 {
         a = bleedability.arena.parent(d, a)
     }
-    if outweighs(long, plain, a, top, true) || is_one_of_sections(d, long, plain, a, top) { a } else { bleedability.types.NONE }
+    if (outweighs(long, plain, a, top, true) && !is_amid_lists(d, plain, a, top)) || is_one_of_sections(d, long, plain, a, top) { a } else { bleedability.types.NONE }
 }
 
 /// Removes what frames a page rather than fills it: headers, menus and other blocks of mostly links
