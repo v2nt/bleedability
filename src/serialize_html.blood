@@ -61,7 +61,11 @@ priv fn close(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) {
 
 /// Whether `tag` can be written as markup; other elements are unwrapped.
 priv fn named(tag: str) -> bool {
-    if tag.len() == 0 || tag == "plaintext" { return false }
+    if tag.len() == 0 { return false }
+    match tag {
+        "plaintext" | "applet" | "base" | "meta" | "link" | "frame" | "frameset" => return false,
+        _ => {},
+    }
     for i in 0..tag.len() {
         let c = tag.byte(i)
         let letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c >= 128

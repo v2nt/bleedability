@@ -5,7 +5,7 @@ priv fn seed(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError 
 }
 
 test "usage errors exit 2 with a prefixed message" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let cases: Vec<Vec<str>> = [["--nope"], ["--format"], ["--format", "pdf"], ["--url", "--strict"], ["--out="], ["--strict=1"], ["a", "b"], ["--dir", "d"], ["--dir", "d", "--out", "o", "f"], ["--dir", "d", "--out", "o", "-"], ["--char-threshold", "-1"], ["--char-threshold", "99999999999999999999999"]]
         for c in cases {
             assert run(c.clone()) == 2
@@ -16,7 +16,7 @@ test "usage errors exit 2 with a prefixed message" {
 }
 
 test "version, help, and flags after double dash" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         assert run(["--version"]) == 0
         assert std.sys.Stdio.Capture.stdout_text()? == "bleedability 0.1.0\n"
         std.sys.Stdio.Capture.clear_stdout()
@@ -30,7 +30,7 @@ test "version, help, and flags after double dash" {
 }
 
 test "stdin without an article: empty body, ok false json, strict fails" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         assert run([]) == 0
         assert std.sys.Stdio.Capture.stdout_bytes().is_empty()
         assert run(["--format=json", "-"]) == 0
@@ -42,7 +42,7 @@ test "stdin without an article: empty body, ok false json, strict fails" {
 }
 
 test "out file is written, and left alone when input is missing" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         seed("in.html", "")?
         seed("out.json", "old")?
         assert run(["missing.html", "--out", "out.json"]) == 1
@@ -54,7 +54,7 @@ test "out file is written, and left alone when input is missing" {
 }
 
 test "dir mode mirrors paths, skips other files and the nested out" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         std.sys.Fs.make_dir_all("in/sub")?
         std.sys.Fs.make_dir_all("in/out")?
         seed("in/a.HTML", "")?
@@ -71,7 +71,7 @@ test "dir mode mirrors paths, skips other files and the nested out" {
 }
 
 test "dir mode reports a bad file and continues" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         std.sys.Fs.make_dir_all("in")?
         seed("in/a.htm", "")?
         seed("in/a.html", "")?
@@ -94,4 +94,15 @@ test "decode handles BOMs, UTF-16, windows-1252 and junk" {
     assert decode(latin.view_of()) == "<meta charset='windows-1252'>“é"
     assert decode([0x61, 0xFF]) == "a�"
     assert decode([]) == ""
+}
+
+test "dir mode refuses page output into its own tree and case-only collisions" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        std.sys.Fs.make_dir_all("in/sub")?
+        seed("in/A.html", "")?
+        seed("in/a.htm", "")?
+        assert run(["--dir", "in", "--out", "in/sub", "--format", "html"]) == 2
+        assert run(["--dir", "in/sub", "--out", "in", "--format", "html"]) == 2
+        assert run(["--dir", "in", "--out", "out"]) == 1
+    }
 }

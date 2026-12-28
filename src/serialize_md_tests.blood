@@ -67,3 +67,25 @@ test "md images off and deep nesting" {
     assert out.len() < 4000000
     assert !out.contains("![")
 }
+
+test "md emphasis keeps flanking delimiters" {
+    assert md("a<em>(b)</em> c") == "a(*b)* c\n"
+    assert md("<strong>Note:</strong>this") == "**Note**:this\n"
+}
+
+test "md sibling lists stay separate" {
+    assert md("<ul><li>a</li></ul><ul><li>b</li></ul>") == "- a\n\n* b\n"
+}
+
+test "md spans keep table rows aligned" {
+    let src = "<table><tr><th colspan=2>h</th></tr><tr><td rowspan=2>a</td><td>b</td></tr><tr><td>c</td></tr></table>"
+    assert md(src) == "| h | |\n| --- | --- |\n| a | b |\n| | c |\n"
+}
+
+test "md single paragraph cells stay a table" {
+    assert md("<table><tr><td><p>a</p></td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>") == "| a | b |\n| --- | --- |\n| c | d |\n"
+}
+
+test "md escapes a delimiter split across nodes" {
+    assert md("<span>*</span>a*") == "\\*a\\*\n"
+}

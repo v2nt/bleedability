@@ -21,7 +21,7 @@ priv struct Config {
 }
 
 /// Runs the tool on `args` (without the program name) and returns the exit status.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     let c = Config {}
     let problem = parse(args, mut c)
     if !problem.is_empty() {
@@ -195,7 +195,7 @@ priv fn read_input(c: Config) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fai
     }
 }
 
-priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     let shown = if c.has_file && c.file != "-" { c.file.clone() } else { "stdin" }
     let loaded = try read_input(c)
     let .Ok(raw) = loaded else {
@@ -224,7 +224,7 @@ priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 
 /// Writes through a sibling temporary file so a failure never leaves a partial target.
 /// Devices and pipes are written directly.
-priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     let kind = try std.sys.Fs.lstat(path)
     if kind is .Ok(st) {
         match st.kind {
@@ -235,7 +235,7 @@ priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { s
             },
         }
     }
-    let tmp = "$path.bleedability-tmp"
+    let tmp = free_name(path)?
     try {
         std.sys.Fs.write(tmp, std.bytes.of_str(text))?
         std.sys.Fs.rename(tmp, path)?
@@ -246,6 +246,19 @@ priv fn save(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { s
             }
             fail std.sys.IoError { kind: kind, path: at }
         },
+    }
+}
+
+/// A sibling name that no file holds, seeded by the clock so concurrent runs differ.
+priv fn free_name(path: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let stamp = std.sys.Clock.now()
+    loop (i: u64 = 0) {
+        let name = "$path.bleedability-tmp-${stamp}-$i"
+        let found = try std.sys.Fs.lstat(name)
+        if found is .Err(_) || i >= 1000 {
+            break name
+        }
+        continue(i + 1)
     }
 }
 
@@ -375,13 +388,40 @@ priv fn identity(path: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn is_page(name: str) -> bool {
+    let s = folded(name)
+    s.ends_with(".html") || s.ends_with(".htm") || s.ends_with(".xhtml")
+}
+
+/// ASCII lower case: names that differ only by it can be one file.
+priv fn folded(name: str) -> str {
     let lower = std.bytes.Bytes.new()
     for i in 0..name.len() {
         let x = name.byte(i)
         lower.push_byte(if x >= 65 && x <= 90 { x + 32 } else { x })
     }
-    let s = std.text.from_utf8_lossy(lower.view_of())
-    s.ends_with(".html") || s.ends_with(".htm") || s.ends_with(".xhtml")
+    std.text.from_utf8_lossy(lower.view_of())
+}
+
+/// Whether `path` is `dir` or lies below it, compared by inode up the parents.
+priv fn within(path: str, dir: str) -> bool needs { std.sys.Fs } {
+    let want = identity(dir)
+    if want.is_empty() {
+        return false
+    }
+    let at = path.clone()
+    let previous = ""
+    loop (i: u64 = 0) {
+        let id = identity(at)
+        if id == want {
+            break true
+        }
+        if id.is_empty() || id == previous || i >= MAX_DEPTH {
+            break false
+        }
+        previous = id
+        at = std.path.join(at, "..")
+        continue(i + 1)
+    }
 }
 
 /// `rel` with its final extension replaced by `ext`.
@@ -448,7 +488,7 @@ priv fn collect(c: Config, mut failed: bool) -> Vec<str> needs { std.sys.Fs, std
     files
 }
 
-priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     let listed = try std.sys.Fs.list(c.dir)
     if listed is .Err(_) {
         complain("cannot list ${c.dir}")
@@ -468,14 +508,18 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         complain("--out must differ from --dir")
         return 2
     }
+    let ext = bleedability.render.extension(c.format, c.metadata_only)
+    if is_page(ext) && (within(c.out, c.dir) || within(c.dir, c.out)) {
+        complain("--out must not contain or lie inside --dir when writing $ext files")
+        return 2
+    }
     let failed = false
     let files = collect(c, mut failed)
     let written: Set<str> = Set.new()
-    let ext = bleedability.render.extension(c.format, c.metadata_only)
     for rel in files {
         let source = under(c.dir, rel)
         let target_rel = retarget(rel, ext)
-        if !written.insert(target_rel.clone()) {
+        if !written.insert(folded(target_rel)) {
             complain("$source: another input already produced $target_rel")
             failed = true
             continue

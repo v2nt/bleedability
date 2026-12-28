@@ -39,3 +39,8 @@ test "html deep nesting" {
     }
     assert render(d, root).len() == 350000
 }
+
+test "html unwraps applet and keeps its text" {
+    let out = roundtrip("<applet code=x>hi</applet>")
+    assert out.contains(">hi</div>") && !out.contains("applet")
+}
