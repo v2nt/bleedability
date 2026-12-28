@@ -9,6 +9,7 @@ Initial public release.
 ### Highlights
 - Port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` at `ab4027a`, newer than `0.6.0`) to Blood `0.0.25`.
 - Single native binary (2.2 MiB on Windows x64) with zero Node and zero browser DOM dependencies.
+- The Linux programs (x64 and arm64) need glibc 2.34 or newer: Ubuntu 22.04, Debian 12, RHEL 9 or later. Alpine (musl) is not supported.
 - Pure core library (`caps: []`) with file, stdio, and clock effects isolated in `src/cmd.blood`.
 
 ### Two extraction modes
@@ -33,7 +34,7 @@ Initial public release.
 - All 757 upstream issues and open/closed PRs triaged in [`docs/upstream-status.md`](docs/upstream-status.md) (124 implemented, 65 declined with a reason, 74 not checkable because the page is gone or was never named).
 - Hostile input suite (`tests/hostile/hostile.mjs`), Markdown round-trip suite (`tests/markdown/roundtrip.mjs`), CLI end-to-end suite (`tests/cli/cli.mjs`), and extraction fuzz tests.
 - 99,923 public web pages read without a crash or a hang (`tests/scale`).
-- The full test gate passes on Windows x86_64, Linux x86_64 and macOS arm64. The `linux-arm64` build and the CI workflow have not been run yet.
+- The full test gate passes on Windows x86_64, Linux x86_64, Linux arm64 (in a virtual machine) and macOS arm64. The CI workflow has not been run yet.
 
 ### License
 - MIT; Mozilla Readability is Apache-2.0 (`THIRD-PARTY-NOTICES.md`).
