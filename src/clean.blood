@@ -471,11 +471,20 @@ priv fn opens_page(d: bleedability.types.Doc, node: u32) -> bool {
     true
 }
 
+/// Site builders call any block a "widget". One that holds running text and has no other
+/// mark of page furniture is a part of the article.
+priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
+    let label = label_of(d, node)
+    if !label.contains("widget") || bleedability.heuristics.has_any(label, NOT_PROSE) { return false }
+    !text_shorter_than(d, node, 300) && bleedability.heuristics.link_density(d, node) < 0.2
+}
+
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
     let weight = bleedability.heuristics.class_weight(d, node, f)
     if weight < 0.0 {
         if !d.tune.compat && tag == "div" && is_section_group(d, node) { return false }
+        if !d.tune.compat && is_prose_widget(d, node) { return false }
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }
@@ -606,6 +615,8 @@ priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> b
 
 priv const HEADINGS: str = "|h1|h2|h3|h4|h5|h6|"
 priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|meta|tags|popup|sponsor|combx|masthead|hidden|nav|outbrain|gdpr|contact|shopping|recommend|newsletter|subscri|social|banner"
+/// Marks of page furniture besides "widget", which alone says little.
+priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|recommend|newsletter|subscri|social|popup|nav"
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
 priv const SMALL: u64 = 64
 
