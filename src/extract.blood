@@ -42,12 +42,27 @@ priv struct Run {
     leads: Leads
 }
 
+/// Names the outer `frameset` of a page `body`, as `document.body` is that element there.
+priv fn frames_as_body(mut d: bleedability.types.Doc) {
+    let root = bleedability.arena.first_element(d, 0)
+    if root == bleedability.types.NONE { return }
+    let c = bleedability.arena.first_element(d, root)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "frameset") {
+            bleedability.arena.set_tag(mut d, c, "body")
+            return
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+}
+
 /// Parses one attempt's document. Node ids are the same for the same arguments.
 priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
     let d = bleedability.dom.parse_bounded(src, opts.max_nodes, opts.max_elements, !opts.tune.compat)
     d.tune = opts.tune.clone()
     // The caller refuses the page.
     if (d.limits & (bleedability.types.LIMIT_NODES | bleedability.types.LIMIT_ELEMENTS)) != 0 { return d }
+    frames_as_body(mut d)
     if !opts.url.is_empty() {
         let page = bleedability.url.resolve(opts.url, opts.url)
         d.page = page[0..page.find("#") ?? page.len()].clone()

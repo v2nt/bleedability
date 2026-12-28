@@ -857,3 +857,14 @@ test "long element names stay whole and apart" {
         assert run(html).content.contains("<${stem}one>")
     }
 }
+
+test "a frameset replaces the body unless the page has content" {
+    let w = words()
+    let frames = "<title>T</title><div></div><frameset cols=1><frame src=a><noframes>$w</noframes></frameset><p>gone</p>"
+    for a in [run_compat(frames), run(frames)] {
+        assert a.content.contains("<noframes>")
+        assert !a.content.contains("gone")
+    }
+    let a = run_compat(page_with("", "<br><frameset><frame></frameset><p>Still here.</p>"))
+    assert a.content.contains("Still here.")
+}

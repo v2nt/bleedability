@@ -270,6 +270,14 @@ cli("cli-max-elements-stops-early", async () => {
   check(cut.err.includes("--max-elements 5"), "element budget: " + cut.err);
   check(cut.ms < full.ms / 2, `the whole page was built first: ${cut.ms}ms against ${full.ms}ms`);
 });
+cli("cli-framesets-stay-linear", async () => {
+  // Nested framesets, and framesets that may no longer replace a large body.
+  for (const page of ["<frameset>".repeat(200000), "<div>".repeat(300) + "<p>x</p>".repeat(100000) + "<frameset></frameset>".repeat(100000)]) {
+    const r = await run(["--check", "--max-elements", "5"], page);
+    status(r, 1);
+    check(r.ms < 3000, `framesets took ${r.ms}ms`);
+  }
+});
 cli("cli-check-shadow", async () => {
   const f = file("k/shadow.html", `<!doctype html><title>t</title><body><article><div><template shadowrootmode="open">${P.replace(/<\/?p>/g, "").repeat(9).replace(/^|$/g, (m, at) => at ? "</p>" : "<p>").repeat(2)}</template></div></article></body>`);
   const a = JSON.parse((await expect([f, "--format", "json"], 0)).out);
