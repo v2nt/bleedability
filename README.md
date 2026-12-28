@@ -58,6 +58,9 @@ Default mode also has rules that come from no upstream report:
 - **Bylines:** a signature in the footer of a post is read, and a name after "by" that finishes a sentence stays in the text.
 - **Excerpts:** a paragraph made mostly of links is not used as the excerpt.
 - **Short posts:** a complete short post is kept as it is, where Readability retries with looser rules and can pull in menus.
+- **Sections:** a page made of headed sections, or one without `<main>`, is kept whole when a single section would win.
+- **Page furniture:** short blocks named after a page control (toolbar, pagination, signature, advert) and sign-up blocks around an email field are dropped; a block of running text marked only as a "widget" stays.
+- **Recipes:** a recipe's name is the title only when the page is named after it.
 - **Captions:** a caption repeated across a gallery is shown once.
 - **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
 
