@@ -1,0 +1,35 @@
+namespace bleedability.codeblocks
+
+priv const FILL: str = "<p>Plain prose, long enough to be kept, with several commas, clauses, and words in it for scoring.</p>"
+
+priv fn md(body: str) -> str {
+    bleedability.extract.extract("<html><body><article>${FILL}${FILL}${FILL}${body}${FILL}${FILL}${FILL}</article></body></html>", bleedability.types.Options {}).markdown
+}
+
+test "code gutter tables" {
+    let a = md("<div class=\"highlight-python notranslate\"><table class=\"highlighttable\"><tr><td class=\"linenos\"><div class=\"linenodiv\"><pre>1\n2</pre></div></td><td class=\"code\"><div><pre>a = 1\nb = 2\n</pre></div></td></tr></table></div>")
+    assert a.contains("```python\na = 1\nb = 2\n```")
+    let b = md("<table><tr><td class=\"blob-num\" data-line-number=\"7\"></td><td class=\"blob-code\">if x:</td></tr><tr><td class=\"blob-num\" data-line-number=\"8\"></td><td class=\"blob-code\">  y()</td></tr></table>")
+    assert b.contains("```\nif x:\n  y()\n```")
+}
+
+test "code language beside a gutter" {
+    let a = md("<table class=\"rouge-table\"><tr><td class=\"gutter gl\"><pre class=\"lineno\">1\n2\n</pre></td><td class=\"code\"><pre><code class=\"language-py\">a\nb\n</code></pre></td></tr></table>")
+    assert a.contains("```py\na\nb\n```")
+    let b = md("<div class=\"language-rb highlighter-rouge\"><pre class=\"highlight\"><code><table class=\"rouge-table\"><tr><td class=\"rouge-gutter gl\"><pre class=\"lineno\">1\n2\n</pre></td><td class=\"rouge-code\"><pre>x\ny\n</pre></td></tr></table></code></pre></div>")
+    assert b.contains("```rb\nx\ny\n```")
+}
+
+test "code gutter spans" {
+    assert md("<pre><code class=\"language-js\"><span class=\"lineno\">1 </span>let a\n<span class=\"lineno\">2 </span>let b\n</code></pre>").contains("```js\nlet a\nlet b\n```")
+    // Not consecutive: these are the listing's own numbers.
+    assert md("<pre><code><span class=\"ln\">4</span> a\n<span class=\"ln\">9</span> b\n</code></pre>").contains("4 a\n9 b")
+    assert md("<table><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>two</td></tr></table>").contains("| 1 |")
+}
+
+test "code large input" {
+    let rows = "<tr><td class=\"gutter\">1</td><td><table>".repeat(20000)
+    assert md("<table>${rows}</table>").len() > 0
+    let pres = "<pre class=\"x\"><span class=\"ln\">".repeat(20000)
+    assert md(pres).len() > 0
+}

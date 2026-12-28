@@ -24,7 +24,14 @@ A port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` 
 
 ## Install
 
-Download a prebuilt archive (`linux-x86_64`, `macos-arm64`, or `windows-x86_64`, with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang`:
+The install scripts check the download against `SHA256SUMS.txt`:
+
+```sh
+curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install.sh | sh      # Linux, macOS
+irm https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 | iex          # Windows PowerShell
+```
+
+Or download an archive (`linux-x86_64`, `linux-arm64`, `macos-arm64`, or `windows-x86_64`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang`:
 
 ```sh
 blood pkg fetch
@@ -53,6 +60,8 @@ Default mode also has rules that come from no upstream report:
 - **Short posts:** a complete short post is kept as it is, where Readability retries with looser rules and can pull in menus.
 - **Captions:** a caption repeated across a gallery is shown once.
 - **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
+
+Markdown from default mode also drops line-number gutters, writes formulas as `$…$` or `$$…$$`, and writes notes as `[^1]` footnotes. Your renderer needs math and footnote support to show the last two.
 
 [docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it.
 
@@ -85,7 +94,7 @@ Default mode also has rules that come from no upstream report:
 
 Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, a FIFO or device as an output, skipped input (including linked directories and broken links), colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
 
-Existing output files are replaced unless you pass `--no-clobber`. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
+Existing output files are replaced unless you pass `--no-clobber`. `--out` follows symbolic links and refuses read-only files and its own input, including `< file`. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
 
 `--format json` prints one object:
 
@@ -180,7 +189,7 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both s
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node.
 
-The first batch run over newly written files took 11.4 s: Windows Defender scans each new HTML file the first time a program opens it, about 50 ms a file, and `cat` and `type` pay the same. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux; not yet run on Linux).
+The first batch run over newly written files took 11.4 s: Windows Defender scans each new HTML file the first time a program opens it, about 50 ms a file, and `cat` and `type` pay the same. The binary is 1.6 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
 <details>
 <summary>Try it on your own pages with a coding agent</summary>
@@ -204,7 +213,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
-- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. For 75 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
+- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. For 74 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
 - **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
@@ -212,10 +221,11 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Character sets:** every encoding of the WHATWG standard is decoded. Without `--charset`, input that is valid UTF-8 is read as UTF-8 whatever the page declares, and a `<meta>` further than 1 MB into the page is not looked for.
 - **URLs:** a page `<base>` over 2,048 bytes is ignored.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
-- **Markdown and text:** tables with merged cells or block content become a list per row, and links inside code are listed after it. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time is too low for scripts without spaces, such as Thai.
+- **Markdown and text:** table rows with block content, such as several lines of code in a cell, become a list. Merged cells leave empty cells behind. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time for Thai, Lao, Khmer and Burmese rests on an estimated 800 characters a minute.
+- **Math and notes:** MathML without TeX is converted for common elements only; the rest stays plain text. Formulas now count as text, so the test page `wikipedia-3`, whose reference has them as images, scores 0.865. Sidenotes set in the margin, as in Tufte CSS, still run into the sentence.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
-- **Files:** `--no-clobber` writes directly, so a crash can leave a partial file. `bleedability < a.html --out a.html` is not detected. An output path that is a symbolic link to another file is replaced by a regular file; the target is not written. A read-only file can be replaced.
-- **Not tested:** the CI workflow, ARM Linux and Intel Macs. Linux was tested on x86_64 only, with Ubuntu 22.04 under WSL2. Concurrent `--no-clobber` runs have been tested on macOS arm64 only.
+- **Files:** `--no-clobber` never replaces a file and never shows a partial one. On file systems with neither hard links nor exclusive rename, a crash can leave a partial file.
+- **Not tested:** the CI workflow and the ARM Linux build. There is no Intel Mac build. Linux was tested on x86_64 only, with Ubuntu 22.04 under WSL2.
 
 ## Tests
 

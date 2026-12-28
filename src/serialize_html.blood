@@ -34,6 +34,7 @@ priv fn open(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) -> boo
     out.push_str(tag)
     for k in 0..d.nodes[i].attrs.len() {
         if !keep_attr(tag, d.nodes[i].attrs[k].name, d.nodes[i].attrs[k].value) { continue }
+        if !d.tune.compat && d.nodes[i].attrs[k].name.starts_with("data-note-") { continue }
         out.push_byte(32)
         out.push_str(d.nodes[i].attrs[k].name)
         out.push_str("=\"")

@@ -1,0 +1,34 @@
+//! WebAssembly entry: the command line, with memory in place of a host.
+namespace bleedability_wasm
+
+/// What the command line wrote for one page, and its exit status.
+pub struct Reply {
+    pub status: u8
+    pub out: Vec<u8>
+    pub err: Vec<u8>
+}
+
+/// Runs the command line on `args` (separated by NUL) with `page` as stdin.
+/// Files live in memory for this one call, so options that name files reach nothing.
+pub fn answer(args: [u8], page: [u8]) -> Reply {
+    let text = std.text.from_utf8_lossy(args)
+    let words: Vec<str> = if text.is_empty() { [] } else { text.split("\0") }
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(page)
+        let status = bleedability.cmd.run(words)
+        Reply { status: status, out: std.sys.Stdio.Capture.stdout_bytes(), err: std.sys.Stdio.Capture.stderr_bytes() }
+    }
+}
+
+/// Provided by the program that loads the module. The bytes are valid only during the call.
+pub extern service Js {
+    fn reply(out: [u8], err: [u8]) = "bleedability_reply"
+}
+
+/// Answers one page through `bleedability_reply` and returns the exit status.
+@export("bleedability_run")
+pub fn run(args: [u8], page: [u8]) -> u32 needs { Js } {
+    let done = answer(args, page)
+    Js.reply(done.out.view_of(), done.err.view_of())
+    done.status.to_u32()
+}

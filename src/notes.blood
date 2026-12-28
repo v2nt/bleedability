@@ -1,0 +1,249 @@
+/// Footnotes. `mark` runs on the parsed page and records references, definitions and back-links in
+/// `data-note-*` attributes; `settle` keeps the marks true once the article has been cut out.
+namespace bleedability.notes
+
+pub const REF: str = "data-note-ref"
+pub const DEF: str = "data-note-def"
+pub const BACK: str = "data-note-back"
+
+/// How far up a reference or a definition is looked for.
+priv const CLIMB: u64 = 4
+
+priv fn any_word(classes: str, words: str) -> bool {
+    for word in classes.split_whitespace() {
+        if !word.contains("|") && words.contains("|${word}|") { return true }
+    }
+    false
+}
+
+/// The address a back-link gives this page, up to its `#`, or `""`. A saved page may link its
+/// notes through its first address, which the caller need not know.
+priv fn own_address(d: bleedability.types.Doc, a: u32) -> str {
+    let href = bleedability.arena.attr(d, a, "href").trim()
+    let end = href.find("#") ?? 0
+    if end == 0 { return "" }
+    let c = a
+    for _ in 0..3 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { break }
+        if is_back(d, c) { return href[0..end + 1].clone() }
+        c = bleedability.arena.parent(d, c)
+    }
+    ""
+}
+
+/// The in-page target of a link, or `""`.
+priv fn fragment(d: bleedability.types.Doc, a: u32, page: str) -> str {
+    let href = bleedability.arena.attr(d, a, "href").trim()
+    if href.starts_with("#") { return href[1..href.len()].clone() }
+    if !page.is_empty() && href.starts_with(page) { return href[page.len()..href.len()].clone() }
+    let own = "${d.page}#"
+    if !d.page.is_empty() && href.starts_with(own) { return href[own.len()..href.len()].clone() }
+    ""
+}
+
+/// 2 for a link marked up as a note reference, 1 for one that is merely superscript, else 0.
+priv fn ref_kind(d: bleedability.types.Doc, a: u32) -> u64 {
+    // Word: `#_ftn1`, answered by `#_ftnref1`.
+    let to = fragment(d, a, "")
+    if (to.starts_with("_ftn") && !to.starts_with("_ftnref")) || (to.starts_with("_edn") && !to.starts_with("_ednref")) { return 2 }
+    let c = a
+    let kind: u64 = 0
+    for _ in 0..3 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { break }
+        let role = bleedability.arena.attr(d, c, "role").to_owned()
+        let kinds = bleedability.arena.attr(d, c, "epub:type").to_owned()
+        if role == "doc-noteref" || kinds == "noteref" || bleedability.arena.has_attr(d, c, "data-footnote-ref") { return 2 }
+        let inline = c == a || bleedability.arena.is_tag(d, c, "sup") || bleedability.arena.is_tag(d, c, "span")
+        if inline && any_word(bleedability.arena.attr(d, c, "class").to_owned(), "|footnote-ref|footnote-reference|footnote-anchor|footnote|noteref|reference|fnref|") { return 2 }
+        if bleedability.arena.is_tag(d, c, "sup") { kind = 1 }
+        c = bleedability.arena.parent(d, c)
+    }
+    kind
+}
+
+priv fn is_back(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.attr(d, n, "role") == "doc-backlink" || bleedability.arena.has_attr(d, n, "data-footnote-backref") || any_word(bleedability.arena.attr(d, n, "class").to_owned(), "|footnote-backref|reversefootnote|footnote-back|footnote-return|mw-cite-backlink|")
+}
+
+/// The block that holds the note whose anchor is `target`, or NONE.
+priv fn note_block(d: bleedability.types.Doc, target: u32, id: str, marked: bool) -> u32 {
+    let low = id.lower()
+    let named = low.contains("note") || low.starts_with("fn") || low.starts_with("_ftn") || low.starts_with("_edn") || low.starts_with("ftn")
+    let c = target
+    for _ in 0..CLIMB {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { return bleedability.types.NONE }
+        let item = bleedability.arena.is_tag(d, c, "li")
+        let para = bleedability.arena.is_tag(d, c, "p")
+        if para {
+            let up = bleedability.arena.parent(d, c)
+            if bleedability.arena.is_tag(d, up, "li") && bleedability.arena.first_element(d, up) == c { return if named || marked { up } else { bleedability.types.NONE } }
+        }
+        if item || para { return if named || marked { c } else { bleedability.types.NONE } }
+        if bleedability.arena.is_tag(d, c, "div") || bleedability.arena.is_tag(d, c, "aside") { return if named { c } else { bleedability.types.NONE } }
+        if bleedability.arena.is_tag(d, c, "section") || bleedability.arena.is_tag(d, c, "td") || bleedability.arena.is_tag(d, c, "body") { return bleedability.types.NONE }
+        c = bleedability.arena.parent(d, c)
+    }
+    bleedability.types.NONE
+}
+
+/// Whether `n` is in a marked definition, holds `a`, or is too deep to tell.
+priv fn nested(d: bleedability.types.Doc, n: u32, a: u32) -> bool {
+    let c = bleedability.arena.parent(d, n)
+    let left: u64 = 200
+    while c != bleedability.types.NONE {
+        if left == 0 || bleedability.arena.has_attr(d, c, DEF) { return true }
+        left -= 1
+        c = bleedability.arena.parent(d, c)
+    }
+    c = a
+    for _ in 0..200 {
+        if c == bleedability.types.NONE { return false }
+        if c == n { return true }
+        c = bleedability.arena.parent(d, c)
+    }
+    true
+}
+
+/// A reference's visible label without brackets, when it can be a Markdown label.
+priv fn label(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..std.num.min(text.len(), 64) {
+        let c = text.byte(i)
+        if c == '[' || c == ']' || c == '(' || c == ')' || c <= 32 { continue }
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_') { return "" }
+        out.push_byte(c)
+    }
+    if out.len() > 32 || text.len() > 64 { "" } else { out.to_str() ?? "" }
+}
+
+/// The rule, or the heading for screen readers only, above a list of notes.
+priv fn is_caption(d: bleedability.types.Doc, n: u32) -> bool {
+    let up = bleedability.arena.parent(d, n)
+    if up == bleedability.types.NONE || !bleedability.arena.is_element(d, up) { return false }
+    if !bleedability.arena.has_attr(d, up, "data-footnotes") && !any_word(bleedability.arena.attr(d, up, "class").to_owned(), "|footnotes|") { return false }
+    match bleedability.arena.tag_of(d, n) {
+        "hr" => true,
+        "h2" | "h3" | "h4" => any_word(bleedability.arena.attr(d, n, "class").to_owned(), "|sr-only|visually-hidden|screen-reader-text|"),
+        _ => false,
+    }
+}
+
+pub fn mark(mut d: bleedability.types.Doc) {
+    let ids: std.BTreeMap<str, u32> = std.BTreeMap.new()
+    let links: Vec<u32> = []
+    let page = ""
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_element(d, n) { continue }
+        for name in [REF, DEF, BACK] {
+            if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
+        }
+        let id = bleedability.arena.attr(d, n, "id").to_owned()
+        if !id.is_empty() && !ids.contains(id) { ids.insert(id, n) }
+        if bleedability.arena.is_tag(d, n, "a") {
+            let name = bleedability.arena.attr(d, n, "name").to_owned()
+            if !name.is_empty() && !ids.contains(name) { ids.insert(name, n) }
+            if page.is_empty() { page = own_address(d, n) }
+            if ref_kind(d, n) > 0 && !is_back(d, n) { links.push(n) }
+        }
+    }
+    let captions: Vec<u32> = []
+    let used: std.BTreeMap<str, ()> = std.BTreeMap.new()
+    let sources: std.BTreeMap<str, ()> = std.BTreeMap.new()
+    let defs: Vec<u32> = []
+    let number: u64 = 1
+    for a in links {
+        let id = fragment(d, a, page)
+        // A link to a reference is the way back from its note.
+        if id.is_empty() || sources.contains(id) { continue }
+        let target = ids.get_cloned(id) ?? bleedability.types.NONE
+        if target == bleedability.types.NONE { continue }
+        let text = label(bleedability.arena.text_content(d, a))
+        let def = note_block(d, target, id, ref_kind(d, a) == 2 || !text.is_empty())
+        if def == bleedability.types.NONE { continue }
+        if !bleedability.arena.has_attr(d, def, DEF) {
+            if nested(d, def, a) { continue }
+            let key = text.clone()
+            if key.is_empty() || used.contains(key) {
+                while used.contains("${number}") { number += 1 }
+                key = "${number}"
+            }
+            used.insert(key.clone(), ())
+            bleedability.arena.set_attr(mut d, def, DEF, key)
+            defs.push(def)
+        }
+        let key = bleedability.arena.attr(d, def, DEF).to_owned()
+        // `<sup>[<a>1</a>]</sup>` is the reference as a whole.
+        let at = a
+        let c = a
+        for _ in 0..3 {
+            let own = bleedability.arena.attr(d, c, "id").to_owned()
+            if !own.is_empty() { sources.insert(own, ()) }
+            let name = bleedability.arena.attr(d, c, "name").to_owned()
+            if !name.is_empty() { sources.insert(name, ()) }
+            c = bleedability.arena.parent(d, c)
+            if c == bleedability.types.NONE { break }
+            if bleedability.arena.is_tag(d, c, "sup") && bleedability.arena.next_sibling(d, bleedability.arena.first_child(d, c)) == bleedability.types.NONE { at = c }
+        }
+        bleedability.arena.set_attr(mut d, at, REF, key)
+    }
+    if !defs.is_empty() {
+        for i in 0..d.nodes.len() {
+            if bleedability.arena.is_element(d, i.to_u32()) && is_caption(d, i.to_u32()) { captions.push(i.to_u32()) }
+        }
+    }
+    for c in captions { bleedability.arena.set_attr(mut d, c, BACK, "1") }
+    for def in defs {
+        let key = bleedability.arena.attr(d, def, DEF).to_owned()
+        let first = bleedability.arena.first_element(d, def)
+        if first != bleedability.types.NONE && !bleedability.arena.is_tag(d, def, "li") && label(bleedability.arena.text_content(d, first).trim().replace(".", "")) == key { bleedability.arena.set_attr(mut d, first, BACK, "1") }
+        let n = bleedability.arena.next_in(d, def, def)
+        while n != bleedability.types.NONE {
+            if is_back(d, n) || (bleedability.arena.is_tag(d, n, "a") && sources.contains(fragment(d, n, page))) {
+                bleedability.arena.set_attr(mut d, n, BACK, "1")
+                n = bleedability.arena.next_skip(d, def, n)
+            } else {
+                n = bleedability.arena.next_in(d, def, n)
+            }
+        }
+    }
+}
+
+/// Unmarks references and definitions that lost their partner. With `rescue`, first brings back
+/// definitions that cleaning cut although the article refers to them.
+pub fn settle(mut d: bleedability.types.Doc, article: u32, rescue: bool) {
+    let refs: Vec<u32> = []
+    let defs: Vec<u32> = []
+    let wanted: std.BTreeMap<str, ()> = std.BTreeMap.new()
+    let held: std.BTreeMap<str, ()> = std.BTreeMap.new()
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.has_attr(d, n, REF) {
+            refs.push(n)
+            wanted.insert(bleedability.arena.attr(d, n, REF).to_owned(), ())
+        }
+        if bleedability.arena.has_attr(d, n, DEF) {
+            defs.push(n)
+            held.insert(bleedability.arena.attr(d, n, DEF).to_owned(), ())
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    if rescue && refs.len() > 0 {
+        for i in 0..d.nodes.len() {
+            let c = i.to_u32()
+            if !bleedability.arena.is_element(d, c) || !bleedability.arena.has_attr(d, c, DEF) { continue }
+            let key = bleedability.arena.attr(d, c, DEF).to_owned()
+            if held.contains(key) || !wanted.contains(key) { continue }
+            bleedability.arena.detach(mut d, c)
+            if bleedability.arena.is_tag(d, c, "li") { bleedability.arena.set_tag(mut d, c, "div") }
+            bleedability.arena.append(mut d, article, c)
+            held.insert(key, ())
+        }
+    }
+    for r in refs {
+        if !held.contains(bleedability.arena.attr(d, r, REF).to_owned()) { bleedability.arena.remove_attr(mut d, r, REF) }
+    }
+    for f in defs {
+        if !wanted.contains(bleedability.arena.attr(d, f, DEF).to_owned()) { bleedability.arena.remove_attr(mut d, f, DEF) }
+    }
+}

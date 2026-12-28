@@ -1,0 +1,10 @@
+Package {
+    name: "bleedability_wasm"
+    version: "0.1.0"
+    deps: [Dep { name: "bleedability", source: .Path { path: "../core" } }]
+    caps: []
+    ffi: Ffi {
+        symbols: ["bleedability_run", "bleedability_reply"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

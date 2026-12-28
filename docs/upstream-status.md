@@ -17,8 +17,8 @@ Listed: every issue, and every pull request that was open or closed without merg
 | --- | ---: | ---: | ---: | ---: |
 | Not fixed | 0 | 0 | 0 | 0 |
 | Declined | 41 | 3 | 21 | 65 |
-| Not verified | 75 | 0 | 0 | 75 |
-| Implemented | 97 | 18 | 8 | 123 |
+| Not verified | 74 | 0 | 0 | 74 |
+| Implemented | 98 | 18 | 8 | 124 |
 | Already covered | 261 | 5 | 35 | 301 |
 | Not applicable | 168 | 3 | 22 | 193 |
 | **Total** | 642 | 29 | 86 | 757 |
@@ -93,7 +93,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1025](https://github.com/mozilla/readability/issues/1025) | PR, closed | Sync upstream mozilla/readability + add keepImgImportantStyles option | Fork-specific keepImgImportantStyles/WeChat sizing; data-src loading already works (tested) |
 | [1027](https://github.com/mozilla/readability/issues/1027) | PR, closed | wechat image sizing | Fork-specific keepImgImportantStyles/WeChat sizing; data-src loading already works (tested) |
 
-## Not verified (75)
+## Not verified (74)
 
 | # | Kind | Title | Reason |
 | --- | --- | --- | --- |
@@ -137,7 +137,6 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [539](https://github.com/mozilla/readability/issues/539) | issue | Half way (?) on fixing readability for StackExchanges pages | StackExchange pages 403; maintenance note without a concrete rule |
 | [547](https://github.com/mozilla/readability/issues/547) | issue | Reader View fails on thepointsguy.com | Thepointsguy page not in corpus; reporter confirmed fixed upstream, not testable here |
 | [571](https://github.com/mozilla/readability/issues/571) | issue | missing beginning paragraphs (www.politico.com) | Politico page unavailable; no markup in report |
-| [583](https://github.com/mozilla/readability/issues/583) | issue | kron4.com - Reader picked the privacy statement as the main article | Linked page gave 403; a test `onetrust-pc-sdk` privacy panel still beats a short story. |
 | [585](https://github.com/mozilla/readability/issues/585) | issue | Wrong part of page selected for archiveofourown.org | AO3 page unavailable; upstream reports fix merged, untested here |
 | [622](https://github.com/mozilla/readability/issues/622) | issue | The reader view of this springer article only contains the references | Springer page unavailable; report gives no markup |
 | [623](https://github.com/mozilla/readability/issues/623) | issue | (link) articles show information on cookies | Hellogiggles unavailable; cookie-banner case untested on real markup |
@@ -173,7 +172,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1031](https://github.com/mozilla/readability/issues/1031) | issue | seekingalpha.com - Reverts back to normal when enabling reader mode | Seekingalpha copy has no article paragraphs (bot shell), output empty |
 | [1043](https://github.com/mozilla/readability/issues/1043) | issue | de.wikifur.com - Reverts back to normal when enabling reader mode | de.wikifur not in corpus; reader button symptom only |
 
-## Implemented (123)
+## Implemented (124)
 
 | # | Kind | Title | Mode | Test or note |
 | --- | --- | --- | --- | --- |
@@ -207,6 +206,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [563](https://github.com/mozilla/readability/issues/563) | issue | missing paragraph (emacspeak.blogspot.com) | default | `issue 563: numbered sections holding one paragraph each stay with the longest one` |
 | [570](https://github.com/mozilla/readability/issues/570) | issue | Stackoverflow author/byline information should only contain username | default | `an itemprop name is the byline of its author block` |
 | [576](https://github.com/mozilla/readability/issues/576) | issue | Mozilla blog post hero image not shown in reader mode | default | `issue 576: a wide picture in the post header leads the article` (reported page not saved; checked on a snippet) |
+| [583](https://github.com/mozilla/readability/issues/583) | issue | kron4.com - Reader picked the privacy statement as the main article | default | `a consent panel does not win over a short article`. The reported page gave 403, so a test page with the same kind of panel stands in for it |
 | [584](https://github.com/mozilla/readability/issues/584) | issue | Images and multiple paragraphs of content missing from buzzfeed pag... | default | `blocks built like the winner under other wrappers are kept` |
 | [594](https://github.com/mozilla/readability/issues/594) | issue | h2 headings not appearing in reader mode for nymag.com | default | `a subheading classed header survives` |
 | [595](https://github.com/mozilla/readability/issues/595) | issue | Google security blog doesn't get parsed correctly | default | `body held in noscript is recovered and sanitised` |

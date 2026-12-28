@@ -55,6 +55,12 @@ priv struct Writer {
     fresh: bool = false
     low: u64 = 0
     oneline: u64 = 0
+    /// Dollar signs to escape: 0 none, 1 those that could open or close a formula, 2 all.
+    dollars: u64 = 0
+    /// The last thing written was a formula: a digit next to its `$` would undo it.
+    formula: bool = false
+    /// That formula's element ended in whitespace, which separates it from a word.
+    gap: bool = false
     lead: str = ""
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
@@ -82,7 +88,7 @@ pub fn render(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Opt
 
 /// The shared block writer; `plain` drops all Markdown syntax except list markers.
 pub fn write_doc(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Options, plain: bool) -> str {
-    let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone(), images: opts.keep_images }
+    let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone(), images: opts.keep_images, dollars: dollar_mode(d, root) }
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         let descend = enter(mut w, d, n, opts.keep_images)
@@ -114,6 +120,55 @@ pub fn write_doc(d: bleedability.types.Doc, root: u32, opts: bleedability.types.
     out.to_str() ?? ""
 }
 
+/// `$5 and $10` cannot be a formula, as a closing `$` is never followed by a digit, but next to a
+/// real formula every dollar sign counts.
+priv fn dollar_mode(d: bleedability.types.Doc, root: u32) -> u64 {
+    if d.tune.compat { return 0 }
+    for m in bleedability.arena.by_tag(d, root, "math") {
+        if !bleedability.math.tex_of(d, m).is_empty() { return 2 }
+    }
+    1
+}
+
+/// The key of a note definition that can be written as a block of its own here, or `""`.
+priv fn note_key(w: Writer, d: bleedability.types.Doc, n: u32) -> str {
+    if d.tune.compat || w.oneline > 0 || w.table != bleedability.types.NONE || w.rowtable != bleedability.types.NONE { return "" }
+    bleedability.arena.attr(d, n, bleedability.notes.DEF).to_owned()
+}
+
+/// TeX that stays text for a renderer without math: no tag and no link can start in it. TeX
+/// ignores the added spaces.
+priv fn inert(tex: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..tex.len() {
+        let c = tex.byte(i)
+        let next: u8 = if i + 1 < tex.len() { tex.byte(i + 1) } else { 0 }
+        out.push_byte(c)
+        let tag = c == 60 && (is_alnum(next) || next == 47 || next == 33 || next == 63)
+        if tag || (c == 93 && (next == 40 || next == 91 || next == 58)) { out.push_byte(32) }
+    }
+    out.to_str() ?? ""
+}
+
+/// Writes a formula as `$x$`, or `$$x$$` in a block of its own.
+priv fn math(mut w: Writer, d: bleedability.types.Doc, n: u32, source: str) {
+    let tex = if w.plain { source.clone() } else { inert(source) }
+    let table = w.table != bleedability.types.NONE
+    if bleedability.arena.attr(d, n, "display") == "block" && w.oneline == 0 && !table {
+        brk(mut w, 2)
+        raw(mut w, "$$$$${tex}$$$$")
+        brk(mut w, 2)
+        return
+    }
+    if !w.space && !w.bol && !w.br && w.want == 0 && w.out.len() > 0 && is_alnum(w.out.view_of()[w.out.len() - 1]) { w.space = true }
+    // A pipe would end the table cell.
+    let safe: str = if table { tex.replace("\\|", "\\Vert ").replace("|", "\\vert ") } else { tex.clone() }
+    raw(mut w, "$$${safe}$$")
+    w.formula = true
+    let shown = bleedability.arena.text_content(d, n)
+    w.gap = shown.len() > 0 && shown.trim_end().len() < shown.len()
+}
+
 priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) -> bool {
     if bleedability.arena.is_text(d, n) {
         if w.table != bleedability.types.NONE && is_table_part(bleedability.arena.tag_of(d, bleedability.arena.parent(d, n))) { return false }
@@ -126,6 +181,28 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
     let tag: view str = bleedability.arena.tag_of(d, n)
     if w.table != bleedability.types.NONE && is_table_part(bleedability.arena.tag_of(d, bleedability.arena.parent(d, n))) {
         if !is_table_part(tag) && tag != "td" && tag != "th" && tag != "caption" { return false }
+    }
+    if !d.tune.compat {
+        // The way back up is for a page; Markdown viewers add their own.
+        if bleedability.arena.has_attr(d, n, bleedability.notes.BACK) { return false }
+        let to = bleedability.arena.attr(d, n, bleedability.notes.REF).to_owned()
+        if !to.is_empty() {
+            raw(mut w, if w.plain { "[${to}]" } else { "[^${to}]" })
+            return false
+        }
+        let key = note_key(w, d, n)
+        if !key.is_empty() {
+            brk(mut w, 2)
+            w.frames.push(Frame { cont: "    ", marker: if w.plain { "[${key}] " } else { "[^${key}]: " } })
+            return true
+        }
+    }
+    if tag == "math" {
+        let tex: str = bleedability.math.tex_of(d, n)
+        if !tex.is_empty() {
+            math(mut w, d, n, tex)
+            return false
+        }
     }
     match tag {
         "script" | "style" | "template" | "noscript" | "head" | "rp" => return false,
@@ -277,6 +354,11 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
 }
 
 priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
+    if !note_key(w, d, n).is_empty() {
+        brk(mut w, 2)
+        pop_frame(mut w)
+        return
+    }
     let tag: view str = bleedability.arena.tag_of(d, n)
     close_marks(mut w, n)
     match tag {
@@ -525,9 +607,9 @@ priv fn short_text(d: bleedability.types.Doc, root: u32, cut: bool) -> str {
     collapse(all)
 }
 
-priv fn escaped(s: str, table: bool) -> str {
+priv fn escaped(s: str, table: bool, dollars: u64) -> str {
     let e = std.bytes.Bytes.new()
-    escape_word(s, false, true, table, false, false, mut e)
+    escape_word(s, false, true, table, false, false, dollars, mut e)
     e.to_str() ?? ""
 }
 
@@ -557,7 +639,7 @@ priv fn open_cell(mut w: Writer) {
     push_bullet(mut w)
     if !w.heading && w.cell < w.headers.len() && !w.headers[w.cell].is_empty() {
         let name: str = w.headers[w.cell].clone()
-        let shown: str = if w.plain { name } else { escaped(name, false) }
+        let shown: str = if w.plain { name } else { escaped(name, false, w.dollars) }
         w.label = "${shown}: "
     }
 }
@@ -707,7 +789,7 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
             if !url.is_empty() && !seen.contains(url) {
                 let _ = seen.insert(url.clone(), ())
                 let name = short_text(d, n, true)
-                let label: str = if name.is_empty() { "link" } else { escaped(name, w.table != bleedability.types.NONE) }
+                let label: str = if name.is_empty() { "link" } else { escaped(name, w.table != bleedability.types.NONE, w.dollars) }
                 if out.len() > 0 { out.push_str(", ") }
                 out.push_str("[${label}](${url})")
             }
@@ -741,6 +823,56 @@ priv fn code_images(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     }
 }
 
+/// Inline code whose links cover parts of it, as code spans side by side: [`Map`](u)`<`[`K`](v)`>`.
+/// False, with nothing written, when it holds no link that can be written.
+priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool {
+    if d.tune.compat || w.plain { return false }
+    for k in 0..w.marks.len() {
+        if w.marks[k].kind == 4 && !w.marks[k].closing { return false }
+    }
+    // Text with the link around it, NONE for none.
+    let parts: Vec<(str, u32)> = []
+    let some = false
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "a") && !link_url(w.base, bleedability.arena.attr(d, n, "href")).is_empty() {
+            let text = bleedability.arena.text_content(d, n)
+            if !text.trim().is_empty() {
+                parts.push((text, n))
+                some = true
+                n = bleedability.arena.next_skip(d, root, n)
+                continue
+            }
+        }
+        if bleedability.arena.is_text(d, n) { parts.push((d.nodes[n.to_u64()].text.clone(), bleedability.types.NONE)) }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    if !some { return false }
+    let plain = std.bytes.Bytes.new()
+    for i in 0..parts.len() {
+        let (text, link) = parts[i].clone()
+        if link == bleedability.types.NONE {
+            plain.push_str(text)
+            if i + 1 < parts.len() { continue }
+        }
+        let before: str = plain.to_str() ?? ""
+        plain = std.bytes.Bytes.new()
+        if before.trim().is_empty() {
+            if !before.is_empty() { w.space = true }
+        } else {
+            code_span(mut w, before)
+        }
+        if link == bleedability.types.NONE { continue }
+        let url = link_url(w.base, bleedability.arena.attr(d, link, "href"))
+        let title = title_of(bleedability.arena.attr(d, link, "title"))
+        push_mark(mut w, 4, "[", "](${url}${title})", link)
+        code_span(mut w, text)
+        close_marks(mut w, link)
+        flush_closers(mut w)
+    }
+    true
+}
+
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let link = sole_link(d, n)
     if link != bleedability.types.NONE {
@@ -752,6 +884,10 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         code_span(mut w, bleedability.arena.text_content(d, n))
         code_images(mut w, d, n)
         close_marks(mut w, n)
+        return
+    }
+    if linked_code(mut w, d, n) {
+        code_images(mut w, d, n)
         return
     }
     code_span(mut w, bleedability.arena.text_content(d, n))
@@ -990,6 +1126,8 @@ priv fn words(mut w: Writer, s: str) {
 
 /// `last` marks a word ending its text node, whose continuation is unknown.
 priv fn word(mut w: Writer, s: str, last: bool) {
+    if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
+    w.formula = false
     if w.plain {
         raw(mut w, s)
         return
@@ -1000,7 +1138,7 @@ priv fn word(mut w: Writer, s: str, last: bool) {
         if w.marks[k].kind == 4 && !w.marks[k].closing { linked = true }
     }
     let e = std.bytes.Bytes.new()
-    escape_word(s, start, linked, w.table != bleedability.types.NONE, last, w.joined, mut e)
+    escape_word(s, start, linked, w.table != bleedability.types.NONE, last, w.joined, w.dollars, mut e)
     let done: str = e.to_str() ?? ""
     raw(mut w, done)
 }
@@ -1034,7 +1172,7 @@ priv fn near_semicolon(s: str, from: u64) -> bool {
     false
 }
 
-priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, last: bool, joined: bool, mut out: std.bytes.Bytes) {
+priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, last: bool, joined: bool, dollars: u64, mut out: std.bytes.Bytes) {
     let n = s.len()
     let trigger = if start { block_trigger(s) } else { n }
     for i in 0..n {
@@ -1050,6 +1188,7 @@ priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, last: bool, j
             60 => (next == 0 && last) || is_alnum(next) || next == 47 || next == 33 || next == 63,
             38 => ((is_alnum(next) || next == 35) && near_semicolon(s, i)) || (next == 0 && last && joined),
             126 => prev == 126 || next == 126,
+            36 => dollars == 2 || (dollars == 1 && !(next >= 48 && next <= 57)),
             _ => false,
         }
         if esc || i == trigger { out.push_byte(92) }
@@ -1140,7 +1279,12 @@ priv fn code_span(mut w: Writer, text: str) {
         push_ticks(mut out, fence)
         let done: str = out.to_str() ?? ""
         // Two adjacent code spans would fuse their backtick runs and unbalance both.
-        if !w.bol && ends_in_tick(w) { w.space = true }
+        // The bracket of a link about to open keeps them apart too.
+        let bracket = false
+        for k in 0..w.marks.len() {
+            if w.marks[k].kind == 4 && !w.marks[k].open { bracket = true }
+        }
+        if !w.bol && !bracket && ends_in_tick(w) { w.space = true }
         raw(mut w, done)
     }
     if after { w.space = true }
@@ -1157,6 +1301,11 @@ priv fn ends_in_tick(w: Writer) -> bool {
 }
 
 /// The text of a `pre`, with `br` as newline.
+/// Elements highlighters wrap each line of a listing in.
+priv fn is_line(tag: view str) -> bool {
+    tag == "div" || tag == "li" || tag == "p" || tag == "tr"
+}
+
 priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
     let out = std.bytes.Bytes.new()
     let n = bleedability.arena.first_child(d, root)
@@ -1164,6 +1313,8 @@ priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
         if bleedability.arena.is_text(d, n) {
             out.push_str(d.nodes[n.to_u64()].text)
         } else if bleedability.arena.is_tag(d, n, "br") {
+            out.push_byte(10)
+        } else if !d.tune.compat && is_line(bleedability.arena.tag_of(d, n)) && out.len() > 0 && out.view_of()[out.len() - 1] != 10 {
             out.push_byte(10)
         }
         if bleedability.arena.is_tag(d, n, "script") || bleedability.arena.is_tag(d, n, "style") {
@@ -1336,7 +1487,7 @@ priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         words(mut w, " ${alt} ")
         return
     }
-    let label = escaped(alt, w.table != bleedability.types.NONE)
+    let label = escaped(alt, w.table != bleedability.types.NONE, w.dollars)
     let title = title_of(bleedability.arena.attr(d, n, "title"))
     raw(mut w, "![${label}](${url}${title})")
 }
@@ -1377,6 +1528,31 @@ priv fn is_table_part(tag: str) -> bool {
 
 /// How to write a table, with its width: 0 flattens a layout table, 1 is a pipe table,
 /// 2 writes one list item per row. Stops at a nested table, so each is scanned once.
+/// Whether a block in a table cell only wraps other blocks, so it adds no line of its own.
+priv fn only_wraps(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    let blocks = false
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, c) {
+            if !d.nodes[c.to_u64()].text.trim().is_empty() { return false }
+        } else {
+            match bleedability.arena.tag_of(d, c) {
+                "p" | "div" | "ul" | "ol" | "pre" => blocks = true,
+                _ => return false,
+            }
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    blocks
+}
+
+/// Whether a list or listing in a table cell fits on the cell's one line.
+priv fn one_line(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.is_tag(d, n, "pre") { return !pre_text(d, n).trim().contains("\n") }
+    let item = bleedability.arena.first_element(d, n)
+    item != bleedability.types.NONE && bleedability.arena.next_element(d, item) == bleedability.types.NONE
+}
+
 priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u8, u64) {
     let role: view str = bleedability.arena.attr(d, table, "role")
     if role == "presentation" || role == "none" { return (0, 0) }
@@ -1391,6 +1567,16 @@ priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u8, u64) {
     let n = bleedability.arena.next_in(d, table, table)
     while n != bleedability.types.NONE {
         match bleedability.arena.tag_of(d, n) {
+            "p" | "div" if !d.tune.compat && only_wraps(d, n) => wrapped = true,
+            "ul" | "ol" | "pre" if !d.tune.compat && !complex && row > 0 && one_line(d, n) => {
+                blocks += 1
+                wrapped = true
+                if blocks > 1 { complex = true }
+                if bleedability.arena.is_tag(d, n, "pre") {
+                    n = bleedability.arena.next_skip(d, table, n)
+                    continue
+                }
+            },
             "p" | "div" => {
                 blocks += 1
                 wrapped = true

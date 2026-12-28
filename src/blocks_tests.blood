@@ -1,0 +1,38 @@
+/// Links in code, line wrappers and table cells, through full extraction.
+namespace bleedability.blocks_tests
+
+priv const FILL: str = "<p>Plain prose, long enough to be kept, with several commas, clauses, and words in it for scoring.</p>"
+
+priv fn md(body: str, compat: bool) -> str {
+    let opts = bleedability.types.Options {}
+    opts.tune.compat = compat
+    bleedability.extract.extract("<html><body><article>${FILL}${FILL}${FILL}${body}${FILL}${FILL}</article></body></html>", opts).markdown
+}
+
+test "blocks links in inline code" {
+    let body = "<p>Takes <code><a href=\"https://o.org/m\">Map</a>&lt;<a href=\"https://o.org/k\">K</a>, V&gt;</code> here.</p>"
+    assert md(body, false).contains("Takes [`Map`](https://o.org/m)`<`[`K`](https://o.org/k)`, V>` here.")
+    assert md(body, true).contains("`Map<K, V>` (")
+}
+
+test "blocks listing lines in elements" {
+    assert md("<pre><code><div>let a</div><div>let b</div></code></pre>", false).contains("```\nlet a\nlet b\n```")
+    assert md("<pre><code><div>let a\n</div><div>let b\n</div></code></pre>", false).contains("```\nlet a\nlet b\n```")
+}
+
+test "blocks simple blocks in cells" {
+    let cell = "<td><div><p>one</p></div></td>"
+    let body = "<table><tr><th>A</th><th>B</th><th>C</th></tr><tr>${cell}<td><pre>f(x)</pre></td><td><ul><li>only</li></ul></td></tr></table>"
+    let out = md(body, false)
+    assert out.contains("| A | B | C |")
+    assert out.contains("| one | `f(x)` | only |")
+    // Two items need more than a line: the list form stays.
+    assert !md("<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><ul><li>x</li><li>y</li></ul></td></tr></table>", false).contains("| 1 |")
+}
+
+test "blocks large input" {
+    let cells = "<td><div><pre>".repeat(20000)
+    assert md("<table><tr>${cells}</table>", false).len() > 0
+    let links = "<a href=\"https://o.org/k\">K</a>,".repeat(20000)
+    assert md("<p><code>${links}</code></p>", false).len() > 0
+}
