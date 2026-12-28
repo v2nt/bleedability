@@ -221,7 +221,7 @@ priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str, keep:
     all
 }
 
-/// The first `itemprop=name` or hCard `fn` inside `n`, else its text without time and date elements; white space collapsed.
+/// The first `itemprop=name` or hCard `fn` inside `n`, else its text without time, date elements and menus; white space collapsed.
 priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let next = bleedability.arena.next_in(d, n, n)
     while next != bleedability.types.NONE {
@@ -235,6 +235,11 @@ priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let at = n
     while at != bleedability.types.NONE {
         if bleedability.arena.is_element(d, at) && at != n && is_date(d, at) {
+            at = bleedability.arena.next_skip(d, n, at)
+            continue
+        }
+        // A list after the name is a menu: "View Profile", "Email", "RSS".
+        if at != n && (bleedability.arena.is_tag(d, at, "ul") || bleedability.arena.is_tag(d, at, "ol")) && !is_byline_stub(one_line(out.to_str() ?? "")) {
             at = bleedability.arena.next_skip(d, n, at)
             continue
         }
@@ -344,6 +349,8 @@ priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
     let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    // The way on to another post, often with its headline.
+    if bleedability.heuristics.has_any(cls, "next-post|next-article|next-story|prev-post|previous-post|post-navigation|post-nav|adjacent-post") && bleedability.heuristics.inner_len(d, n) < 400 { return true }
     // `vjs-controls-enabled` is a state of the whole player, video included.
     if bleedability.heuristics.has_any(cls.replace("vjs-controls-", " "), "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
     let consent = bleedability.heuristics.has_any(cls, "cookie-consent|cookie-banner|cookie-notice|cookie-law|cookieconsent|consent-banner|consent-modal|privacy-pc|preference-center")
@@ -1361,6 +1368,17 @@ priv fn is_page(d: bleedability.types.Doc, address: str) -> bool {
     address[0..end] == d.page
 }
 
+/// Teasers and menus with a link in every line or two, which score by the number of their paragraphs.
+priv fn is_link_panel(d: bleedability.types.Doc, n: u32) -> bool {
+    let links: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "a") && !bleedability.arena.attr(d, c, "href").is_empty() { links += 1 }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    links >= 10 && bleedability.heuristics.inner_len(d, n) < links * 80 && !is_bibliography(d, n)
+}
+
 /// Moves the top candidate and its related siblings into `article`.
 priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flags, holder: u32, top: u32, article: u32) {
     let top_score = d.nodes[top.to_u64()].score
@@ -1376,7 +1394,7 @@ priv fn merge_siblings(mut d: bleedability.types.Doc, f: bleedability.types.Flag
         if !take {
             let bonus: f64 = if !class_name.is_empty() && bleedability.arena.attr(d, s, "class") == class_name { top_score * 0.2 } else { 0.0 }
             if d.nodes[s.to_u64()].scored && d.nodes[s.to_u64()].score + bonus >= threshold {
-                take = true
+                take = d.tune.compat || bonus > 0.0 || !is_link_panel(d, s) || bleedability.heuristics.inner_len(d, s) > bleedability.heuristics.inner_len(d, top)
             } else if bleedability.arena.tag_of(d, s) == "p" {
                 let density = bleedability.heuristics.link_density(d, s)
                 let text = bleedability.arena.inner_text(d, s)

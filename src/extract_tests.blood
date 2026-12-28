@@ -772,3 +772,32 @@ test "an article is not widened to the teasers in its main region" {
     assert a.text.contains("real prose")
     assert !a.text.contains("What happened elsewhere")
 }
+
+test "a menu after the name of the author is not part of the byline" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><article><h1>Title</h1><div class=byline><strong>Ann Lee</strong><ul><li><a href=/p>View Profile</a></li><li><a href=/e>Email</a></li><li><a href=/r>RSS</a></li></ul></div><p>$text</p><p>$text</p></article></body>"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).byline == "Ann Lee"
+}
+
+test "a list of authors is still the byline" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><article><h1>Title</h1><div class=byline>By <ul><li>Ann Lee</li></ul></div><p>$text</p><p>$text</p></article></body>"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).byline.contains("Ann Lee")
+}
+
+test "a block of teasers beside the story is not joined to it" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(4)
+    let teaser = "<ul><li><a href=/x>A story</a><p>What happened, in short, and elsewhere, as it was told to us</p></li></ul>"
+    let html = "<body><div id=content><div id=story><h1>Title</h1>${"<p>$text</p>".repeat(6)}</div><div id=content-3>${teaser.repeat(20)}</div></div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("real prose")
+    assert !a.text.contains("What happened")
+}
+
+test "the headline of the next article is left out" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><div class=story><h1>Title</h1><p>$text</p><p>$text</p><div class=next-post__content><p>Next article</p><p>Another headline, about a different thing.</p></div></div></body>"
+    let a = bleedability.extract.extract(html, bleedability.types.Options {})
+    assert a.text.contains("real prose")
+    assert !a.text.contains("Another headline")
+}
