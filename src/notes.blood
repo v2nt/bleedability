@@ -5,6 +5,8 @@ namespace bleedability.notes
 pub const REF: str = "data-note-ref"
 pub const DEF: str = "data-note-def"
 pub const BACK: str = "data-note-back"
+/// On an item that begins with a checkbox: `done` or `open`.
+pub const TASK: str = "data-task"
 
 /// How far up a reference or a definition is looked for.
 priv const CLIMB: u64 = 4
@@ -128,6 +130,28 @@ priv fn is_caption(d: bleedability.types.Doc, n: u32) -> bool {
     }
 }
 
+/// The state of an item that begins with a checkbox, else "". Clean-up removes the box itself.
+priv fn task(d: bleedability.types.Doc, li: u32) -> str {
+    let c = bleedability.arena.first_child(d, li)
+    // Bounded: a few wrappers and the blank text between them come before a box.
+    for _ in 0..16 {
+        if c == bleedability.types.NONE { return "" }
+        if bleedability.arena.is_element(d, c) {
+            let tag: view str = bleedability.arena.tag_of(d, c)
+            if tag == "input" {
+                if bleedability.heuristics.lower(bleedability.arena.attr(d, c, "type")) != "checkbox" { return "" }
+                return if bleedability.arena.has_attr(d, c, "checked") { "done" } else { "open" }
+            }
+            if tag != "label" && tag != "p" && tag != "span" && tag != "div" { return "" }
+            c = bleedability.arena.first_child(d, c)
+        } else {
+            if bleedability.arena.is_text(d, c) && !d.nodes[c.to_u64()].text.trim().is_empty() { return "" }
+            c = bleedability.arena.next_sibling(d, c)
+        }
+    }
+    ""
+}
+
 pub fn mark(mut d: bleedability.types.Doc) {
     let ids: std.BTreeMap<str, u32> = std.BTreeMap.new()
     let links: Vec<u32> = []
@@ -135,8 +159,12 @@ pub fn mark(mut d: bleedability.types.Doc) {
     for i in 0..d.nodes.len() {
         let n = i.to_u32()
         if !bleedability.arena.is_element(d, n) { continue }
-        for name in [REF, DEF, BACK] {
+        for name in [REF, DEF, BACK, TASK] {
             if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
+        }
+        if bleedability.arena.is_tag(d, n, "li") {
+            let state = task(d, n)
+            if !state.is_empty() { bleedability.arena.set_attr(mut d, n, TASK, state) }
         }
         let id = bleedability.arena.attr(d, n, "id").to_owned()
         if !id.is_empty() && !ids.contains(id) { ids.insert(id, n) }

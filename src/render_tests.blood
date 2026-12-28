@@ -120,6 +120,15 @@ test "md listing languages from wrappers, prefixes and known names" {
     assert page("<pre class=\"rust item-decl\">e</pre>", compat()).markdown.contains("\n```\ne\n")
 }
 
+test "md task lists keep their boxes" {
+    let src = "<ul><li><input type=\"checkbox\" checked>Done <b>now</b></li><li><label> <input type=\"CHECKBOX\"> Todo</label></li><li>Text <input type=\"checkbox\"></li></ul><p>mid</p><ol><li><p><input type=\"checkbox\"> loose</p><p>more</p></li><li><p>plain</p></li></ol>"
+    let a = plain_page(src)
+    assert a.contains("- [x] Done **now**\n- [ ] Todo\n- Text\n")
+    assert a.contains("1. [ ] loose\n\n   more\n\n2. plain\n")
+    let c = page(src, compat())
+    assert !c.markdown.contains("[x]") && !c.content.contains("data-task")
+}
+
 test "md headings drop links to themselves" {
     let opts = bleedability.types.Options { url: "https://e.example/p?a=1" }
     let src = "<h2><a href=\"#one\">One</a></h2><p>k</p><h2><a href=\"https://e.example/p?a=1#two\"><code>f()</code></a> <a href=\"https://e.example/p#two\">Else</a></h2><p>See <a href=\"#one\">one</a>.</p>"
@@ -134,6 +143,22 @@ test "md headings drop links to themselves" {
 test "md headings keep a closing hash" {
     assert plain_page("<h2>Learn C #</h2><p>k</p><h3>F#</h3>").contains("## Learn C \\#\n")
     assert plain_page("<h3>F#</h3>").contains("### F#\n")
+}
+
+test "md list numbers jump by starting a new list" {
+    let src = "<ol><li>One</li><li value=\"10\">Ten</li><li>Eleven</li><li value=\"3\">Three</li></ol>"
+    assert plain_page(src).contains("1. One\n\n10) Ten\n11) Eleven\n\n3. Three\n")
+    assert page(src, compat()).markdown.contains("- 1\\. One\n- 10\\. Ten\n")
+    assert plain_page("<ol reversed><li>c</li><li>b</li><li>a</li></ol>").contains("- 3\\. c\n- 2\\. b\n- 1\\. a\n")
+}
+
+test "md bullets that say nothing are left out" {
+    assert plain_page("<ul><li><ul><li>a</li><li>b</li></ul></li></ul>").contains("\n- a\n- b\n")
+    assert page("<ul><li><ul><li>a</li><li>b</li></ul></li></ul>", compat()).markdown.contains("\n- - a\n  - b\n")
+    let box = "<table><tr><th>Industry</th><td><ul><li>Software</li><li>Web</li></ul></td></tr><tr><th>Founded</th><td>1998</td></tr></table>"
+    let a = plain_page(box)
+    assert a.contains("- Industry\n\n  - Software\n  - Web\n") && a.contains("\n- Founded\n  - 1998\n")
+    assert page(box, compat()).markdown.contains("- - Founded\n")
 }
 
 test "md without links names an embed" {

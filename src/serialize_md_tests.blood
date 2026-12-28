@@ -123,8 +123,8 @@ test "md links in code" {
 test "md fragments, data links and lists" {
     assert md("<p><a href=#s>s</a> <a href=data:text/plain,x>d</a></p>") == "s d\n"
     assert md("<ol start=0><li>a</li><li>b</li></ol>") == "0. a\n1. b\n"
-    assert md("<ol reversed start=4><li>a</li><li value=2>b</li></ol>") == "- 4\\. a\n- 2\\. b\n"
-    assert md("<ol><li value=3><pre>x</pre></li><li value=9><p>y</p></li></ol>") == "- 3\\. \n\n  ```\n  x\n  ```\n\n- 9\\. y\n"
+    assert md("<ol reversed start=4><li>a</li><li value=2>b</li></ol>") == "4. a\n\n2) b\n"
+    assert md("<ol><li value=3><pre>x</pre></li><li value=9><p>y</p></li></ol>") == "3. ```\n   x\n   ```\n\n9) y\n"
 }
 
 test "md annotations" {
@@ -133,7 +133,7 @@ test "md annotations" {
 }
 
 test "md row tables" {
-    assert md("<table><tr><th>k</th><th>v</th></tr><tr><td rowspan=2>a</td><td><ul><li>x</li><li>z</li></ul></td></tr><tr><td><p>y</p></td></tr></table>") == "- - k\n  - v\n- - k: a\n  - v: \n\n    - x\n    - z\n\n- - v: y\n"
+    assert md("<table><tr><th>k</th><th>v</th></tr><tr><td rowspan=2>a</td><td><ul><li>x</li><li>z</li></ul></td></tr><tr><td><p>y</p></td></tr></table>") == "- k\n  - v\n- k: a\n  - v: \n\n    - x\n    - z\n\n- v: y\n"
 }
 
 test "md text after a link stays outside it" {
@@ -188,7 +188,7 @@ test "md header rows become one" {
     // A lone label at the left of the body is no header.
     assert md("<table><tr><th>a</th><th>b</th></tr><tr><th colspan=2>Part</th></tr><tr><td>1</td><td>2</td></tr></table>") == "| a | b |\n| --- | --- |\n| Part | |\n| 1 | 2 |\n"
     let list = md("<table><thead><tr><th rowspan=2>S</th><th colspan=2>Y</th></tr><tr><th>M</th><th>J</th></tr></thead><tr><td>A</td><td>1</td><td><ul><li>x</li><li>y</li></ul></td></tr></table>")
-    assert list.contains("- - S: A\n  - Y M: 1\n  - Y J: ")
+    assert list.contains("- S: A\n  - Y M: 1\n  - Y J: ")
 }
 
 test "md header rows on hostile tables" {
