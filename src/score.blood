@@ -738,7 +738,13 @@ priv fn one_line(s: str) -> str {
 }
 
 /// Whether some `|`-separated word of `words` is in the lowercased class and id of `n`.
+/// Neither class nor id, as on most nodes: no list of names can match.
+priv fn nameless(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.attr(d, n, "class").is_empty() && bleedability.arena.attr(d, n, "id").is_empty()
+}
+
 priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
+    if nameless(d, n) { return false }
     bleedability.heuristics.has_any(bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}"), words)
 }
 
@@ -783,14 +789,15 @@ priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
 /// Consent dialogs, video player controls and modals, which are never article text.
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
+    if nameless(d, n) { return false }
     let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
     // The way on to another post, often with its headline.
     if bleedability.heuristics.has_any(cls, "next-post|next-article|next-story|prev-post|previous-post|post-navigation|post-nav|adjacent-post") && bleedability.heuristics.inner_len(d, n) < 400 { return true }
     // `vjs-controls-enabled` is a state of the whole player, video included.
-    if bleedability.heuristics.has_any(cls.replace("vjs-controls-", " "), "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
+    if bleedability.heuristics.has_any(if cls.contains("vjs-controls-") { cls.replace("vjs-controls-", " ") } else { cls }, "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
     let consent = bleedability.heuristics.has_any(cls, "cookie-consent|cookie-banner|cookie-notice|cookie-law|cookieconsent|consent-banner|consent-modal|privacy-pc|preference-center")
     let modal = false
-    for t in cls.split(" ") {
+    for t in (if cls.contains("modal") { cls.split(" ") } else { [] }) {
         if t == "modal" || t.ends_with("-modal") || t.ends_with("_modal") { modal = true }
     }
     (consent || modal) && bleedability.heuristics.inner_len(d, n) < (if consent { 5000 } else { 1500 }) && !holds_article(d, n, mut 2000)

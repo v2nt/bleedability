@@ -262,6 +262,38 @@ test "a charset name that byte 1024 cuts in two is read whole" {
     assert read.text.ends_with("П") && read.warning.is_empty()
 }
 
+/// A page whose `<meta>` has `before` characters of `label` in front of byte 1024, then `tail`.
+priv fn cut_page(label: str, before: u64, tail: [u8]) -> std.bytes.Bytes {
+    let page = std.bytes.of_str("${" ".repeat(1024 - 14 - before)}<meta charset=$label>")
+    page.push_bytes(tail)
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(page.view_of())
+    out
+}
+
+test "a cut charset name that is also a whole one is not taken for it" {
+    let cases: Vec<(str, u64, u8, str)> = [("iso-8859-15", 10, 0xA4, "€"), ("koi8-ru", 6, 0xAE, "ў"), ("iso-8859-13", 10, 0xE0, "ą"), ("iso-8859-11", 10, 0xA1, "ก"), ("windows-1251", 12, 0xCF, "П")]
+    for i in 0..cases.len() {
+        let (label, before, byte, want) = cases[i]
+        let read = decode_with_warning(cut_page(label, before, [byte]).view_of())
+        assert read.text.ends_with(want) && read.warning.is_empty()
+    }
+}
+
+test "a cut iso-2022-jp label is found although the page looks like UTF-8" {
+    for before in [5u64, 10] {
+        let page = cut_page("iso-2022-jp", before, [0x1B, 0x24, 0x42, 0x46, 0x7C, 0x4B, 0x5C, 0x1B, 0x28, 0x42])
+        let text = std.text.from_utf8_lossy(page.view_of())
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+            std.sys.Fs.write("a.html", std.bytes.of_str(text))?
+            assert run(["a.html", "--format", "text", "--out", "o.txt"]) == 0
+            assert std.sys.Fs.read_text("o.txt")?.contains("日本")
+            assert streamed(["--format", "text"], text)?.1.contains("日本")
+            assert streamed(["--stream", "--format", "text"], "${text.len()}\n$text")?.1.contains("日本")
+        }
+    }
+}
+
 test "text that names no charset is read as windows-1252 unless it is damaged UTF-8" {
     let latin = decode_with_warning([0x63, 0x61, 0x66, 0xE9])
     assert latin.text == "café" && latin.warning.contains("windows-1252")
