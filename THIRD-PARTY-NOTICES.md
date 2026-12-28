@@ -1,10 +1,10 @@
 # Third-party notices
 
-## Mozilla Readability 0.6.0
+## Mozilla Readability (main, commit ab4027a)
 
 https://github.com/mozilla/readability
 
-Copyright (c) 2010 Arc90 Inc; Mozilla and contributors. Licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+Copyright (c) 2010 Arc90 Inc. Copyright (c) 2010-2026 Mozilla and Contributors. Licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 
 bleedability is a port of Readability to the Blood language and is a modified work: the algorithm was rewritten from JavaScript, runs on its own tokenizer and arena DOM instead of a browser DOM, and adds Markdown, text and command-line output. The test pages under `tests/fixtures/test-pages` come from the Readability repository. This project is not affiliated with or endorsed by Mozilla.
 

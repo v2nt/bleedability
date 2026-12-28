@@ -88,6 +88,9 @@ jobs:
         run: |
           npm ci --prefix tests/oracle
           node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text
+          node tests/oracle/compare.mjs --bin "dist/bleedability${{ matrix.exe }}" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --mode default --min-f1 0.99 --min-median 0.99 --min-title 95
+      - name: Command line
+        run: node tests/cli/cli.mjs --bin "dist/bleedability${{ matrix.exe }}"
       - name: Mutation differential
         run: |
           pids=()

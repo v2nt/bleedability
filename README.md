@@ -1,6 +1,6 @@
 # bleedability
 
-Extracts the readable article from an HTML page as Markdown, HTML, text or JSON. It is a port of [Mozilla Readability](https://github.com/mozilla/readability) 0.6.0 to [Blood](https://github.com/anomalyco/blood): one small native binary, no Node and no browser DOM.
+Extracts the readable article from an HTML page as Markdown, HTML, text or JSON. It is a port of [Mozilla Readability](https://github.com/mozilla/readability) (main at [`ab4027a`](https://github.com/mozilla/readability/commit/ab4027a8b37669745016869a37a504727992b2ba), newer than 0.6.0) to [Blood](https://github.com/anomalyco/blood): one small native binary, no Node and no browser DOM.
 
 ## Quickstart
 
@@ -17,6 +17,13 @@ blood pkg fetch
 blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 ```
 
+## Two modes
+
+- **Default:** Readability's algorithm plus fixes for problems reported in its issues and pull requests, such as lost headings, footnotes, captions and introductions, better bylines, and declarative shadow DOM.
+- **`--compat`:** what Readability itself returns, without those fixes. Use it when results must match Firefox Reader View or an existing Readability pipeline.
+
+[docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it, including those that are not fixed.
+
 ## Options
 
 | Flag | Meaning |
@@ -32,9 +39,17 @@ blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 | `--strict` | Exit 1, with nothing on stdout, if there is no readable article or the output would be empty |
 | `--no-clobber` | Fail instead of replacing an existing output file |
 | `--manifest <path>` | With `--dir`, write JSON listing `written`, `failed` and `skipped` files |
-| `--max-bytes <n>`, `--max-nodes <n>` | Refuse larger inputs (default 0, unlimited) |
+| `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` is Readability's `maxElemsToParse` |
+| `--compat` | Reproduce Readability, without the fixes added here |
+| `--check` | Print `true` or `false`: does the page look like an article? A port of `isProbablyReaderable`; exit code 1 when false. Not with `--dir` |
+| `--check-min-length <n>`, `--check-min-score <x>` | `minContentLength` (default 140) and `minScore` (default 20) for `--check` |
+| `--top-candidates <n>` | `nbTopCandidates` (default 5) |
+| `--link-density-modifier <x>` | `linkDensityModifier` (default 0) |
+| `--keep-classes`, `--keep-class <name>` | `keepClasses`; `classesToPreserve`, repeatable |
+| `--video-host <host>` | Also keep embeds from this host, repeatable. Replaces `allowedVideoRegex` |
+| `--no-json-ld` | `disableJSONLD` |
 
-Exit codes: 0 success; 1 I/O error, exceeded limit, skipped or colliding input, or no article with `--strict`; 2 invalid arguments, including an `--out` that is the input file.
+Exit codes: 0 success; 1 I/O error, exceeded limit, binary input such as PDF, skipped or colliding input, no article with `--strict`, or `false` from `--check`; 2 invalid arguments, including an `--out` that is the input file.
 
 Existing output files are replaced unless you pass `--no-clobber`. Warnings go to stderr: unsupported or lossy character sets, and any internal limit that may have changed the result.
 
@@ -44,13 +59,13 @@ Existing output files are replaced unless you pass `--no-clobber`. Warnings go t
 |---|---|
 | `ok` | boolean; false when there is no article text |
 | `textContent`, `content` (HTML), `markdown` | string |
-| `title`, `excerpt`, `byline`, `siteName`, `publishedTime`, `lang`, `dir` | string or null |
+| `title`, `excerpt`, `byline`, `siteName`, `image` (lead image URL), `publishedTime`, `lang`, `dir` | string or null |
 | `length` | number, UTF-16 units of `textContent` |
 | `readingTimeMin` | number |
 
 ## Parity with Readability
 
-Measured on Readability's own 130 test pages against snapshots from Readability 0.6.0 with jsdom ([report.json](tests/oracle/report.json)):
+These figures are for `--compat`. Measured on Readability's own 130 test pages against snapshots made by running commit `ab4027a` with jsdom ([report.json](tests/oracle/report.json)):
 
 | Metric | Result |
 |---|---:|
@@ -59,7 +74,7 @@ Measured on Readability's own 130 test pages against snapshots from Readability 
 | Title, byline and site name match | 100% each |
 | Identical text, identical simplified HTML structure | 130 / 130 each |
 
-The comparison allows for the elements and attributes this tool removes for safety. The snapshots come from running Readability, not from its checked-in expectations, which differ from its own output here on three pages (`mathjax`, `mercurial`, `title-en-dash`).
+The comparison allows for the elements and attributes this tool removes for safety. The snapshots come from running Readability, and they agree with its checked-in expectations on every page. `--check` also gives the expected answer on all 130.
 
 These pages guided the port, so they are not an independent sample. [mutate.mjs](tests/oracle/mutate.mjs) therefore damages the same pages at random and compares the result with the live library. In the recorded run (seeds 73 and 404, three rounds each, [mutation-report.json](tests/oracle/mutation-report.json)):
 
@@ -67,9 +82,11 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 - 773 (99.1%) matched on every text and metadata field. The other seven differ because jsdom places stray table text after the table, where the HTML standard places it before.
 - 718 of the 729 pages with a reference article (98.5%) also had the same normalised HTML.
 
-An earlier version of this file claimed 2,340 mutated pages at 99.6%. That count included unmodified pages and should be disregarded.
+A third check used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
-Not ported from Readability's API: `isProbablyReaderable`, custom serialisers and video patterns, `keepClasses`, `classesToPreserve`, and the ability to work on an existing DOM.
+**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is DEFF1 and DEFX pages have identical text. There is no reference for "better", so the changes were judged by reading the differences on DEFC changed pages out of 451. The judgement was one review, not a study with human raters.
+
+Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`, which take JavaScript functions or browser logging, regular expressions for video hosts, and working on an existing DOM.
 
 ## Benchmarks
 
@@ -96,6 +113,8 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
+- **Articles in pieces:** SPLITGAP
+- **Clutter:** default mode keeps some text Readability drops. Known cases are a comment thread, a magazine menu and card adverts, on pages where Readability finds almost nothing.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 9 seconds.
 - **Memory:** input is read whole, not streamed.
@@ -115,6 +134,8 @@ blood test bleedability.extract_tests --fuzz 30s
 npm ci --prefix tests/oracle && npm ci --prefix tests/markdown
 node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text
 node tests/oracle/mutate.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --rounds 3 --seed 73 --min-exact 95
+node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --mode default --min-f1 0.99 --min-median 0.99 --min-title 95
+node tests/cli/cli.mjs --bin dist/bleedability
 node tests/hostile/hostile.mjs --bin dist/bleedability
 node tests/markdown/roundtrip.mjs --bin dist/bleedability --min-text-f1 0.99
 ```

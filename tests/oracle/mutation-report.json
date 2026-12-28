@@ -27,6 +27,9 @@
         "distinctChanged": 375
       },
       "mismatches": {
+        "length": [
+          "002-1"
+        ],
         "textContent": [
           "002-1",
           "wikipedia-2-3",
@@ -62,14 +65,15 @@
         "distinctChanged": 380
       },
       "mismatches": {
+        "length": [
+          "keep-tabular-data-1",
+          "links-in-tables-2",
+          "wikia-1"
+        ],
         "textContent": [
           "keep-tabular-data-1",
           "links-in-tables-2",
           "lwn-1-1",
-          "wikia-1"
-        ],
-        "length": [
-          "links-in-tables-2",
           "wikia-1"
         ]
       },
@@ -87,6 +91,7 @@
     "bin": "bleedability 0.1.0",
     "node": "v24.20.0",
     "readability": "0.6.0",
+    "readabilitySource": "https://codeload.github.com/mozilla/readability/tar.gz/ab4027a8b37669745016869a37a504727992b2ba",
     "jsdom": "26.1.0"
   },
   "normalized": [
