@@ -85,13 +85,14 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 | `--stream` | Answer many pages in one process, see [Many pages](#many-pages) |
 | `--format <f>` | `md` (default), `html`, `text` or `json` |
 | `--out <path>` | Write to a file, or a directory with `--dir` |
-| `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory. Links to such files are converted; linked directories are not entered |
+| `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory, except the `._` files macOS adds. Links to such files are converted; linked directories are not entered |
 | `--char-threshold <n>` | Article length, in UTF-16 units, below which extraction retries with looser rules (default 500, also for 0). It is not a minimum: a shorter article is still returned |
-| `--no-images` | Omit images, including SVG, posters and image-only figures |
+| `--no-images` | Omit images, including SVG, posters and image-only figures. By default, captions that say more than a credit stay |
+| `--keep-comments` | Keep the comments below an article. Without it, only pages that are themselves a discussion keep their replies. No effect with `--compat` |
 | `--no-links` | Markdown only: write links as their text and images as their alt text |
-| `--with-title` | Start Markdown or text with the title, which Readability keeps out of the body |
+| `--with-title` | Start Markdown or text with the title, which Readability keeps out of the body. It is always written as plain text on one line |
 | `--outline` | Print the metadata and each heading with its character offset in the full Markdown, instead of the article |
-| `--max-chars <n>` | Cut Markdown or text between blocks, never inside a listing, and end with a note that counts towards the limit |
+| `--max-chars <n>` | Write at most n characters of Markdown or text. It cuts between blocks, or between words when the next block is long, and adds a note when that takes at most half the limit |
 | `--metadata-only` | Metadata JSON without the body. It still runs the full extraction, so the fields are the same |
 | `--strict` | Exit 1, with nothing on stdout, if the input is clearly Markdown or JSON, there is no readable article, or the output would be empty |
 | `--no-clobber` | Fail instead of replacing an existing output file |
@@ -230,17 +231,18 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 ## Known gaps
 
 - **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose, and keeps pages made of headed sections whole. Some sections on service pages, some page-builder blocks and some forum threads may still be lost. For 74 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
-- **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts and promotional FAQs. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
+- **Discussions:** GitHub issues can miss some linked events and commit references, and very short opening posts.
+- **Clutter:** default mode keeps some text Readability drops. Front pages may still start with a few section links. Known cases are card adverts and promotional FAQs. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
 - **HTML parsing:** elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened. `<template>` content is dropped, except declarative shadow roots in default mode. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after. Comments after `</body>` may land in a different place. Markup inside `<noframes>` is written escaped, while Readability writes it raw.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
-- **Memory:** input is read whole, not streamed.
+- **Memory:** input is read whole, not streamed. Peak memory for one page of plain paragraphs, with Markdown output on Windows, was about 13 MiB for 1 MiB, 43 MiB for 5 MiB and 153 MiB for 20 MiB, in both modes. Other pages may need more.
 - **Character sets:** every encoding of the WHATWG standard is decoded. Without `--charset`, input that is valid UTF-8 is read as UTF-8 whatever the page declares, and a `<meta>` further than 1 MB into the page is not looked for.
 - **URLs:** a page `<base>` over 2,048 bytes is ignored when repeating it in the article's links would add more than 8 MiB.
 - **Output differences:** comments are dropped, a leading byte order mark is removed, `<` and `>` are escaped in attributes, and a newline that starts a `<pre>` is preserved with an extra one, as HTML requires.
-- **Markdown and text:** table rows with block content, such as several lines of code in a cell, become a list. A merged cell's text is written once, in its first column and row, with empty cells for the rest. Several header rows are joined column by column (`2020 May`), and a header over some of the columns is repeated in each. A table without header cells has its first row as the header. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time for Thai, Lao, Khmer and Burmese rests on an estimated 800 characters a minute.
+- **Markdown and text:** a list that counts down keeps its numbers as text in bullets, and an item that holds only a list still starts with `- - ` when other items stand beside it. Text cut by `--max-chars` can keep a `[1]` whose note is gone. table rows with block content, such as several lines of code in a cell, become a list. A merged cell's text is written once, in its first column and row, with empty cells for the rest. Several header rows are joined column by column (`2020 May`), and a header over some of the columns is repeated in each. A table without header cells has its first row as the header. Tables over 64 columns become plain blocks, list indentation stops at 12 levels, and SVG keeps only its text. Reading time for Thai, Lao, Khmer and Burmese rests on an estimated 800 characters a minute.
 - **Math and notes:** MathML without TeX is converted for common elements only; the rest stays plain text. Formulas now count as text, so the test page `wikipedia-3`, whose reference has them as images, scores 0.865. Sidenotes set in the margin, as in Tufte CSS, still run into the sentence.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
-- **Files:** `--no-clobber` never replaces a file and never shows a partial one. On file systems with neither hard links nor exclusive rename, a crash can leave a partial file.
+- **Files:** `--no-clobber` never replaces a file and never shows a partial one. On file systems with neither hard links nor exclusive rename, a crash can leave a partial file. On volumes where a folder cannot be held open by handle or number (exFAT and FAT32 on macOS, Linux without `/proc`), a folder swapped for a link during a run can receive a temporary file with page text; finished pages are checked before they are put in place.
 - **Not tested:** the CI workflow and the ARM Linux build. There is no Intel Mac build. Linux was tested on x86_64 only, with Ubuntu 22.04 under WSL2.
 
 ## Tests

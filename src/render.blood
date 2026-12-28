@@ -43,13 +43,15 @@ pub fn extension(format: Format, metadata_only: bool) -> str {
     }
 }
 
-priv fn titled(a: bleedability.types.Article, text: str, md: bool, shape: Shape) -> str {
+priv fn titled(a: bleedability.types.Article, move text: str, md: bool, shape: Shape) -> str {
     let title = if md { bleedability.serialize_md.heading_text(a.title) } else { bleedability.serialize_md.plain_line(a.title) }
-    if !shape.title || !a.ok || title.is_empty() { return text.clone() }
+    if !shape.title || !a.ok || title.is_empty() { return text }
     if md { "# $title\n\n$text" } else { "$title\n\n$text" }
 }
 
+/// The one copy of the text; the steps after it pass it on.
 priv fn body(ok: bool, s: str) -> str {
+    if ok && !s.contains("\r") { return s.clone() }
     if ok { s.replace("\r\n", "\n").replace("\r", "\n") } else { "" }
 }
 
@@ -148,19 +150,19 @@ priv fn chars(s: str, a: u64, b: u64) -> u64 {
 }
 
 /// Where the content of a Markdown line starts: after indents, quote marks and, unless inside a
-/// listing, list markers.
+/// listing, list markers: `- ` and `1. `, or `* ` and `1) ` where a list follows another.
 priv fn content_at(s: str, from: u64, end: u64, listing: bool) -> u64 {
     let i = from
     while i < end {
         let c = s.byte(i)
         if c == 32 || c == 62 {
             i += 1
-        } else if !listing && c == 45 && i + 1 < end && s.byte(i + 1) == 32 {
+        } else if !listing && (c == 45 || c == 42) && i + 1 < end && s.byte(i + 1) == 32 {
             i += 2
         } else {
             let k = i
             while !listing && k < end && s.byte(k) >= 48 && s.byte(k) <= 57 { k += 1 }
-            if k == i || k + 1 >= end || s.byte(k) != 46 || s.byte(k + 1) != 32 { return i }
+            if k == i || k + 1 >= end || (s.byte(k) != 46 && s.byte(k) != 41) || s.byte(k + 1) != 32 { return i }
             i = k + 2
         }
     }
@@ -228,10 +230,10 @@ priv fn entry(mut out: std.bytes.Bytes, name: str, value: str) {
 /// is too long, the next block is cut between words, or a list or table between its lines. A note
 /// that would take more than half of the limit is left out, and when not even a word fits, the text
 /// is cut between characters. Of a listing at the very start only the note is left, if it fits.
-priv fn cut(s: str, limit: u64, md: bool) -> str {
-    if limit == 0 || s.len() <= limit { return s.clone() }
+priv fn cut(move s: str, limit: u64, md: bool) -> str {
+    if limit == 0 || s.len() <= limit { return s }
     let total = chars(s, 0, s.len())
-    if total <= limit { return s.clone() }
+    if total <= limit { return s }
     // Sized for the longest count it can hold, so the note never takes the text past the limit.
     let longest = note_of(total, total)
     let note = chars(longest, 0, longest.len()) + 1
