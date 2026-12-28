@@ -413,16 +413,6 @@ priv fn comma_count_reaches(d: bleedability.types.Doc, root: u32, limit: u64) ->
     false
 }
 
-priv fn count_tag(d: bleedability.types.Doc, root: u32, tag: str) -> u64 {
-    let k: u64 = 0
-    let n = bleedability.arena.next_in(d, root, root)
-    while n != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, n, tag) { k += 1 }
-        n = bleedability.arena.next_in(d, root, n)
-    }
-    k
-}
-
 /// REGEXPS.adWords or REGEXPS.loadingWords over the whole inner text.
 priv fn is_ad_or_loading(text: str) -> bool {
     let t = bleedability.heuristics.lower(text)

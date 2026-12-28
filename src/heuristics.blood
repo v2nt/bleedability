@@ -370,16 +370,6 @@ priv fn link_weight(d: bleedability.types.Doc, n: u32) -> f64 {
     if href.len() > 1 && href.byte(0) == '#' { 0.3 } else { 1.0 }
 }
 
-/// Readability _getTextDensity; `tags` is `|`-delimited on both ends, e.g. `|h1|h2|`.
-pub fn text_density(d: bleedability.types.Doc, n: u32, tags: str) -> f64 {
-    let parts: Vec<Part> = []
-    let total = inner_parts(d, n, tags, mut parts)
-    if total == 0 { return 0.0 }
-    let sum: u64 = 0
-    for i in 0..parts.len() { sum += parts[i].len }
-    sum.to_f64() / total.to_f64()
-}
-
 /// JavaScript `parseInt(v, 10) || 1`, saturating so hostile spans cannot overflow.
 priv fn span_of(v: str) -> i64 {
     let i: u64 = 0
