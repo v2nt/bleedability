@@ -65,6 +65,16 @@ priv fn markup(x: bleedability.tokenizer.Lexer, i: u64) -> bool {
 /// Keeps the first of each duplicated attribute name in O(n log n).
 priv fn dedupe(move attrs: Vec<bleedability.types.Attr>) -> Vec<bleedability.types.Attr> {
     if attrs.len() < 2 { return attrs }
+    if attrs.len() <= 16 {
+        // Few enough to compare each pair, which allocates nothing.
+        let twice = false
+        for i in 1..attrs.len() {
+            for j in 0..i {
+                if attrs[i].name == attrs[j].name { twice = true }
+            }
+        }
+        if !twice { return attrs }
+    }
     let keys: Vec<str> = []
     for i in 0..attrs.len() {
         let k = attrs[i].name.clone()
@@ -253,6 +263,10 @@ priv fn script_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
     let state: u32 = 0
     let i = from
     while i < n {
+        if state == 0 {
+            i = find(x, i, 60)
+            if i >= n { break }
+        }
         let c = x.b[i]
         if c == 60 {
             if at(x, i + 1) == 47 && word(x, i + 2, "script") {

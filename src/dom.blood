@@ -44,13 +44,13 @@ priv struct P {
     shadow: bool = false
 }
 
-priv fn name_of(p: P, n: u32) -> str { p.d.nodes[n.to_u64()].tag.clone() }
+priv fn name_of(p: P, n: u32) -> view str { p.d.nodes[n.to_u64()].tag }
 
 priv fn cur(p: P) -> u32 { if p.open.is_empty() { NONE } else { p.open[p.open.len() - 1] } }
 
 priv fn cur_ns(p: P) -> u32 { if p.ns.is_empty() { 0 } else { p.ns[p.ns.len() - 1] } }
 
-priv fn tag(p: P) -> str { if p.open.is_empty() { "" } else { name_of(p, cur(p)) } }
+priv fn tag(p: P) -> str { if p.open.is_empty() { "" } else { name_of(p, cur(p)).to_owned() } }
 
 priv fn heading(t: str) -> bool { match t { "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true, _ => false } }
 
@@ -144,32 +144,32 @@ priv fn place(p: P, target: u32) -> (u32, u32) {
     (target, NONE)
 }
 
-priv fn element(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>) -> u32 {
+priv fn element(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>) -> u32 {
     let n = bleedability.arena.new_element(mut p.d, name)
-    p.d.nodes[n.to_u64()].attrs = attrs.clone()
+    p.d.nodes[n.to_u64()].attrs = attrs
     n
 }
 
 /// Appends an element without opening it.
-priv fn leaf(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>) -> u32 {
-    let n = element(mut p, name, attrs)
+priv fn leaf(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>) -> u32 {
+    let n = element(mut p, name, move attrs)
     let (parent, before) = place(p, cur(p))
     bleedability.arena.insert_before(mut p.d, parent, n, before)
     n
 }
 
-priv fn push(mut p: P, name: str, attrs: Vec<bleedability.types.Attr>, ns: u32) -> u32 {
+priv fn push(mut p: P, name: str, move attrs: Vec<bleedability.types.Attr>, ns: u32) -> u32 {
     if p.open.len() >= MAX_DEPTH {
         pop(mut p)
         p.d.limits |= bleedability.types.LIMIT_DEPTH
     }
-    let n = leaf(mut p, name, attrs)
+    let n = leaf(mut p, name, move attrs)
     p.open.push(n)
     p.ns.push(ns)
     n
 }
 
-priv fn insert(mut p: P, t: bleedability.tokenizer.Token) -> u32 { push(mut p, t.name, t.attrs, 0) }
+priv fn insert(mut p: P, t: bleedability.tokenizer.Token) -> u32 { push(mut p, t.name, t.attrs.clone(), 0) }
 
 priv fn implicit(mut p: P, name: str) -> u32 {
     let none: Vec<bleedability.types.Attr> = []
@@ -289,9 +289,9 @@ priv fn charge(mut p: P, n: u32) -> bool {
 }
 
 priv fn copy_of(mut p: P, n: u32) -> u32 {
-    let name = name_of(p, n)
+    let name = name_of(p, n).to_owned()
     let attrs = p.d.nodes[n.to_u64()].attrs.clone()
-    element(mut p, name, attrs)
+    element(mut p, name, move attrs)
 }
 
 priv fn reconstruct(mut p: P) {
@@ -300,9 +300,9 @@ priv fn reconstruct(mut p: P) {
     while i < p.fmt.len() {
         let old = p.fmt[i]
         if !charge(mut p, old) { return }
-        let name = name_of(p, old)
+        let name = name_of(p, old).to_owned()
         let attrs = p.d.nodes[old.to_u64()].attrs.clone()
-        p.fmt[i] = push(mut p, name, attrs, 0)
+        p.fmt[i] = push(mut p, name, move attrs, 0)
         i += 1
     }
 }
@@ -464,13 +464,13 @@ priv fn shadow_template(t: bleedability.tokenizer.Token) -> bool {
 
 priv fn head_tag(mut p: P, t: bleedability.tokenizer.Token) -> bool {
     match t.name {
-        "base" | "basefont" | "bgsound" | "link" | "meta" => { let _ = leaf(mut p, t.name, t.attrs) },
+        "base" | "basefont" | "bgsound" | "link" | "meta" => { let _ = leaf(mut p, t.name, t.attrs.clone()) },
         "title" | "style" | "script" | "noframes" => raw(mut p, t),
         "template" => {
             if p.shadow && p.body != NONE && shadow_template(t) {
-                let _ = push(mut p, SHADOW, t.attrs, 0)
+                let _ = push(mut p, SHADOW, t.attrs.clone(), 0)
             } else {
-                let _ = leaf(mut p, t.name, t.attrs)
+                let _ = leaf(mut p, t.name, t.attrs.clone())
                 skip_template(mut p)
             }
         },
@@ -600,16 +600,16 @@ priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
         },
         "area" | "br" | "embed" | "img" | "keygen" | "wbr" | "input" => {
             reconstruct(mut p)
-            let _ = leaf(mut p, n, t.attrs)
+            let _ = leaf(mut p, n, t.attrs.clone())
         },
         "image" => {
             reconstruct(mut p)
-            let _ = leaf(mut p, "img", t.attrs)
+            let _ = leaf(mut p, "img", t.attrs.clone())
         },
-        "param" | "source" | "track" => { let _ = leaf(mut p, n, t.attrs) },
+        "param" | "source" | "track" => { let _ = leaf(mut p, n, t.attrs.clone()) },
         "hr" => {
             close_p(mut p)
-            let _ = leaf(mut p, n, t.attrs)
+            let _ = leaf(mut p, n, t.attrs.clone())
         },
         "textarea" => raw(mut p, t),
         "xmp" => {
@@ -802,7 +802,7 @@ priv fn foreign_start(mut p: P, t: bleedability.tokenizer.Token, ns: u32) {
     if ns == 1 {
         for i in 0..attrs.len() { attrs[i].name = svg_attr(attrs[i].name) }
     }
-    let _ = push(mut p, name, attrs, ns)
+    let _ = push(mut p, name, move attrs, ns)
     if t.closed { pop(mut p) }
 }
 
@@ -1008,7 +1008,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
                 return false
             }
             if k == 2 && n == "col" {
-                let _ = leaf(mut p, n, t.attrs)
+                let _ = leaf(mut p, n, t.attrs.clone())
                 return false
             }
             if k == 2 && n == "template" {
@@ -1173,13 +1173,13 @@ priv fn in_table(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         if n == "input" && t.attrs.len() > 0 {
             for i in 0..t.attrs.len() {
                 if t.attrs[i].name == "type" && t.attrs[i].value == "hidden" {
-                    let _ = leaf(mut p, n, t.attrs)
+                    let _ = leaf(mut p, n, t.attrs.clone())
                     return false
                 }
             }
         }
         if n == "form" {
-            if p.form == NONE { p.form = leaf(mut p, n, t.attrs) }
+            if p.form == NONE { p.form = leaf(mut p, n, t.attrs.clone()) }
             return false
         }
     }
@@ -1276,12 +1276,11 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
     // Synthesise whatever EOF left missing.
     if p.body == NONE && !p.open.is_empty() {
         let root = p.open[0]
-        let none: Vec<bleedability.types.Attr> = []
         if p.head == NONE {
-            let h = element(mut p, "head", none)
+            let h = element(mut p, "head", [])
             bleedability.arena.append(mut p.d, root, h)
         }
-        let b = element(mut p, "body", none)
+        let b = element(mut p, "body", [])
         bleedability.arena.append(mut p.d, root, b)
     }
     let P { d, .. } = p
