@@ -458,6 +458,37 @@ try {
     const got = run(path.join(dir, "source.html"), "--check").stdout.trim();
     check(`--check ${id}`, got === String(want), got);
   }
+  // --with-title puts the title before the body, the same for a file, stdin and --dir.
+  put("title/in/a.html", page());
+  put("title/in/none.html", page().replace(/<title>.*<\/title>/, ""));
+  for (const [format, ext, mark] of [["md", "md", "# "], ["text", "txt", ""]]) {
+    const args = ["--format", format];
+    const plain = run("title/in/a.html", ...args).stdout;
+    const want = `${mark}A page about words\n\n${plain}`;
+    const file = run("title/in/a.html", ...args, "--with-title");
+    check(`--with-title ${format} file`, file.status === 0 && plain.startsWith("This sentence") && file.stdout === want, file.stdout.slice(0, 80));
+    const piped = spawnSync(bin, [...args, "--with-title"], { cwd: tmp, encoding: "utf8", input: page() });
+    check(`--with-title ${format} stdin`, piped.status === 0 && piped.stdout === want, piped.stdout.slice(0, 80));
+    const dir = run("--dir", "title/in", "--out", `title/${format}`, ...args, "--with-title");
+    check(`--with-title ${format} --dir`, dir.status === 0 && read(`title/${format}/a.${ext}`) === want, dir.stderr);
+    const none = run("title/in/none.html", ...args);
+    const untitled = run("title/in/none.html", ...args, "--with-title");
+    check(`--with-title ${format} without a title`, untitled.status === 0 && untitled.stdout === none.stdout, untitled.stdout.slice(0, 80));
+  }
+  // The body flags are refused, before any output, where they would have no effect.
+  for (const [want, ...args] of [
+    ["--max-chars needs a value", "--max-chars"],
+    ["--max-chars needs a value", "--max-chars", ""],
+    ...["x", "-1", "1.5", "99999999999999999999"].map(n => [`--max-chars needs a non-negative integer, got '${n}'`, "--max-chars", n]),
+    ...["--with-title", "--outline", "--no-links"].map(f => [`${f} takes no value`, `${f}=1`]),
+    ...["json", "html"].flatMap(f => [["--with-title"], ["--max-chars", "9"]].map(a => ["--with-title and --max-chars need --format md or text", ...a, "--format", f])),
+    ...["text", "json", "html"].map(f => ["--outline needs --format md", "--outline", "--format", f]),
+    ...["text", "html"].map(f => ["--no-links needs --format md or json", "--no-links", "--format", f]),
+    ...["--metadata-only", "--check"].flatMap(m => [["--with-title"], ["--max-chars", "9"], ["--outline"], ["--no-links"]].map(a => ["need an article body", ...a, m])),
+  ]) {
+    const r = run("title/in/a.html", ...args);
+    check(`refused: ${args.join(" ")}`, r.status === 2 && r.stdout === "" && r.stderr.includes(want), `${r.status} ${r.stderr}`);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
