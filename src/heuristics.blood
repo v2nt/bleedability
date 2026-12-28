@@ -808,3 +808,8 @@ pub fn header_duplicates_title(d: bleedability.types.Doc, n: u32, title_words: V
     if !bleedability.arena.is_tag(d, n, "h1") && !bleedability.arena.is_tag(d, n, "h2") { return false }
     title_similarity(d, title_words, bleedability.arena.inner_text(d, n)) > 0.75
 }
+
+/// Whether `score.mark_thread` found `n` to be a reply, or to hold the replies, of a page that is a discussion.
+pub fn is_thread(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.attr(d, n, "class").starts_with("readability-thread ")
+}

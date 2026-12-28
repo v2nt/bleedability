@@ -490,6 +490,7 @@ priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
 
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
+    if !d.tune.compat && bleedability.heuristics.is_thread(d, node) { return false }
     let weight = bleedability.heuristics.class_weight(d, node, f)
     if weight < 0.0 {
         if !d.tune.compat && tag == "div" && is_section_group(d, node) { return false }

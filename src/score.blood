@@ -19,12 +19,184 @@ pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     found
 }
 
+/// Whether `n` belongs to the controls of a page: a tooltip, a menu that opens, a link past the menus, or a
+/// label that only a screen reader speaks. None of it is text of the page for a reader.
+priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
+    let role = bleedability.arena.attr(d, n, "role")
+    if role == "tooltip" || role == "menuitem" { return true }
+    if bleedability.arena.is_tag(d, n, "a") {
+        if !bleedability.arena.attr(d, n, "href").starts_with("#") || bleedability.heuristics.inner_len(d, n) > 40 { return false }
+        let said = bleedability.heuristics.lower(js_trim(bleedability.arena.inner_text(d, n)))
+        return said.starts_with("skip to ") || said.starts_with("skip navigation")
+    }
+    if !bleedability.arena.is_any(d, n, "|div|span|p|ul|details-menu|") { return false }
+    let hidden = false
+    for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
+        if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" || t == "dropdown-menu" || t == "tooltip" || t.starts_with("tooltip_") || t.contains("-tooltip-") { hidden = true }
+    }
+    if !hidden { return false }
+    let c = bleedability.arena.next_in(d, n, n)
+    let seen: u64 = 0
+    while c != bleedability.types.NONE {
+        seen += 1
+        if seen > 64 || bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|img|table|pre|math|") { return false }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    true
+}
+
+priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) {
+    let n = bleedability.arena.next_in(d, page, page)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && is_control(d, n) {
+            let next = bleedability.arena.next_skip(d, page, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+        } else {
+            n = bleedability.arena.next_in(d, page, n)
+        }
+    }
+}
+
+/// Removes the navigation of `article` that stands outside `main`, or all of it with NONE.
+priv fn drop_menus(mut d: bleedability.types.Doc, article: u32, main: u32) {
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        if n == main {
+            n = bleedability.arena.next_skip(d, article, n)
+        } else if bleedability.arena.is_tag(d, n, "nav") && !within(d, main, n) {
+            let next = bleedability.arena.next_skip(d, article, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+        } else {
+            n = bleedability.arena.next_in(d, article, n)
+        }
+    }
+}
+
+/// What sites call the replies of a thread.
+priv const REPLIES: str = "comment|commtext|reply|replies|answer|message"
+
+/// Blocks that share a tag and first class and are named as replies.
+priv struct Replies {
+    tag: str = ""
+    class: str = ""
+    count: u64 = 0
+    total: u64 = 0
+    until: u64 = 0
+}
+
+priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_any(d, n, "|div|section|article|li|td|tr|table|dd|blockquote|") && bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")), REPLIES)
+}
+
+/// The block of a page that is a discussion: its replies hold most of the text and no part is marked as an
+/// article. Its replies are marked, so that their names do not count against them. NONE on other pages.
+priv fn mark_thread(mut d: bleedability.types.Doc, page: u32) -> u32 {
+    let order: Vec<u32> = []
+    let n = page
+    while n != bleedability.types.NONE {
+        order.push(n)
+        n = bleedability.arena.next_in(d, page, n)
+    }
+    // Unlinked text and number of nodes under each node, from one pass up.
+    let text: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let size: Vec<u64> = Vec.filled(d.nodes.len(), 1)
+    let k = order.len()
+    while k > 1 {
+        k -= 1
+        let c = order[k]
+        let up = bleedability.arena.parent(d, c).to_u64()
+        if bleedability.arena.is_text(d, c) {
+            text[c.to_u64()] = d.nodes[c.to_u64()].text.trim().len()
+        } else if bleedability.arena.is_any(d, c, "|a|button|script|style|select|textarea|") {
+            text[c.to_u64()] = 0
+        }
+        text[up] += text[c.to_u64()]
+        size[up] += size[c.to_u64()]
+    }
+    let kinds: Vec<Replies> = []
+    for i in 1..order.len() {
+        let c = order[i]
+        if text[c.to_u64()] < 20 || !is_reply_block(d, c) { continue }
+        let tag = bleedability.arena.tag_of(d, c).to_owned()
+        let class = first_class(d, c)
+        let at: u64 = 0
+        while at < kinds.len() && !(kinds[at].tag == tag && kinds[at].class == class) { at += 1 }
+        if at == kinds.len() {
+            if at == 32 { continue }
+            kinds.push(Replies { tag: tag, class: class })
+        }
+        if i < kinds[at].until { continue }
+        kinds[at].until = i + size[c.to_u64()]
+        kinds[at].count += 1
+        kinds[at].total += text[c.to_u64()]
+    }
+    let best = kinds.len()
+    for i in 0..kinds.len() {
+        if kinds[i].count >= 4 && (best == kinds.len() || kinds[i].total > kinds[best].total) { best = i }
+    }
+    if best == kinds.len() { return bleedability.types.NONE }
+    let total = kinds[best].total
+    // A long text beside the replies is an article with comments unless they dwarf it.
+    let rest = text[page.to_u64()] - total
+    if total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest { return bleedability.types.NONE }
+    let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let until: u64 = 0
+    let story: u64 = 0
+    for i in 1..order.len() {
+        if i < until { continue }
+        let c = order[i]
+        if !bleedability.arena.is_element(d, c) { continue }
+        if text[c.to_u64()] >= 20 && is_reply_block(d, c) && bleedability.arena.tag_of(d, c) == kinds[best].tag && first_class(d, c) == kinds[best].class {
+            held[c.to_u64()] = 1
+            until = i + size[c.to_u64()]
+        } else if is_story(d, c) || !body_name(d, c).is_empty() {
+            if text[c.to_u64()] >= 200 { story = text[c.to_u64()] }
+        }
+    }
+    if story > 0 { return bleedability.types.NONE }
+    k = order.len()
+    while k > 1 {
+        k -= 1
+        held[bleedability.arena.parent(d, order[k]).to_u64()] += held[order[k].to_u64()]
+    }
+    let root = page
+    for i in 0..order.len() {
+        if held[order[i].to_u64()] == kinds[best].count { root = order[i] }
+    }
+    // The opening post stands beside the replies, a few wrappers up.
+    let a = root
+    while a != page && bleedability.arena.parent(d, a) != page {
+        a = bleedability.arena.parent(d, a)
+        if text[a.to_u64()] - text[root.to_u64()] >= 80 {
+            root = a
+            break
+        }
+    }
+    if root == page { return bleedability.types.NONE }
+    for i in 1..order.len() {
+        let c = order[i]
+        // Who wrote a reply is told in a block of its own, which gets no protection.
+        if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= 20 && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
+            let name = "readability-thread ${bleedability.arena.attr(d, c, "class")}"
+            bleedability.arena.set_attr(mut d, c, "class", name)
+        }
+    }
+    root
+}
+
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
 pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str) -> Grab {
     let page = body_of(d)
     if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
     let found = byline.clone()
     let titled = bleedability.types.NONE
+    let thread = bleedability.types.NONE
+    if !d.tune.compat {
+        drop_controls(mut d, page)
+        thread = mark_thread(mut d, page)
+    }
     let to_score = select(mut d, f, title, mut found, mut titled)
     let candidates = score_elements(mut d, f, to_score)
     let top_list = rank(mut d, candidates)
@@ -33,6 +205,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     let widened = false
     let synthetic = top == bleedability.types.NONE || bleedability.arena.tag_of(d, top) == "body"
     if synthetic {
+        if !d.tune.compat { drop_menus(mut d, page, bleedability.types.NONE) }
         top = bleedability.arena.new_element(mut d, "div")
         bleedability.arena.move_children(mut d, page, top)
         bleedability.arena.append(mut d, page, top)
@@ -48,15 +221,24 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
                 top = bleedability.arena.parent(d, top)
             }
             if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
-            top = widen(mut d, f, page, top)
-            top = whole_main(mut d, f, page, top)
+            if thread != bleedability.types.NONE && within(d, thread, page) {
+                top = thread
+                drop_frame(mut d, thread, bleedability.types.NONE)
+                if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
+            } else {
+                thread = bleedability.types.NONE
+                top = widen(mut d, f, page, top)
+                top = whole_main(mut d, f, page, top)
+            }
             widened = top != narrow
         }
     }
 
     let holder = bleedability.arena.parent(d, top)
     let article = bleedability.arena.new_element(mut d, "div")
-    if d.tune.compat || synthetic {
+    if thread != bleedability.types.NONE && !synthetic {
+        bleedability.arena.append(mut d, article, top)
+    } else if d.tune.compat || synthetic {
         merge_siblings(mut d, f, holder, top, article)
     } else {
         // Cousins ahead of the winner go in first so the article keeps document order.
@@ -80,6 +262,11 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         for i in 0..behind.len() {
             if !within(d, behind[i], article) { bleedability.arena.append(mut d, article, behind[i]) }
         }
+    }
+    if !d.tune.compat {
+        // An article that holds the page's `main` took in the menus around it.
+        let main = only_main(d, article)
+        if main != bleedability.types.NONE { drop_menus(mut d, article, main) }
     }
     bleedability.clean.prep_article(mut d, article, f, title)
 
@@ -518,7 +705,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             continue
         }
         if f.strip_unlikely {
-            let unlikely = bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
+            let unlikely = !(modern && bleedability.heuristics.is_thread(d, node)) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
             let role = is_unlikely_role(bleedability.arena.attr(d, node, "role"))
             let kept = false
             if modern && unlikely && !role {
@@ -946,7 +1133,7 @@ priv fn drop_frame(mut d: bleedability.types.Doc, wide: u32, top: u32) {
             continue
         }
         let tag: view str = bleedability.arena.tag_of(d, n)
-        let framed = tag == "header" || ((tag == "div" || tag == "section" || tag == "ul") && named(d, n, "header|navbar|navigation|menu|breadcrumb|masthead|topbar|top-bar|toolbar"))
+        let framed = tag == "header" || tag == "nav" || ((tag == "div" || tag == "section" || tag == "ul") && named(d, n, "header|navbar|navigation|menu|breadcrumb|masthead|topbar|top-bar|toolbar"))
         if framed && !within(d, top, n) && bleedability.heuristics.link_density(d, n) >= 0.4 {
             let next = bleedability.arena.next_skip(d, wide, n)
             bleedability.arena.detach(mut d, n)
