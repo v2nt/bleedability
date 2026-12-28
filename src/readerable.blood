@@ -1,10 +1,20 @@
 namespace bleedability.readerable
 
-/// Exact port of `isProbablyReaderable` from Readability-readerable.js, for the parsed, unprepared document.
+/// A link holding more than this is broken markup around the page, not a link to another one.
+priv const MAX_LINK: u64 = 1000
+
+/// Most non-space characters in a teaser card, about 400 with the spaces.
+priv const MAX_CARD: u64 = 350
+
+/// Fewer cards than this may be a short post and its neighbours, so they still count.
+priv const MIN_CARDS: u64 = 3
+
+/// `isProbablyReaderable` from Readability-readerable.js, for the parsed, unprepared document: an exact port
+/// with `compat`, otherwise without the text that only points to other pages (see `prose_lengths`).
 pub fn is_probably_readerable(d: bleedability.types.Doc, min_content_length: u64, min_score: f64) -> bool {
     let score: f64 = 0.0
     // Measured once per node, so deeply nested candidates cannot take quadratic time.
-    let lengths = trimmed_lengths(d)
+    let lengths = if d.tune.compat { trimmed_lengths(d) } else { prose_lengths(d) }
     let n = bleedability.arena.next_in(d, 0, 0)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) == "template" {
@@ -63,6 +73,100 @@ priv fn trimmed_lengths(d: bleedability.types.Doc) -> Vec<u64> {
     }
     out
 }
+
+/// `trimmed_lengths` without what an index page is made of: 0 for text that is over two thirds links, and, on a
+/// page with several teaser cards, 0 inside a card and the rest of the text for whatever holds cards.
+/// A card is a short `article` whose heading, below `h1`, is a link. Cards count as usual when under a third of
+/// their text is links: those carry prose of their own, as on nytimes.com/es, which upstream accepts.
+priv fn prose_lengths(d: bleedability.types.Doc) -> Vec<u64> {
+    let out = trimmed_lengths(d)
+    let order: Vec<u32> = []
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        let tag: view str = bleedability.arena.tag_of(d, n)
+        if tag == "template" || tag == "script" || tag == "style" || tag == "noscript" {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        order.push(n)
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    // Non-space characters, so that indentation in the source does not make a card look long.
+    let ink: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    for k in 0..order.len() {
+        let c = order[order.len() - 1 - k]
+        let at = c.to_u64()
+        if bleedability.arena.is_text(d, c) {
+            for ch in d.nodes[at].text.chars() {
+                if !bleedability.arena.is_space(ch) { ink[at] = ink[at] + 1 }
+            }
+        }
+        if c == 0 { continue }
+        let p = bleedability.arena.parent(d, c).to_u64()
+        ink[p] = ink[p] + ink[at]
+    }
+    let in_link: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    for c in order {
+        if c == 0 { continue }
+        let at = c.to_u64()
+        let opens = bleedability.arena.is_tag(d, c, "a") && bleedability.arena.has_attr(d, c, "href") && ink[at] <= MAX_LINK
+        in_link[at] = opens || in_link[bleedability.arena.parent(d, c).to_u64()]
+    }
+    let linked: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    for k in 0..order.len() {
+        let c = order[order.len() - 1 - k]
+        let at = c.to_u64()
+        if bleedability.arena.is_text(d, c) && in_link[at] { linked[at] = ink[at] }
+        if c == 0 { continue }
+        let p = bleedability.arena.parent(d, c).to_u64()
+        linked[p] = linked[p] + linked[at]
+    }
+    // The nearest `article` around each node, and which of them have a linked heading.
+    let owner: Vec<u32> = Vec.filled(d.nodes.len(), bleedability.types.NONE)
+    let titled: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    for c in order {
+        if c == 0 { continue }
+        let at = c.to_u64()
+        owner[at] = if bleedability.arena.is_tag(d, c, "article") { c } else { owner[bleedability.arena.parent(d, c).to_u64()] }
+        if owner[at] != bleedability.types.NONE && linked[at] > 0 && is_subheading(bleedability.arena.tag_of(d, c)) {
+            titled[owner[at].to_u64()] = true
+        }
+    }
+    let in_card: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    let carded: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let cards: u64 = 0
+    let card_ink: u64 = 0
+    let card_linked: u64 = 0
+    for c in order {
+        if c == 0 { continue }
+        let at = c.to_u64()
+        in_card[at] = in_card[bleedability.arena.parent(d, c).to_u64()]
+        if !in_card[at] && titled[at] && ink[at] <= MAX_CARD {
+            in_card[at] = true
+            carded[at] = out[at]
+            cards += 1
+            card_ink += ink[at]
+            card_linked += linked[at]
+        }
+    }
+    let teasers = cards >= MIN_CARDS && card_linked * 3 > card_ink
+    for k in 0..order.len() {
+        let c = order[order.len() - 1 - k]
+        let at = c.to_u64()
+        if c != 0 {
+            let p = bleedability.arena.parent(d, c).to_u64()
+            carded[p] = carded[p] + carded[at]
+        }
+        if linked[at] * 3 > ink[at] * 2 {
+            out[at] = 0
+        } else if teasers {
+            out[at] = if in_card[at] { 0 } else { out[at] - carded[at] }
+        }
+    }
+    out
+}
+
+priv fn is_subheading(tag: str) -> bool { tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" }
 
 /// `p, pre, article`, or the parent of a `div > br`.
 priv fn is_candidate(d: bleedability.types.Doc, n: u32) -> bool {

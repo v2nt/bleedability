@@ -59,3 +59,68 @@ test "a quoted css string does not declare display" {
     assert check("<p style=\"display:none !important;display:block\">$t$t$t$t</p>")
     assert !check("<p style=\"content:';';display:none\">$t$t$t$t</p>")
 }
+
+/// `--check` at its default limits, as the CLI runs it.
+priv fn page(body: str, compat: bool) -> bool {
+    let o = bleedability.types.Options {}
+    o.tune.compat = compat
+    bleedability.extract.readerable("<html><body>${body}</body></html>", o, 140, 20.0).yes
+}
+
+/// `n` teaser cards: a linked title of 70 characters over `blurb`.
+priv fn cards(n: u64, blurb: str) -> str {
+    let s = ""
+    for i in 0..n {
+        s.push("<article><h3><a href=\"/story-$i\">${filler(7)}</a></h3><p>$blurb</p></article>")
+    }
+    s
+}
+
+test "issue 701: a news index of teaser cards is not readerable" {
+    let index = "<main>${cards(9, filler(10))}</main><p>${filler(19)}</p>"
+    assert page(index, true)
+    assert !page(index, false)
+    // Wrapping the list in one more article does not make it prose.
+    assert page("<article>$index</article>", true)
+    assert !page("<article>$index</article>", false)
+}
+
+test "issue 701: paragraphs that are only links are not prose" {
+    let row = "<p><a href=\"/a\">${filler(12)}</a> <a href=\"/b\">${filler(12)}</a> Dec 2026</p>"
+    let list = "$row$row$row$row"
+    assert page(list, true)
+    assert !page(list, false)
+    assert page("$list<p>${filler(60)}</p>", false)
+    let wrapped = "<a href=\"/a\"><p>${filler(30)}</p></a>"
+    assert page("$wrapped$wrapped", true)
+    assert !page("$wrapped$wrapped", false)
+}
+
+test "issue 887: many article cards padded by indentation are not readerable" {
+    let space = " ".repeat(300)
+    let card = "<article><div>$space<h3><a href=\"/x\">A Short Title</a></h3>$space<article>By Someone</article>$space A line on it.</div></article>"
+    let index = "$card$card$card$card$card"
+    assert page(index, true)
+    assert !page(index, false)
+}
+
+test "issue 887: an article beside or around teaser cards stays readerable" {
+    let teasers = cards(9, filler(10))
+    assert page("<article><h1>Title</h1><p>${filler(60)}</p></article>$teasers", false)
+    assert page("<p>${filler(60)}</p>$teasers", false)
+    // Its text sits in plain blocks, so only the article element itself can score.
+    assert page("<article><h1>Title</h1><div>${filler(60)}</div>$teasers</article>", false)
+    assert page("<article><h2><a href=\"/self\">Title</a></h2><div>${filler(60)}</div></article>$teasers", false)
+}
+
+test "issue 887: articles that are not teaser cards still count" {
+    // A short post and its neighbour.
+    assert page(cards(2, filler(20)), false)
+    // Comments have no linked heading.
+    let comment = "<article><a href=\"/user\">${filler(8)}</a><p>${filler(16)}</p></article>"
+    assert page("$comment$comment$comment$comment$comment", false)
+    // A digest whose entries are mostly text.
+    assert page(cards(5, filler(24)), false)
+    // A link left open around the article is not a teaser.
+    assert page("<div><a href=\"/x\"><p>${filler(60)}</p><p>${filler(60)}</p></div>", false)
+}
