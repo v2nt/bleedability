@@ -127,21 +127,20 @@ priv fn walk(mut w: Writer, d: bleedability.types.Doc, root: u32) {
     }
 }
 
-/// The text written so far, with the recorded markers put in order.
-priv fn finish(w: Writer) -> str {
-    if w.fixes.is_empty() { return w.out.to_str() ?? "" }
-    let all: str = w.out.to_str() ?? ""
-    let out = std.bytes.Bytes.new()
+/// The text written so far, with the recorded markers put in order. Works in the one buffer: on a
+/// large page a copy would be the biggest thing in memory.
+priv fn finish(move w: Writer) -> str {
+    let Writer { out, fixes, .. } = w
     let done: u64 = 0
-    for (at, tail, end) in w.fixes {
+    for (at, tail, end) in fixes {
         if at < done { continue }
-        for i in done..at { out.push_byte(all.byte(i)) }
-        for i in tail..end { out.push_byte(all.byte(i)) }
-        for i in at..tail { out.push_byte(all.byte(i)) }
+        let moved: str = std.text.from_utf8_slice(out.view_of()[at..tail]) ?? ""
+        let part = out.slice_mut(at, end)
+        for i in 0..end - tail { part[i] = part[i + tail - at] }
+        for i in 0..moved.len() { part[i + end - tail] = moved.byte(i) }
         done = end
     }
-    for i in done..all.len() { out.push_byte(all.byte(i)) }
-    out.to_str() ?? ""
+    std.text.from_utf8(std.bytes.Bytes.into_vec(out)) ?? ""
 }
 
 /// `$5 and $10` cannot be a formula, as a closing `$` is never followed by a digit, but next to a
