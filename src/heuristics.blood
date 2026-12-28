@@ -612,9 +612,11 @@ priv fn has_text_beside_svg(d: bleedability.types.Doc, root: u32) -> bool {
 
 pub fn is_blank(s: str) -> bool {
     let t: [u8] = s
-    if t.is_empty() { return true }
-    if t[0] > 32 && t[0] < 128 { return false }
-    for c in s.chars() {
+    let i: u64 = 0
+    while i < t.len() && (t[i] == 32 || (t[i] >= 9 && t[i] <= 13)) { i += 1 }
+    if i == t.len() { return true }
+    if t[i] < 0x80 { return false }
+    for c in s[i..].chars() {
         if !bleedability.arena.is_space(c) { return false }
     }
     true

@@ -271,6 +271,10 @@ pub fn normalize(s: str) -> str {
     let from: u64 = 0
     let i: u64 = 0
     while i < t.len() {
+        if run == 0 {
+            while i < t.len() && t[i] > 32 && t[i] < 0x80 { i += 1 }
+            if i == t.len() { break }
+        }
         let b = t[i]
         let c = b.to_u32()
         let w: u64 = 1
