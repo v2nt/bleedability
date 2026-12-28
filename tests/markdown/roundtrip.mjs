@@ -1,4 +1,4 @@
-// node tests/markdown/roundtrip.mjs --bin EXE [--min-text-f1 N] [--show NAME]
+// node tests/markdown/roundtrip.mjs --bin EXE [--min-text-f1 N] [--show NAME] [--only generated] [--count N] [--seed N] [--source]
 // Renders the Markdown output with markdown-it and checks, page by page, that nothing a reader
 // of the source DOM would see is lost. Expectations come from the DOM of the Readability oracle
 // snapshots and of our own HTML. Needs `npm ci` in tests/oracle too (jsdom).
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import texmath from 'markdown-it-texmath';
+import { generator } from './generated.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { JSDOM } = createRequire(join(here, '..', 'oracle', 'package.json'))('jsdom');
@@ -25,7 +26,7 @@ const baseOf = (name) => {
 };
 
 // Every page must reach these. `text` is the share of source words still present.
-const FLOORS = { text: 0.99, img: 1, alt: 1, link: 1, code: 1, cell: 1, row: 1 };
+const FLOORS = { text: 0.99, img: 1, alt: 1, link: 1, title: 1, code: 1, cell: 1, row: 1, grid: 1 };
 // page -> { metric: lower floor }. Every entry needs a comment saying why the loss is expected.
 const EXCEPTIONS = {
 };
@@ -37,6 +38,11 @@ const engine = { renderToString: (tex, o) => `<span class="tex" data-display="${
 const renderers = (extended) => {
   const make = (html) => {
     const m = new MarkdownIt({ html });
+    // markdown-it leaves escaped characters out of `alt`; a reader's renderer should not.
+    const plain = m.renderer.renderInlineAsText;
+    m.renderer.renderInlineAsText = function (tokens, o, env) {
+      return tokens.map((t) => (t.type === 'text_special' ? t.content : plain.call(this, [t], o, env))).join('');
+    };
     if (!extended) return m;
     m.use(footnote).use(texmath, { engine, delimiters: 'dollars' });
     // The label we wrote, not the plugin's own count.
@@ -79,12 +85,80 @@ const absolute = (u, base) => {
 };
 // The extractor's URL sanitiser removes these before any serializer sees them.
 const SANITISED = /^(about|file):/i;
-// Alt text is compared by letters and digits: markdown-it drops backslash-escaped characters from alt.
+// Alt text of an image that became plain text is compared by letters and digits.
 const letters = (s) => words(s).join('');
 const RASTER = /^data:image\/(png|gif|jpe?g|webp)/i;
 const usable = (u) => u && !SANITISED.test(u) && !/^(javascript|vbscript):/i.test(u) && (!/^data:/i.test(u) || RASTER.test(u));
 // URL part of each srcset candidate; a comma ends a URL only at its end.
 const srcset = (s) => [...(s ?? '').matchAll(/[\s,]*(\S*[^\s,])(?:(,)|\s*(?:\([^)]*\)|[^,(])*)?/g)].map((m) => m[1]);
+
+const flat = (s) => (s ?? '').replace(/\s+/g, ' ').trim();
+// The code of a listing: a renderer ends the last line, whether or not the source did.
+const listing = (s) => { s = s.replace(/\r\n?/g, '\n'); return !s || s.endsWith('\n') ? s : `${s}\n`; };
+
+/** The cells of a table by row and column, as browsers place them: a `rowspan` covers the rows below
+ * it up to the end of its row group, `rowspan="0"` all of them. */
+function gridOf(table) {
+  const rows = [], number = (e, k) => { const v = parseInt(e.getAttribute(k), 10); return v >= 0 ? v : 1; };
+  let group = null, open = [];
+  for (const tr of table.querySelectorAll('tr')) {
+    if (tr.parentElement !== group) { group = tr.parentElement; open = []; }
+    const row = { group, own: [], at: [] };
+    open.forEach((o, x) => { if (o.left > 0) { row.at[x] = o.cell; o.left--; } });
+    let x = 0;
+    for (const cell of tr.children) {
+      if (!cell.matches('td,th')) continue;
+      while (row.at[x]) x++;
+      const width = Math.min(number(cell, 'colspan') || 1, 1000), down = number(cell, 'rowspan') || Infinity;
+      row.own.push({ cell, x, width });
+      for (let k = x; k < x + width; k++) {
+        row.at[k] ??= cell;
+        if (down - 1 > (open[k]?.left ?? 0)) open[k] = { cell, left: down - 1 };
+      }
+      x += width;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** The header rows: a leading `thead`, else leading rows of `th` up to a lone label at the left. */
+function headOf(rows) {
+  let k = 0;
+  if (rows[0]?.group.localName === 'thead') {
+    while (rows[k]?.group === rows[0].group) k++;
+    if (k <= 5 && k < rows.length) return k;
+  }
+  for (k = 0; k < rows.length; k++) {
+    const { own } = rows[k];
+    if (!own.length || own.some((c) => c.cell.localName !== 'th') || (k && own.length === 1 && own[0].x === 0)) break;
+  }
+  return k > 5 || k === rows.length ? 1 : k;
+}
+
+const cellText = (c) => bare(textOf(c));
+const inlined = (c) => !c.querySelector('pre,code a,a code'); // Links in code are listed beside it.
+
+/** What a pipe table must show: per column its header cells, and each body cell in its column. */
+function tableOf(t, readable = inlined) {
+  const rows = gridOf(t).filter((r) => r.own.length), head = headOf(rows);
+  if (!head) return null; // The first row stands in as the header; see `row` for its cells.
+  const width = Math.max(...rows.flatMap((r) => r.own.map((c) => c.x))) + 1;
+  if (width < 2 || width > 64) return null;
+  // A cell over the whole table tells no column apart: it is shown once, in the first.
+  const whole = new Set(rows.flatMap((r) => r.own).filter((c) => c.x === 0 && c.width >= width).map((c) => c.cell));
+  const heads = Array.from({ length: width }, (_, x) => {
+    const over = [...new Set(rows.slice(0, head).map((r) => r.at[x]).filter(Boolean))];
+    return over.every(readable) ? over.filter((c) => x === 0 || !whole.has(c)).map(cellText).join('') : null;
+  });
+  const body = rows.slice(head).map((r) => Array.from({ length: width }, (_, x) => {
+    const own = r.own.find((c) => c.x === x);
+    return !own ? '' : readable(own.cell) ? cellText(own.cell) : null;
+  }));
+  return { heads, body };
+}
+const sameCells = (want, got) => got && want.length === got.length && want.every((s, i) => s === null || s === got[i]);
+const sameTable = (want, got) => sameCells(want.heads, got.heads) && want.body.length === got.body.length && want.body.every((r, i) => sameCells(r, got.body[i]));
 
 /** Replaces what Markdown writes in its own way: formulas by their TeX, and the way back from a note. */
 function translate(body) {
@@ -110,28 +184,31 @@ function translate(body) {
 /** What the Markdown of this HTML must still contain. */
 function expect(html, base, compat) {
   const body = compat ? parse(html) : translate(parse(html));
-  const images = [], links = new Set(), code = [], cells = [], rows = [];
+  const images = [], links = new Set(), titles = [], code = [], cells = [], rows = [], grids = [];
   for (const e of all(body, 'img, picture:not(:has(img))')) {
     if (e.closest('pre,code,svg')) continue; // Code keeps its text only.
     const sources = e.closest('picture') ? [...e.closest('picture').querySelectorAll('source')] : [];
     const urls = [e.getAttribute('src'), ...[e, ...sources].flatMap((x) => srcset(x.getAttribute('srcset')))].map((u) => absolute(u, base)).filter(usable);
     // An image with only sanitised URLs loses them in extraction, not here.
-    images.push({ urls, alt: letters(e.getAttribute('alt') ?? '') });
+    images.push({ urls, alt: flat(e.getAttribute('alt')) });
+    if (urls.length && flat(e.getAttribute('title')) && e.localName === 'img') titles.push(flat(e.getAttribute('title')));
   }
   for (const a of all(body, 'a[href]')) {
     const href = a.getAttribute('href').trim();
     // A fragment names no target in Markdown; an empty anchor shows nothing to click.
     if (href.startsWith('#') || a.closest('svg') || (!a.textContent.trim() && !a.querySelector('img'))) continue;
     const u = absolute(href, base);
-    if (u && !/^(javascript|vbscript|data):/i.test(u) && !SANITISED.test(u)) links.add(u);
+    if (u && !/^(javascript|vbscript|data):/i.test(u) && !SANITISED.test(u)) {
+      links.add(u);
+      if (flat(a.getAttribute('title')) && a.textContent.trim() && !a.closest('pre,code,h1,h2,h3,h4,h5,h6')) titles.push(flat(a.getAttribute('title')));
+    }
   }
   for (const p of all(body, 'pre')) {
     if (p.closest('h1,h2,h3,h4,h5,h6')) continue; // A heading is one line.
     const c = p.cloneNode(true);
     for (const br of c.querySelectorAll('br')) br.replaceWith('\n');
     for (const x of c.querySelectorAll('script,style')) x.remove();
-    const s = c.textContent.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-    if (s) code.push(s);
+    if (/[^\r\n]/.test(c.textContent)) code.push(listing(c.textContent));
   }
   for (const c of all(body, 'td,th')) {
     if (c.querySelector('table,pre,a code, code a')) continue; // Checked through their own contents.
@@ -143,12 +220,15 @@ function expect(html, base, compat) {
     if (/^(presentation|none)$/.test(t.getAttribute('role')) || t.querySelector('table,h1,h2,h3,h4,h5,h6,hr') || t.closest('h1,h2,h3,h4,h5,h6')) continue;
     const trs = [...t.querySelectorAll('tr')];
     if (trs.length < 2) continue;
+    // Tables with block content may become lists, which `row` checks.
+    const grid = t.querySelector('p,div,ul,ol,pre,blockquote') || t.closest('table table') ? null : tableOf(t);
+    if (grid) grids.push(grid);
     for (const tr of trs) {
       const r = [...tr.children].filter((c) => !c.querySelector('pre,code a, a code')).map((c) => bare(textOf(c))).filter(Boolean);
       if (r.length > 1) rows.push(r);
     }
   }
-  return { words: words(textOf(body)), images, links: [...links], code, cells, rows };
+  return { words: words(textOf(body)), images, links: [...links], titles, code, cells, rows, grids };
 }
 
 /** What a renderer made of the Markdown. */
@@ -160,11 +240,16 @@ function rendered(html, base) {
   const text = bare(textOf(body));
   return {
     words: words(`${textOf(body)} ${all(body, 'img').map((e) => e.alt).join(' ')}`),
-    img: all(body, 'img').map((e) => ({ url: absolute(e.getAttribute('src'), base), alt: letters(e.alt) })),
+    img: all(body, 'img').map((e) => ({ url: absolute(e.getAttribute('src'), base), alt: flat(e.alt) })),
+    titles: all(body, '[title]').map((e) => flat(e.title)),
     href: all(body, 'a[href]').map((e) => e.getAttribute('href')),
-    code: all(body, 'pre').map((e) => e.textContent.replace(/\n+$/, '')),
+    code: all(body, 'pre').map((e) => e.textContent),
     // A row is a table row, or a list item holding one nested item per cell.
     rows: all(body, 'tr, li').map((e) => bare(textOf(e))),
+    grids: all(body, 'table').map((t) => {
+      const line = (tr) => [...tr.children].map(cellText);
+      return { heads: line(t.tHead.rows[0]), body: [...t.querySelectorAll('tbody tr')].map(line) };
+    }),
     text,
   };
 }
@@ -183,13 +268,20 @@ function compare(want, got, base) {
     const at = free.findIndex((g) => i.urls.includes(g.url));
     return at >= 0 && !!free.splice(at, 1);
   });
-  check('alt', want.images.filter((i) => i.alt), (i) => got.img.some((g) => g.alt === i.alt) || letters(got.words.join(' ')).includes(i.alt));
+  check('alt', want.images.filter((i) => i.alt), (i) => got.img.some((g) => g.alt === i.alt) || (!i.urls.length && letters(got.words.join(' ')).includes(letters(i.alt))));
   const hrefs = new Set(got.href.map((u) => absolute(u, base)));
   check('link', want.links, (u) => hrefs.has(u));
+  const t = new Set(got.titles);
+  check('title', want.titles, (s) => t.has(s));
   const c = bag(got.code);
   check('code', want.code, (s) => take(c, s));
   check('cell', want.cells, (s) => got.text.includes(s));
   check('row', want.rows, (r) => got.rows.some((line) => r.every((s) => line.includes(s))));
+  const tables = [...got.grids];
+  check('grid', want.grids, (g) => {
+    const at = tables.findIndex((o) => sameTable(g, o));
+    return at >= 0 && !!tables.splice(at, 1);
+  });
   return { miss, total };
 }
 
@@ -248,7 +340,17 @@ const cited = (b) => [...b.querySelectorAll('.footnote-ref a')].map((a) => {
   return note ? [...note.children].map((e) => e.textContent.trim()) : null;
 });
 const katex = (t, shown) => `<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">${t}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">${shown}</span></span>`;
+const lines = (b) => [...b.querySelectorAll('tr')].map((r) => `${r.parentElement.localName} ${[...r.children].map((c) => c.textContent.trim()).join('|')}`);
 const STRUCTURE = {
+  'table rowspan zero': ['<table><thead><tr><th>Station</th><th>Month</th><th>Depth</th></tr></thead><tbody><tr><td rowspan="0">London</td><td>May</td><td>2.0</td></tr><tr><td>June</td><td>1.5</td></tr></tbody><tfoot><tr><td>All</td><td>2</td><td>3.5</td></tr></tfoot></table>', lines, ['thead Station|Month|Depth', 'tbody London|May|2.0', 'tbody |June|1.5', 'tbody All|2|3.5']],
+  'table rowspan ends with its group': ['<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td rowspan="9">c</td><td>d</td></tr></tbody><tbody><tr><td>e</td><td>f</td></tr></tbody></table>', lines, ['thead a|b', 'tbody c|d', 'tbody e|f']],
+  'table long rowspan': [`<table><tr><th>a</th><th>b</th></tr><tr><td rowspan="80">c</td><td>0</td></tr>${Array.from({ length: 79 }, (_, i) => `<tr><td>${i + 1}</td></tr>`).join('')}</table>`, (b) => lines(b).slice(-2), ['tbody |78', 'tbody |79']],
+  'table two header rows': ['<table><thead><tr><th rowspan="2" colspan="2">Site</th><th>Depth</th></tr><tr><th>m</th></tr></thead><tbody><tr><td>A</td><td>B</td><td>2.0</td></tr></tbody></table>', lines, ['thead Site|Site|Depth m', 'tbody A|B|2.0']],
+  'table grouped header': ['<table><tr><th rowspan="2">Site</th><th colspan="2">2020</th></tr><tr><th>May</th><th><a href="https://e.org/j">June</a></th></tr><tr><td>A</td><td>1</td><td>2</td></tr></table>', lines, ['thead Site|2020 May|2020 June', 'tbody A|1|2']],
+  'table title row': ['<table><thead><tr><th colspan="2">Rivers</th></tr><tr><th>Name</th><th>Depth</th></tr></thead><tbody><tr><td>A</td><td>1</td></tr></tbody></table>', lines, ['thead Rivers Name|Depth', 'tbody A|1']],
+  'table row list headers': ['<table><thead><tr><th rowspan="2">Site</th><th colspan="2">2020</th></tr><tr><th>May</th><th>June</th></tr></thead><tbody><tr><td rowspan="0">A</td><td>1</td><td><ul><li>x</li><li>y</li></ul></td></tr><tr><td>3</td><td>4</td></tr></tbody></table>', (b) => items(b).map(ownText).filter((t) => /:/.test(t)), ['Site: A', '2020 May: 1', '2020 June:', '2020 May: 3', '2020 June: 4']],
+  'titles keep entities': ['<p>See <a href="https://e.org/a" title="A &amp;copy; &amp;#65; B">a</a> <img src="https://e.org/i.png" alt="&amp;copy; &amp;amp;" title="C &amp;lt; D"> <code><a href="https://e.org/c" title="&amp;reg; E">c</a></code></p>', (b) => [...b.querySelectorAll('[title]')].map((e) => [e.title, e.getAttribute('alt')]), [['A &copy; &#65; B', null], ['C &lt; D', '&copy; &amp;'], ['&reg; E', null]]],
+  'code blank last lines': ['<pre><code>first\n\nsecond\n\n</code></pre><ul><li><pre>x\n\n\n</pre></li></ul><blockquote><pre>y\n\n</pre></blockquote>', pres, [['', 'first\n\nsecond\n\n'], ['', 'x\n\n\n'], ['', 'y\n\n']]],
   'code gutter table': ['<table class="highlighttable"><tr><td class="linenos"><pre>1\n2</pre></td><td class="code"><pre><code class="language-py">if a:\n    b = 2\n</code></pre></td></tr></table>', pres, [['language-py', 'if a:\n    b = 2\n']]],
   'code gutter spans': ['<pre class="language-js"><code><span class="line-number">1</span>let a\n<span class="line-number">2</span>\n<span class="line-number">3</span>let b</code></pre>', pres, [['language-js', 'let a\n\nlet b\n']]],
   'code own numbers': ['<pre><code>1 one\n2 two\n3 three</code></pre>', pres, [['', '1 one\n2 two\n3 three\n']]],
@@ -285,6 +387,51 @@ async function structure() {
   return failed;
 }
 
+/** Every table, listing, link, image and code span in order, with the lists and quotes around it. */
+function outline(body) {
+  const out = [];
+  for (const e of body.querySelectorAll('table,pre,a,img,code')) {
+    if (e.localName === 'code' && e.closest('pre')) continue;
+    if (e.closest('table') && e.localName !== 'table') continue; // Headers may repeat a cell.
+    if (e.localName === 'a' && e.getAttribute('href') === 'https://e.org/t') continue; // Around a table: one link per cell.
+    const around = [];
+    for (let p = e.parentElement; p; p = p.parentElement) if (/^(li|blockquote)$/.test(p.localName)) around.unshift(p.localName);
+    const what = { table: () => { const g = tableOf(e, () => true); return [g?.heads, g?.body]; }, pre: () => [listing(e.textContent)], a: () => [e.getAttribute('href'), flat(e.title), flat(e.textContent)],
+      img: () => [e.getAttribute('src'), flat(e.alt), flat(e.title)], code: () => [flat(e.textContent)] }[e.localName]();
+    out.push(JSON.stringify([around.join('>'), e.localName, ...what]));
+  }
+  // All running text too; a header may repeat a cell, so only without tables.
+  if (!body.querySelector('table')) out.push(textOf(body).replace(/\s+/g, '').replaceAll('Thisordinaryparagraphgivestheextractor,whichwantsprose,enoughtexttokeepthearticle.', ''));
+  return out;
+}
+
+/** Generated blocks: the Markdown must give back the outline of our own HTML exactly. */
+async function generated(count, seed) {
+  const make = generator(seed), dir = mkdtempSync(join(tmpdir(), 'roundtrip-')), failed = [], cases = Array.from({ length: count }, make);
+  let at = 0, seen = 0;
+  await Promise.all(Array.from({ length: 4 }, async (_, k) => {
+    while (at < cases.length) {
+      const i = at++, compat = i % 4 === 3, file = join(dir, `${k}.html`);
+      writeFileSync(file, `<html><body><article>${filler}${cases[i]}${filler}</article></body></html>`);
+      const r = await new Promise((done) => execFile(bin, [file, '--format', 'json', ...(compat ? ['--compat'] : [])], { timeout: 30000 }, (err, out) => {
+        try { done(JSON.parse(out)); } catch { done({ markdown: '', content: '<pre>failed</pre>' }); }
+      }));
+      const want = outline(parse(r.content)), got = outline(parse((compat ? PLAIN : EXTENDED).any.render(r.markdown)));
+      seen += want.length;
+      const bad = Math.max(want.length, got.length) && [...Array(Math.max(want.length, got.length)).keys()].find((j) => want[j] !== got[j]);
+      if (want[bad] !== got[bad]) failed.push(`generated ${seed}/${i}${compat ? ' (compat)' : ''}: ${want[bad]}\n   != ${got[bad]}${process.argv.includes('--source') ? `\n   ${cases[i]}\n${r.markdown.split('\n').slice(2, -2).join('\n')}` : ''}`);
+    }
+  }));
+  rmSync(dir, { recursive: true, force: true });
+  console.log(`generated blocks ${count} compared parts ${seen} failures ${failed.length}`);
+  return failed;
+}
+
+if (arg('--only') === 'generated') {
+  const failed = await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1));
+  for (const f of failed.slice(0, 12)) console.log(f);
+  process.exit(failed.length ? 1 : 0);
+}
 const show = arg('--show');
 if (show) {
   const r = await check(show, process.argv.includes('--compat'));
@@ -297,7 +444,7 @@ await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, as
   while (next < names.length) results.push(await check(...names[next++]));
 }));
 const minText = +(arg('--min-text-f1') ?? 0);
-const failures = await structure();
+const failures = [...await structure(), ...await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1))];
 for (const r of results.sort((a, b) => a.name.localeCompare(b.name))) {
   for (const e of r.errors) failures.push(`${r.name}: ${e}`);
   for (const [k, floor] of Object.entries(FLOORS)) {
