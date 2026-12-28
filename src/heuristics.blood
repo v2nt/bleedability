@@ -29,13 +29,24 @@ pub fn has_any(s: str, alts: str) -> bool {
     if t.len() == 1 && t[0] == ' ' && !a.is_empty() && !alts.contains(" ") { return false }
     // Which bytes occur in `s`, folded to six bits: most literals cannot start anywhere in it.
     let seen: u64 = 0
-    for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
+    // The same for each two bytes in a row, which rules out most of the literals that are left.
+    let pairs: u64 = 0
+    let before: u8 = 0
+    for i in 0..t.len() {
+        let b = t[i]
+        seen |= 1u64 << (b & 63).to_u32()
+        pairs |= 1u64 << (((before << 2) ^ (before >> 3) ^ b) & 63).to_u32()
+        before = b
+    }
     let from: u64 = 0
     while from <= a.len() {
         let to = from
         while to < a.len() && a[to] != '|' { to += 1 }
         if to == from { return true }
-        if (seen >> (a[from] & 63).to_u32()) & 1 == 1 && holds(t, a[from..to]) { return true }
+        if (seen >> (a[from] & 63).to_u32()) & 1 == 1 {
+            let pair = if to - from == 1 { 0u8 } else { ((a[from] << 2) ^ (a[from] >> 3) ^ a[from + 1]) & 63 }
+            if (to - from == 1 || (pairs >> pair.to_u32()) & 1 == 1) && holds(t, a[from..to]) { return true }
+        }
         from = to + 1
     }
     false
@@ -53,10 +64,21 @@ priv fn has_one(s: str, words: [str]) -> bool {
     let t: [u8] = s
     if t.len() < 2 { return false }
     let seen: u64 = 0
-    for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
+    // The same for each two bytes in a row, which rules out most of the literals that are left.
+    let pairs: u64 = 0
+    let before: u8 = 0
+    for i in 0..t.len() {
+        let b = t[i]
+        seen |= 1u64 << (b & 63).to_u32()
+        pairs |= 1u64 << (((before << 2) ^ (before >> 3) ^ b) & 63).to_u32()
+        before = b
+    }
     for i in 0..words.len() {
         let w: [u8] = words[i]
-        if (seen >> (w[0] & 63).to_u32()) & 1 == 1 && holds(t, w) { return true }
+        if (seen >> (w[0] & 63).to_u32()) & 1 == 1 {
+            let pair = if w.len() == 1 { 0u8 } else { ((w[0] << 2) ^ (w[0] >> 3) ^ w[1]) & 63 }
+            if (w.len() == 1 || (pairs >> pair.to_u32()) & 1 == 1) && holds(t, w) { return true }
+        }
     }
     false
 }
@@ -289,6 +311,16 @@ priv fn count_text(mut at: Count, s: str) {
     while i < t.len() {
         // Past the first character most text is ASCII, which needs no branch.
         if total > 0 && at.first != 0 {
+            while i + 32 <= t.len() {
+                let v = std.simd.u8x32.load(t, i)
+                if std.simd.boolx32.bitmask(std.simd.u8x32.in_range(v, 128, 255)) != 0 { break }
+                let spaces = std.simd.boolx32.bitmask((v == std.simd.u8x32.splat(32)) | std.simd.u8x32.in_range(v, 9, 13))
+                // One for each other character, and one more for each that follows a space.
+                let after = (spaces << 1) | (if gap { 1 } else { 0 })
+                total += (32 - std.u32.popcount(spaces) + std.u32.popcount(after & ~spaces)).to_u64()
+                gap = spaces >> 31 == 1
+                i += 32
+            }
             while i < t.len() && t[i] < 0x80 {
                 let space = t[i] == 32 || (t[i] >= 9 && t[i] <= 13)
                 total += if space { 0 } else if gap { 2 } else { 1 }
