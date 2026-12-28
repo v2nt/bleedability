@@ -370,7 +370,9 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
 priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
     let c = bleedability.arena.first_child(d, n)
     while c != bleedability.types.NONE {
-        if !bleedability.heuristics.is_phrasing(d, c) && !bleedability.arena.is_comment(d, c) { return false }
+        // Styles and scripts are removed later and never break a sentence.
+        let unseen = bleedability.arena.is_comment(d, c) || bleedability.arena.is_tag(d, c, "style") || bleedability.arena.is_tag(d, c, "script") || bleedability.arena.is_tag(d, c, "link")
+        if !unseen && !bleedability.heuristics.is_phrasing(d, c) { return false }
         c = bleedability.arena.next_sibling(d, c)
     }
     true

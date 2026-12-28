@@ -399,6 +399,14 @@ priv fn is_section_group(d: bleedability.types.Doc, node: u32) -> bool {
     !text_shorter_than(d, node, 500) && bleedability.heuristics.link_density(d, node) < 0.2
 }
 
+/// A block that starts with a real paragraph is an introduction, even when lists of links follow it.
+priv fn opens_with_prose(d: bleedability.types.Doc, node: u32) -> bool {
+    let c = bleedability.arena.first_element(d, node)
+    if c == bleedability.types.NONE || !bleedability.arena.is_tag(d, c, "p") { return false }
+    if bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) { return false }
+    bleedability.heuristics.inner_len(d, c) >= 250 && bleedability.heuristics.link_density(d, c) < 0.1
+}
+
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
     let weight = bleedability.heuristics.class_weight(d, node, f)
@@ -444,6 +452,7 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
     if remove && !d.tune.compat {
         if img >= 2 && is_figure_only(d, node, 0) && !in_modal(d, node) { return false }
         if tag == "div" && img == 0 && input == 0 && embeds == 0 && length < 25 && is_player(d, node) { return false }
+        if tag == "div" && input == 0 && embeds == 0 && opens_with_prose(d, node) { return false }
         if tag == "div" && !is_list && img == 0 && input == 0 && embeds == 0 && (is_prose_link(d, node) || is_linked_sentence(d, node, link_density) || is_item_body(d, node)) { return false }
     }
     remove

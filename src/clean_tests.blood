@@ -583,3 +583,13 @@ test "a teaser card leaves no picture behind but a captioned thumbnail stays" {
         assert page(body).content.contains("t.jpg")
     }
 }
+
+test "slotted link words survive a shadow root with its own style" {
+    let a = page("<p>Please also check the extension of the template syntax, which is described <gem-link><template shadowrootmode=\"open\"><style>a { all: unset }</style><a href=\"/more\"><slot></slot></a></template>here</gem-link>.</p>")
+    assert a.text_content.contains("described here.")
+}
+
+test "a player whose class says its controls are enabled is not a control" {
+    let a = page("<div class=\"video-js vjs-controls-enabled\"><video poster=\"https://site.test/p.jpg\" src=\"blob:https://site.test/1\"></video><div class=\"vjs-control-bar\"><span class=\"vjs-control-text\">Play Video</span></div></div>")
+    assert a.content.contains("p.jpg") && !a.content.contains("Play Video")
+}

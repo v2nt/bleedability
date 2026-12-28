@@ -299,7 +299,8 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
     let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
-    if bleedability.heuristics.has_any(cls, "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
+    // `vjs-controls-enabled` is a state of the whole player, video included.
+    if bleedability.heuristics.has_any(cls.replace("vjs-controls-", " "), "control-bar|vjs-control|jw-hidden-accessibility|jw-controls|jw-settings-menu|jw-rightclick") { return true }
     let consent = bleedability.heuristics.has_any(cls, "cookie-consent|cookie-banner|cookie-notice|cookie-law|cookieconsent|consent-banner|consent-modal|privacy-pc|preference-center")
     let modal = false
     for t in cls.split(" ") {
@@ -721,10 +722,7 @@ priv fn widen(mut d: bleedability.types.Doc, f: bleedability.types.Flags, page: 
     if is_story(d, top) { return top }
     let Prose { long: prose, plain } = measure_prose(d, f, page)
     let all = prose[page.to_u64()]
-    // A short page is widened only when its winner is short too and has no prose at all.
-    let bare = prose[top.to_u64()] == 0 && bleedability.heuristics.inner_len(d, top) < all * 10
-    let least: u64 = if bare { 250 } else { 500 }
-    if all < least || prose[top.to_u64()] * 3 >= all * 2 || (all - prose[top.to_u64()]) * 4 < plain[top.to_u64()] { return top }
+    if all < 500 || prose[top.to_u64()] * 3 >= all * 2 || (all - prose[top.to_u64()]) * 4 < plain[top.to_u64()] { return top }
     let a = bleedability.arena.parent(d, top)
     while below_body(d, a) && prose[a.to_u64()] * 10 < all * 9 {
         if is_story(d, a) { return top }

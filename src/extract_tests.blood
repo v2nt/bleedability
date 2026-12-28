@@ -522,7 +522,7 @@ test "issue 603: an article built from unlike blocks is kept whole" {
     assert a.content.contains("LAST")
 }
 
-test "issue 718: menus, asides and forms between the parts of a widened article are dropped" {
+test "menus, asides and forms between the parts of a widened article are dropped" {
     let w = words()
     let a = run(bare("<div class=\"top\"><div class=\"lead\"><blockquote>FIRST $w$w</blockquote></div><nav>MENU <a href=\"/x\">x</a></nav><aside>ASIDE $w</aside><form>FORM $w</form><div class=\"names\"><p>Name 0, of Town 0, in Country 0, joined</p><p>Name 1, of Town 1, in Country 1, joined</p><p>Name 2, of Town 2, in Country 2, joined</p><p>Name 3, of Town 3, in Country 3, joined</p><p>Name 4, of Town 4, in Country 4, joined</p><p>Name 5, of Town 5, in Country 5, joined</p><p>Name 6, of Town 6, in Country 6, joined</p><p>Name 7, of Town 7, in Country 7, joined</p><p>Name 8, of Town 8, in Country 8, joined</p><p>Name 9, of Town 9, in Country 9, joined</p><p>Name 10, of Town 10, in Country 10, joined</p><p>Name 11, of Town 11, in Country 11, joined</p><p>Name 12, of Town 12, in Country 12, joined</p><p>Name 13, of Town 13, in Country 13, joined</p></div><div class=\"end\"><blockquote>LAST $w$w</blockquote></div></div>"))
     assert a.content.contains("FIRST")
@@ -532,13 +532,13 @@ test "issue 718: menus, asides and forms between the parts of a widened article 
     assert !a.content.contains("FORM")
 }
 
-test "issue 839: a second story beside the winner is not pulled in" {
+test "a second story beside the winner is not pulled in" {
     let w = words()
     let a = run(bare("<div class=\"list\"><div class=\"story one\"><p>FIRST $w$w</p><p>$w$w</p></div><div class=\"story two\"><blockquote>OTHER $w$w$w$w$w$w</blockquote></div></div>"))
     assert !(a.content.contains("FIRST") && a.content.contains("OTHER"))
 }
 
-test "issue 860: a page of several articles is not widened to all of them" {
+test "a page of several articles is not widened to all of them" {
     let w = words()
     let a = run(bare("<div class=\"front\"><article class=\"x\"><p>FIRST $w$w</p></article><article class=\"y\"><blockquote>OTHER $w$w$w$w</blockquote></article></div>"))
     assert !(a.content.contains("FIRST") && a.content.contains("OTHER"))
@@ -571,4 +571,17 @@ test "deeply nested noscript and content blocks finish" {
     let deep = "<noscript><div class=\"post\">".repeat(20000)
     let a = run(bare(deep))
     assert !a.content.contains("post")
+}
+
+test "issue 718: a bibliography after the article is kept" {
+    let w = words()
+    let a = run(bare("<div class=\"wrap\"><div class=\"text\"><p>FIRST $w$w</p><p>$w$w</p></div><div id=\"bibliography\"><h2>Bibliography</h2><ul><li>SOURCE one, by an author, 1999</li><li>Another, by a writer, 2001</li></ul></div></div>"))
+    assert a.content.contains("FIRST")
+    assert a.content.contains("SOURCE")
+}
+
+test "issue 669: an introduction above lists of links is kept" {
+    let a = run(bare("<main><div class=\"two\"><div class=\"column\"><p>INTRO This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. This sentence is long enough to count as text. </p><h4>Learn</h4><ul><li><a href=\"/l0\">A link to the page about topic 0</a></li><li><a href=\"/l1\">A link to the page about topic 1</a></li><li><a href=\"/l2\">A link to the page about topic 2</a></li><li><a href=\"/l3\">A link to the page about topic 3</a></li><li><a href=\"/l4\">A link to the page about topic 4</a></li><li><a href=\"/l5\">A link to the page about topic 5</a></li><li><a href=\"/l6\">A link to the page about topic 6</a></li><li><a href=\"/l7\">A link to the page about topic 7</a></li><li><a href=\"/l8\">A link to the page about topic 8</a></li><li><a href=\"/l9\">A link to the page about topic 9</a></li><li><a href=\"/l10\">A link to the page about topic 10</a></li><li><a href=\"/l11\">A link to the page about topic 11</a></li><li><a href=\"/l12\">A link to the page about topic 12</a></li><li><a href=\"/l13\">A link to the page about topic 13</a></li><li><a href=\"/l14\">A link to the page about topic 14</a></li><li><a href=\"/l15\">A link to the page about topic 15</a></li></ul></div><div class=\"column\"><h4>Sections</h4><ul><li><a href=\"/0\">Section 0</a>: a line about this, that, and the other thing here</li><li><a href=\"/1\">Section 1</a>: a line about this, that, and the other thing here</li><li><a href=\"/2\">Section 2</a>: a line about this, that, and the other thing here</li><li><a href=\"/3\">Section 3</a>: a line about this, that, and the other thing here</li><li><a href=\"/4\">Section 4</a>: a line about this, that, and the other thing here</li><li><a href=\"/5\">Section 5</a>: a line about this, that, and the other thing here</li><li><a href=\"/6\">Section 6</a>: a line about this, that, and the other thing here</li><li><a href=\"/7\">Section 7</a>: a line about this, that, and the other thing here</li></ul><p>LATER This sentence is long enough to count as text. This sentence is long enough to count as text. </p></div></div></main>"))
+    assert a.content.contains("INTRO")
+    assert a.content.contains("LATER")
 }
