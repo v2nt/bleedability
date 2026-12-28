@@ -13,13 +13,28 @@ priv struct Ld {
     excerpt: str = ""
     site_name: str = ""
     date: str = ""
+    image: str = ""
+    /// A publisher named only through an `@id`; it ranks below `og:site_name`.
+    linked_site: str = ""
     limits: u32 = 0
+}
+
+/// Whether `raw` has no scheme or an `http(s)` one.
+priv fn web_address(raw: str) -> bool {
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c == '/' || c == '?' || c == '#' { return true }
+        if c == ':' { return word_at(raw, 0, "http:") || word_at(raw, 0, "https:") }
+    }
+    !raw.is_empty()
 }
 
 /// Readability _getJSONLD + _getArticleMetadata + _getArticleTitle, plus html lang. Runs before scripts are removed.
 pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
     let ld = json_ld(d)
     let values: Map<str, str> = Map.new()
+    let extra: Map<str, str> = Map.new()
+    let cited: Vec<str> = []
     let lang: str = ""
     let seen_html = false
     let n: u32 = 0
@@ -32,28 +47,89 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
             seen_html = true
             lang = bleedability.arena.attr(d, n, "lang").to_owned()
         }
-        if bleedability.arena.is_tag(d, n, "meta") { meta(mut values, d, n) }
+        if bleedability.arena.is_tag(d, n, "meta") {
+            meta(mut values, d, n)
+            extra_meta(mut extra, mut cited, d, n)
+        }
+        if bleedability.arena.is_tag(d, n, "link") && bleedability.arena.attr(d, n, "rel") == "image_src" {
+            keep_image(mut extra, "image_src", bleedability.arena.attr(d, n, "href").to_owned())
+        }
         n = bleedability.arena.next_in(d, 0, n)
     }
 
-    let title = first_of([ld.title, value(values, "dc:title"), value(values, "dcterm:title"), value(values, "og:title"), value(values, "weibo:article:title"), value(values, "weibo:webpage:title"), value(values, "title"), value(values, "twitter:title"), value(values, "parsely-title")])
-    if title.is_empty() { title = article_title(d) }
+    // The academic tags are the last fallbacks and are ignored in compat mode.
+    let more: Map<str, str> = Map.new()
+    if !d.tune.compat { more = extra.clone() }
+
+    let title = first_of([ld.title, value(values, "dc:title"), value(values, "dcterm:title"), value(values, "og:title"), value(values, "weibo:article:title"), value(values, "weibo:webpage:title"), value(values, "title"), value(values, "twitter:title"), value(values, "parsely-title"), value(more, "citation_title")])
+    let from_document = title.is_empty()
+    if from_document { title = article_title(d) }
     let author = value(values, "article:author")
     if bleedability.url.is_absolute(author) { author = "" }
-    let byline = first_of([ld.byline, value(values, "dc:creator"), value(values, "dcterm:creator"), value(values, "author"), value(values, "parsely-author"), author])
+    let authors: str = ""
+    if !d.tune.compat && !cited.is_empty() { authors = joined(cited) }
+    let byline = first_of([ld.byline, value(values, "dc:creator"), value(values, "dcterm:creator"), value(values, "author"), value(values, "parsely-author"), author, authors])
     let excerpt = first_of([ld.excerpt, value(values, "dc:description"), value(values, "dcterm:description"), value(values, "og:description"), value(values, "weibo:article:description"), value(values, "weibo:webpage:description"), value(values, "description"), value(values, "twitter:description")])
-    let site_name = first_of([ld.site_name, value(values, "og:site_name")])
-    let published = first_of([ld.date, value(values, "article:published_time"), value(values, "parsely-pub-date")])
+    let site_name = first_of([ld.site_name, value(values, "og:site_name"), ld.linked_site, value(more, "citation_journal_title"), value(more, "prism.publicationname")])
+    let published = first_of([ld.date, value(values, "article:published_time"), value(values, "parsely-pub-date"), value(more, "citation_publication_date"), value(more, "citation_date"), value(more, "citation_online_date"), value(more, "prism.publicationdate"), value(more, "dc.date")])
+    let image = first_of([value(extra, "og:image:secure_url"), value(extra, "og:image"), value(extra, "og:image:url"), value(extra, "twitter:image"), value(extra, "twitter:image:src"), ld.image, value(extra, "image_src")])
 
     bleedability.types.Metadata {
-        title: unescape(title),
-        byline: unescape(byline),
-        site_name: unescape(site_name),
-        published_time: unescape(published),
-        excerpt: unescape(excerpt),
+        // The document title is left alone: a literal entity name in it is meant to be read.
+        title: if from_document { unescape(title) } else { decoded(d, title) },
+        byline: decoded(d, byline),
+        site_name: decoded(d, site_name),
+        published_time: decoded(d, published),
+        excerpt: decoded(d, excerpt),
+        image: image,
         lang: lang,
         limits: ld.limits,
     }
+}
+
+/// `unescape`, plus every other named reference outside compat mode. The full pass goes first,
+/// so a named reference is never decoded twice.
+priv fn decoded(d: bleedability.types.Doc, s: str) -> str {
+    if d.tune.compat || !s.contains("&") { return unescape(s) }
+    numeric(html.decode_entities_in(s, .Attribute))
+}
+
+/// Citation authors are often written "Last, First", so those are split by semicolons.
+priv fn joined(names: Vec<str>) -> str {
+    let comma = false
+    for i in 0..names.len() {
+        if names[i].contains(",") { comma = true }
+    }
+    let between: str = if comma { "; " } else { ", " }
+    let out = std.bytes.Bytes.new()
+    for i in 0..names.len() {
+        if i > 0 { out.push_str(between) }
+        out.push_str(names[i])
+    }
+    out.to_str() ?? ""
+}
+
+/// Keeps the first usable image address under `key`, which comes from a fixed list.
+priv fn keep_image(mut extra: Map<str, str>, key: str, raw: str) {
+    let v = js_trim(raw)
+    if web_address(v) && !extra.contains(key.clone()) { extra.insert(key.clone(), v) }
+}
+
+/// The image and academic tags, which upstream does not read. Only fixed keys are stored.
+priv fn extra_meta(mut extra: Map<str, str>, mut cited: Vec<str>, d: bleedability.types.Doc, n: u32) {
+    let content = js_trim(bleedability.arena.attr(d, n, "content").to_owned())
+    if content.is_empty() { return }
+    let images: Vec<str> = ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"]
+    let others: Vec<str> = ["citation_title", "citation_publication_date", "citation_date", "citation_online_date", "citation_journal_title", "prism.publicationname", "prism.publicationdate", "dc.date"]
+    let property = squash(bleedability.arena.attr(d, n, "property").to_owned(), false)
+    let name = squash(bleedability.arena.attr(d, n, "name").to_owned(), false)
+    for i in 0..images.len() {
+        if property == images[i] || name == images[i] { keep_image(mut extra, images[i], content.clone()) }
+    }
+    for i in 0..others.len() {
+        if name == others[i] && !extra.contains(others[i].clone()) { extra.insert(others[i].clone(), content.clone()) }
+    }
+    if name == "citation_author" { cited.push(content.clone()) }
 }
 
 priv fn value(values: Map<str, str>, key: str) -> str { values.lookup(key.clone()) ?? "" }
@@ -306,21 +382,21 @@ priv fn word_count(s: str) -> u64 {
     count
 }
 
-/// Byte width of the title separator character at `i` (`| - – — \ / > »`), or 0.
-priv fn sep_at(s: str, i: u64) -> u64 {
+/// Byte width of the title separator character at `i` (`| - – — \ / > »`, and `«` when `guil`), or 0.
+priv fn sep_at(s: str, i: u64, guil: bool) -> u64 {
     if i >= s.len() { return 0 }
     let c = s.byte(i)
     if c == '|' || c == '-' || c == '\\' || c == '/' || c == '>' { return 1 }
-    if c == 0xc2 && i + 1 < s.len() && s.byte(i + 1) == 0xbb { return 2 }
+    if c == 0xc2 && i + 1 < s.len() && (s.byte(i + 1) == 0xbb || (guil && s.byte(i + 1) == 0xab)) { return 2 }
     if c == 0xe2 && i + 2 < s.len() && s.byte(i + 1) == 0x80 && (s.byte(i + 2) == 0x93 || s.byte(i + 2) == 0x94) { return 3 }
     0
 }
 
 /// Byte width of a separator with white space on both sides at `i`, or 0.
-priv fn spaced_sep_at(s: str, i: u64) -> u64 {
+priv fn spaced_sep_at(s: str, i: u64, guil: bool) -> u64 {
     let before = space_at(s, i)
     if before == 0 { return 0 }
-    let sep = sep_at(s, i + before)
+    let sep = sep_at(s, i + before, guil)
     if sep == 0 { return 0 }
     let after = space_at(s, i + before + sep)
     if after == 0 { 0 } else { before + sep + after }
@@ -357,6 +433,12 @@ priv fn document_title(d: bleedability.types.Doc) -> str {
 /// Readability _getArticleTitle.
 priv fn article_title(d: bleedability.types.Doc) -> str {
     let orig = document_title(d)
+    if !d.tune.compat {
+        let cut = cjk_title(orig)
+        if !cut.is_empty() { return bleedability.arena.normalize(cut) }
+    }
+    // A lone `«` separates; next to a `»` it is a quotation mark.
+    let guil = !d.tune.compat && !orig.contains("»")
     let cur = orig.clone()
     let hierarchical = false
 
@@ -364,7 +446,7 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
     let free: u64 = 0
     let i: u64 = 0
     while i < orig.len() {
-        let w = spaced_sep_at(orig, i)
+        let w = spaced_sep_at(orig, i, guil)
         if w > 0 {
             let c = orig.byte(i + space_at(orig, i))
             if c != '|' && c != '-' && c != 0xe2 { hierarchical = true }
@@ -383,7 +465,8 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
         if word_count(cur) < 3 {
             cur = orig.clone()
             for k in 0..orig.len() {
-                let w = sep_at(orig, k)
+                // Upstream cuts at any separator character, which breaks "Wi-Fi".
+                let w = if d.tune.compat { sep_at(orig, k, false) } else { spaced_sep_at(orig, k, guil) }
                 if w > 0 {
                     let rest: view str = orig[k + w..orig.len()]
                     cur = rest.to_owned()
@@ -422,7 +505,7 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
         let bare = std.bytes.Bytes.with_capacity(orig.len())
         let k: u64 = 0
         while k < orig.len() {
-            let w = spaced_sep_at(orig, k)
+            let w = spaced_sep_at(orig, k, guil)
             if w > 0 {
                 k += w
                 continue
@@ -433,6 +516,56 @@ priv fn article_title(d: bleedability.types.Doc) -> str {
         if !hierarchical || words + 1 != word_count(bare.to_str() ?? "") { cur = orig.clone() }
     }
     cur
+}
+
+/// Chinese, Japanese and Korean characters.
+priv fn cjk_count(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        if (c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff) { n += 1 }
+    }
+    n
+}
+
+/// Byte width of an `_` joining title parts at `i`, or 0. Identifiers such as `my_var` and
+/// `__init__` are not parts.
+priv fn underscore_at(s: str, i: u64) -> u64 {
+    if s.byte(i) != '_' || i == 0 || i + 1 >= s.len() { return 0 }
+    let a = s.byte(i - 1)
+    let b = s.byte(i + 1)
+    if a == '_' || b == '_' || (a < 0x80 && a != ' ' && b < 0x80 && b != ' ') { return 0 }
+    1
+}
+
+/// Drops up to three short site suffixes from a CJK title, where counting words by spaces says
+/// nothing. Empty when nothing was dropped.
+priv fn cjk_title(orig: str) -> str {
+    if cjk_count(orig) < 8 { return "" }
+    let guil = !orig.contains("»")
+    let kept = orig.clone()
+    let dropped = false
+    for round in 0..3 {
+        let at: u64 = kept.len()
+        let width: u64 = 0
+        for i in 0..kept.len() {
+            let w = spaced_sep_at(kept, i, guil)
+            if w == 0 { w = underscore_at(kept, i) }
+            if w > 0 {
+                at = i
+                width = w
+            }
+        }
+        if width == 0 { break }
+        let before: view str = kept[0..at]
+        let after: view str = kept[at + width..kept.len()]
+        let head = js_trim(before.to_owned())
+        let tail = js_trim(after.to_owned())
+        let short = bleedability.arena.js_len(tail)
+        if short == 0 || short > 15 || cjk_count(head) < 8 || bleedability.arena.js_len(head) <= short { break }
+        kept = head
+        dropped = true
+    }
+    if dropped { kept } else { "" }
 }
 
 priv fn in_noscript(d: bleedability.types.Doc, n: u32) -> bool {
@@ -618,7 +751,109 @@ priv fn article_of(text: str) -> Option<std.json.Value> {
 
 priv fn trimmed(v: std.json.Value) -> str { js_trim(string(v) ?? "") }
 
-priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value) -> Ld {
+/// 2 for an article `@type`, 1 for a recipe or how-to, else 0. `@type` may be a list.
+priv fn type_rank(kind: std.json.Value) -> u64 {
+    let best: u64 = 0
+    let many = count(kind)
+    let n: u64 = if many == 0 { 1 } else { many }
+    for i in 0..n {
+        let one = if many == 0 { kind.clone() } else { item(kind, i) }
+        let t = string(one) ?? ""
+        if t.is_empty() { continue }
+        if is_article_type(t) { return 2 }
+        if t == "Recipe" || t == "HowTo" { best = 1 }
+    }
+    best
+}
+
+priv struct Pick {
+    node: std.json.Value
+    /// The `@graph` that `@id` references point into.
+    graph: std.json.Value
+    rank: u64
+}
+
+/// The best described object of one JSON-LD script: the first article, else the first recipe.
+priv fn pick(text: str) -> Option<Pick> {
+    let parsed = std.json.Value.Null
+    try {
+        parsed = std.json.decode_value_bytes(std.bytes.of_str(text), JSON_DEPTH)?
+    } catch {
+        std.json.Bad {..} => { return .None }
+    }
+    let many = count(parsed)
+    let tops: u64 = if many == 0 { 1 } else { many }
+    let best: Option<Pick> = .None
+    let rank: u64 = 0
+    for i in 0..tops {
+        let top = if many == 0 { parsed.clone() } else { item(parsed, i) }
+        let context = field(top, "@context")
+        if !is_schema_org(context) && !is_schema_org(field(context, "@vocab")) { continue }
+        let graph = field(top, "@graph")
+        let nodes: u64 = if truthy(field(top, "@type")) { 0 } else { count(graph) }
+        let n: u64 = if nodes == 0 { 1 } else { nodes }
+        for k in 0..n {
+            let node = if nodes == 0 { top.clone() } else { item(graph, k) }
+            let r = type_rank(field(node, "@type"))
+            if r > rank {
+                rank = r
+                best = .Some(Pick { node: node, graph: graph.clone(), rank: r })
+                if r == 2 { return best }
+            }
+        }
+    }
+    best
+}
+
+/// The `@graph` node that a nameless `{"@id": ...}` points at, else the value itself.
+priv fn deref(v: std.json.Value, graph: std.json.Value) -> std.json.Value {
+    if string(field(v, "name")).is_some() || string(field(v, "url")).is_some() { return v.clone() }
+    let id = string(field(v, "@id")) ?? ""
+    if id.is_empty() { return v.clone() }
+    match graph {
+        .List { items } => {
+            for i in 0..items.len() {
+                if (string(field(items[i], "@id")) ?? "") == id { return items[i].clone() }
+            }
+        }
+        _ => {}
+    }
+    v.clone()
+}
+
+/// An author or a list of authors as a list.
+priv fn authors_of(v: std.json.Value) -> Vec<std.json.Value> {
+    if count(v) == 0 { return [v.clone()] }
+    let out: Vec<std.json.Value> = []
+    for i in 0..count(v) { out.push(item(v, i)) }
+    out
+}
+
+/// `deref` over authors. Each lookup scans the graph, so they are capped.
+priv fn deref_all(v: std.json.Value, graph: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let all = authors_of(v)
+    for i in 0..all.len() {
+        if i < 32 { out.push(deref(all[i], graph)) } else { out.push(all[i].clone()) }
+    }
+    out
+}
+
+/// The address in a JSON-LD `image`: a string, an object's `url`, or the first of a list.
+priv fn image_of(v: std.json.Value, graph: std.json.Value) -> str {
+    let one = if count(v) > 0 { item(v, 0) } else { v.clone() }
+    let direct = string(one)
+    let raw: str = ""
+    if direct.is_some() {
+        raw = direct ?? ""
+    } else {
+        raw = string(field(deref(one, graph), "url")) ?? ""
+    }
+    let out = js_trim(raw)
+    if web_address(out) { out } else { "" }
+}
+
+priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: Vec<std.json.Value>, publisher: std.json.Value) -> Ld {
     let name = string(field(article, "name"))
     let headline = string(field(article, "headline"))
     let title: str = ""
@@ -634,25 +869,17 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value) -> Ld {
         title = js_trim(headline ?? "")
     }
 
-    let author = field(article, "author")
     let byline: str = ""
-    if string(field(author, "name")).is_some() {
-        byline = trimmed(field(author, "name"))
-    } else if string(field(item(author, 0), "name")).is_some() {
+    if !authors.is_empty() && string(field(authors[0], "name")).is_some() {
         let names = std.bytes.Bytes.new()
         let found = false
-        match author {
-            .List { items } => {
-                for i in 0..items.len() {
-                    let one = string(field(items[i], "name"))
-                    if one.is_some() {
-                        if found { names.push_str(", ") }
-                        found = true
-                        names.push_str(js_trim(one ?? ""))
-                    }
-                }
+        for i in 0..authors.len() {
+            let one = string(field(authors[i], "name"))
+            if one.is_some() {
+                if found { names.push_str(", ") }
+                found = true
+                names.push_str(js_trim(one ?? ""))
             }
-            _ => {}
         }
         byline = names.to_str() ?? ""
     }
@@ -661,29 +888,64 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value) -> Ld {
         title: title,
         byline: byline,
         excerpt: trimmed(field(article, "description")),
-        site_name: trimmed(field(field(article, "publisher"), "name")),
+        site_name: trimmed(field(publisher, "name")),
         date: trimmed(field(article, "datePublished")),
     }
 }
 
-/// Readability _getJSONLD: the first `application/ld+json` script describing an article.
+/// Readability _getJSONLD: the first `application/ld+json` script describing an article. Outside
+/// compat mode `@type` lists, `@id` references and, lacking any article, recipes count too.
 priv fn json_ld(d: bleedability.types.Doc) -> Ld {
+    if !d.tune.json_ld { return Ld {} }
     let n: u32 = 0
     let limits: u32 = 0
+    let chosen: Option<Pick> = .None
+    let rank: u64 = 0
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "script") && bleedability.arena.attr(d, n, "type") == "application/ld+json" {
             let (text, cut) = prune(strip_cdata(bleedability.arena.text_content(d, n)))
             if cut { limits |= bleedability.types.LIMIT_JSON }
-            let found = article_of(text)
-            let .Some(article) = found else {
-                n = bleedability.arena.next_in(d, 0, n)
-                continue
+            if d.tune.compat {
+                let found = article_of(text)
+                if found.is_some() {
+                    let article = found ?? std.json.Value.Null
+                    let ld = fields_of(d, article.clone(), authors_of(field(article, "author")), field(article, "publisher"))
+                    ld.image = image_of(field(article, "image"), std.json.Value.Null)
+                    ld.limits = limits
+                    return ld
+                }
+            } else {
+                let found = pick(text)
+                match found {
+                    .Some(p) => {
+                        if p.rank > rank {
+                            rank = p.rank
+                            chosen = .Some(p)
+                        }
+                    }
+                    .None => {}
+                }
+                if rank == 2 { break }
             }
-            let ld = fields_of(d, article)
-            ld.limits = limits
-            return ld
         }
         n = bleedability.arena.next_in(d, 0, n)
     }
-    Ld { limits: limits }
+    match chosen {
+        .Some(p) => {
+            let author = deref_all(field(p.node, "author"), p.graph)
+            let publisher = deref(field(p.node, "publisher"), p.graph)
+            let ld = fields_of(d, p.node.clone(), author, publisher)
+            ld.image = image_of(field(p.node, "image"), p.graph)
+            if string(field(field(p.node, "publisher"), "name")).is_none() {
+                ld.linked_site = ld.site_name.clone()
+                ld.site_name = ""
+            }
+            // A one-word headline naming the subject of a longer "Subject : ..." title.
+            let short = ld.title.clone()
+            if !short.is_empty() && !short.contains(" ") && document_title(d).starts_with("$short : ") { ld.title = "" }
+            ld.limits = limits
+            ld
+        }
+        .None => Ld { limits: limits },
+    }
 }

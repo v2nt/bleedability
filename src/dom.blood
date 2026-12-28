@@ -41,6 +41,7 @@ priv struct P {
     skip_nl: bool = false
     // Bytes that formatting-element clones may still use; bounds reconstruction.
     budget: u64 = 0
+    shadow: bool = false
 }
 
 priv fn name_of(p: P, n: u32) -> str { p.d.nodes[n.to_u64()].tag.clone() }
@@ -451,13 +452,24 @@ priv fn raw(mut p: P, t: bleedability.tokenizer.Token) {
     pop(mut p)
 }
 
+priv fn shadow_template(t: bleedability.tokenizer.Token) -> bool {
+    for i in 0..t.attrs.len() {
+        if t.attrs[i].name == "shadowrootmode" { return true }
+    }
+    false
+}
+
 priv fn head_tag(mut p: P, t: bleedability.tokenizer.Token) -> bool {
     match t.name {
         "base" | "basefont" | "bgsound" | "link" | "meta" => { let _ = leaf(mut p, t.name, t.attrs) },
         "title" | "style" | "script" | "noframes" => raw(mut p, t),
         "template" => {
-            let _ = leaf(mut p, t.name, t.attrs)
-            skip_template(mut p)
+            if p.shadow && p.body != NONE && shadow_template(t) {
+                let _ = push(mut p, "bl-shadow", t.attrs, 0)
+            } else {
+                let _ = leaf(mut p, t.name, t.attrs)
+                skip_template(mut p)
+            }
         },
         _ => return false,
     }
@@ -1201,14 +1213,29 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
 pub fn parse(src: str) -> bleedability.types.Doc { parse_limited(src, 0) }
 
 /// Parses `src`, giving up with `LIMIT_NODES` once the arena holds more than `max_nodes` nodes (0 is unlimited).
-pub fn parse_limited(src: str, max_nodes: u64) -> bleedability.types.Doc {
-    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len() }
+/// Closes the innermost open declarative shadow root.
+priv fn end_shadow(mut p: P) -> bool {
+    let at: u64 = 0
+    for i in 1..p.open.len() {
+        if name_of(p, p.open[i]) == "bl-shadow" { at = i }
+    }
+    if at == 0 { return false }
+    pop_to(mut p, at)
+    true
+}
+
+pub fn parse_limited(src: str, max_nodes: u64) -> bleedability.types.Doc { parse_with(src, max_nodes, false) }
+
+/// `shadow` keeps `template[shadowrootmode]` content as a `bl-shadow` element instead of dropping it.
+pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.Doc {
+    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
     loop {
         let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)
         if p.skip_nl {
             p.skip_nl = false
             if t.kind == 1 && t.data.starts_with("\n") { t.data = t.data[1..t.data.len()].clone() }
         }
+        if p.shadow && t.kind == 3 && t.name == "template" && end_shadow(mut p) { continue }
         if !foreign(mut p, t) {
             let rounds: u32 = 0
             while step(mut p, mut t) && rounds < 16 { rounds += 1 }

@@ -153,3 +153,95 @@ test "reading time ignores punctuation and splits on wide punctuation" {
     mixed.push("日本")
     assert bleedability.extract.reading_time(mixed) == 2
 }
+
+priv fn run_compat(html: str) -> bleedability.types.Article {
+    bleedability.extract.extract(html, bleedability.types.Options { tune: bleedability.types.Tune { compat: true } })
+}
+
+priv fn prose(mark: str) -> str {
+    let s = ""
+    for i in 0..5 { s = "${s}<p>${mark} paragraph number ${i}, with enough words, commas, and detail to count as real article prose for the scorer.</p>" }
+    s
+}
+
+/// The text is recovered by default and left out in compat.
+priv fn recovers(html: str, mark: str) {
+    let a = run(html)
+    assert a.ok
+    assert a.text_content.contains("${mark} paragraph number 4")
+    assert !a.content.contains("<script")
+    assert !a.content.contains("onclick")
+    assert !a.content.contains("javascript:")
+    assert !run_compat(html).text_content.contains("${mark} paragraph number 4")
+}
+
+priv const HOSTILE: str = "<p onclick=\"x()\">Click <a href=\"javascript:alert(1)\">here</a> for more of this story, friend.</p><script>alert(2)</script>"
+
+test "body held in a template script is recovered and sanitised" {
+    recovers("<body><h1>T</h1><div class=\"post-body\"><script type=\"text/template\">${prose("Templated")}${HOSTILE}</script></div></body>", "Templated")
+}
+
+test "body held in a textarea is recovered" {
+    recovers("<body><article><textarea>${prose("Boxed")}${HOSTILE}</textarea></article></body>", "Boxed")
+}
+
+test "body held in noscript is recovered and sanitised" {
+    recovers("<body><div class=\"content\"><noscript>${prose("Noscript")}${HOSTILE}</noscript></div></body>", "Noscript")
+}
+
+test "declarative shadow root is flattened with its slots" {
+    let html = "<body><x-post><template shadowrootmode=\"open\"><div>${prose("Shadow")}<slot name=\"tail\"></slot></div></template><p slot=\"tail\">Slotted closing words, after the shadow paragraphs, of course.</p></x-post></body>"
+    recovers(html, "Shadow")
+    let a = run(html)
+    assert a.text_content.contains("Slotted closing words")
+}
+
+test "streamed segments move to their placeholders" {
+    let html = "<body><div><h2>Heading</h2><template id=\"B:0\"></template></div><div hidden id=\"S:0\">${prose("Streamed")}${HOSTILE}</div></body>"
+    recovers(html, "Streamed")
+}
+
+test "hidden body is used when nothing else is left" {
+    recovers("<body><div style=\"visibility:hidden\">${prose("Invisible")}${HOSTILE}</div></body>", "Invisible")
+    recovers("<body><main aria-hidden=\"true\">${prose("Covered")}</main><div>We use cookies.</div></body>", "Covered")
+}
+
+test "hidden text stays out of a page with its own article" {
+    let a = run("<body><article>${prose("Shown")}</article><div hidden>${prose("Secret")}</div></body>")
+    assert !a.text_content.contains("Secret")
+}
+
+test "excerpt skips a trivial first paragraph" {
+    let html = "<body><article><p>Contents</p>${prose("Real")}</article></body>"
+    assert run(html).excerpt.starts_with("Real paragraph number 0")
+    assert run_compat(html).excerpt == "Contents"
+}
+
+test "lead figure before the body is kept when the result has no image" {
+    let html = "<body><h1>Headline</h1><figure class=\"hero\"><img src=\"https://x.test/lead.jpg\" alt=\"Scene\"></figure><article>${prose("Body")}</article></body>"
+    assert run(html).content.contains("https://x.test/lead.jpg")
+    assert !run_compat(html).content.contains("lead.jpg")
+    let avatar = "<body><h1>Headline</h1><figure><img class=\"avatar\" src=\"https://x.test/me.jpg\"></figure><article>${prose("Body")}</article></body>"
+    assert !run(avatar).content.contains("me.jpg")
+    let script = "<body><h1>Headline</h1><figure><img src=\"javascript:alert(1)\"></figure><article>${prose("Body")}</article></body>"
+    assert !run(script).content.contains("javascript:")
+}
+
+test "max elements reports the node limit" {
+    let a = bleedability.extract.extract("<body><p>a</p><p>b</p></body>", bleedability.types.Options { max_elements: 3 })
+    assert !a.ok
+    assert (a.limits & bleedability.types.LIMIT_NODES) != 0
+    assert bleedability.extract.extract("<body><p>a</p></body>", bleedability.types.Options { max_elements: 4 }).limits == 0
+}
+
+test "metadata image is absolute and http only" {
+    let o = bleedability.types.Options { url: "https://x.test/a/b" }
+    assert bleedability.extract.extract("<head><meta property=\"og:image\" content=\"/i.png\"></head><body><p>Words.</p></body>", o).image == "https://x.test/i.png"
+    assert bleedability.extract.extract("<head><meta property=\"og:image\" content=\"javascript:1\"></head><body><p>Words.</p></body>", o).image == ""
+}
+
+test "readerable accepts an article and rejects a stub" {
+    let o = bleedability.types.Options {}
+    assert bleedability.extract.readerable("<body><article>${prose("Readable")}${prose("Further")}</article></body>", o, 50, 5.0)
+    assert !bleedability.extract.readerable("<body><p>Hi.</p></body>", o, 140, 20.0)
+}

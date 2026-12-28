@@ -100,6 +100,7 @@ priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
     for br in elements(d, body, "|br|") {
         let next = bleedability.arena.next_sibling(d, br)
         let replaced = false
+        if !d.tune.compat && bleedability.heuristics.has_ancestor(d, br, "pre", SMALL) { continue }
         loop {
             next = skip_blank(d, next)
             if next == bleedability.types.NONE || !bleedability.arena.is_tag(d, next, "br") { break }
@@ -292,7 +293,7 @@ priv fn fix_lazy_images(mut d: bleedability.types.Doc, root: u32) {
 
 priv fn has_video_attr(d: bleedability.types.Doc, n: u32) -> bool {
     for i in 0..d.nodes[n.to_u64()].attrs.len() {
-        if bleedability.heuristics.is_video(d.nodes[n.to_u64()].attrs[i].value) { return true }
+        if bleedability.heuristics.is_video_for(d, d.nodes[n.to_u64()].attrs[i].value) { return true }
     }
     false
 }
@@ -303,7 +304,7 @@ priv fn is_allowed_embed(d: bleedability.types.Doc, n: u32) -> bool {
     if !bleedability.arena.is_tag(d, n, "object") { return false }
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE {
-        if has_video_attr(d, c) || (bleedability.arena.is_text(d, c) && bleedability.heuristics.is_video(d.nodes[c.to_u64()].text)) { return true }
+        if has_video_attr(d, c) || (bleedability.arena.is_text(d, c) && bleedability.heuristics.is_video_for(d, d.nodes[c.to_u64()].text)) { return true }
         c = bleedability.arena.next_in(d, n, c)
     }
     false
@@ -363,7 +364,9 @@ priv fn is_ad_or_loading(text: str) -> bool {
 /// The removal test of _cleanConditionally, after the table and code exemptions.
 priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedability.types.Flags) -> bool {
     let weight = bleedability.heuristics.class_weight(d, node, f)
-    if weight < 0.0 { return true }
+    if weight < 0.0 {
+        return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
+    }
     if comma_count_reaches(d, node, 10) { return false }
     let length = bleedability.heuristics.inner_len(d, node)
     let is_list = tag == "ul" || tag == "ol"
@@ -390,7 +393,7 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
     let link_density = bleedability.heuristics.link_density(d, node)
     let text_density = bleedability.heuristics.text_density(d, node, "|span|li|td|blockquote|dl|div|img|ol|p|pre|table|ul|")
     let figure_child = bleedability.heuristics.has_ancestor(d, node, "figure", 3)
-    let remove = (!figure_child && img > 1 && p.to_f64() / img.to_f64() < 0.5) || (!is_list && li > p.to_i64()) || input > p / 3 || (!is_list && !figure_child && heading_density < 0.9 && length < 25 && (img == 0 || img > 2) && link_density > 0.0) || (!is_list && weight < 25.0 && link_density > 0.2) || (weight >= 25.0 && link_density > 0.5) || (embeds == 1 && length < 75) || embeds > 1 || (img == 0 && text_density == 0.0)
+    let remove = (!figure_child && img > 1 && p.to_f64() / img.to_f64() < 0.5) || (!is_list && li > p.to_i64()) || input > p / 3 || (!is_list && !figure_child && heading_density < 0.9 && length < 25 && (img == 0 || img > 2) && link_density > 0.0) || (!is_list && weight < 25.0 && link_density > 0.2 + d.tune.link_density_modifier) || (weight >= 25.0 && link_density > 0.5 + d.tune.link_density_modifier) || (embeds == 1 && length < 75) || embeds > 1 || (img == 0 && text_density == 0.0)
     if is_list && remove {
         let child = bleedability.arena.first_element(d, node)
         while child != bleedability.types.NONE {
@@ -398,6 +401,10 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
             child = bleedability.arena.next_element(d, child)
         }
         if img == lis { return false }
+    }
+    if remove && !d.tune.compat {
+        if img >= 2 && is_figure_only(d, node, 0) { return false }
+        if tag == "div" && !is_list && img == 0 && input == 0 && embeds == 0 && is_prose_link(d, node) { return false }
     }
     remove
 }
@@ -489,6 +496,276 @@ priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> b
     true
 }
 
+// Improvements over Readability main; callers skip all of them when `tune.compat` is set.
+
+priv const HEADINGS: str = "|h1|h2|h3|h4|h5|h6|"
+priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|meta|tags|popup|sponsor|combx|masthead|hidden|nav|outbrain|gdpr|contact|shopping|recommend|newsletter|subscri|social|banner"
+/// Cap on the small-block and id-list searches, keeping them linear on hostile input.
+priv const SMALL: u64 = 64
+
+priv fn is_heading(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_element(d, n) && HEADINGS.contains("|${bleedability.arena.tag_of(d, n)}|")
+}
+
+priv fn label_of(d: bleedability.types.Doc, n: u32) -> str {
+    bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+}
+
+/// A sibling after `n` carries real text, so `n` introduces content.
+priv fn has_content_after(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_element(d, n)
+    let seen: u64 = 0
+    while c != bleedability.types.NONE && seen < 4 {
+        if !text_shorter_than(d, c, 100) { return true }
+        seen += 1
+        c = bleedability.arena.next_element(d, c)
+    }
+    false
+}
+
+/// A section heading whose class only looks negative (`header`, `pagination`).
+priv fn keeps_heading(d: bleedability.types.Doc, h: u32) -> bool {
+    !bleedability.heuristics.has_any(label_of(d, h), BOILERPLATE) && !text_shorter_than(d, h, 3) && text_shorter_than(d, h, 200) && bleedability.heuristics.link_density(d, h) < 0.33 && has_content_after(d, h)
+}
+
+priv fn has_heading_child(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_element(d, n)
+    let seen: u64 = 0
+    while c != bleedability.types.NONE && seen < 8 {
+        if is_heading(d, c) { return true }
+        seen += 1
+        c = bleedability.arena.next_element(d, c)
+    }
+    false
+}
+
+/// Section-edit links and icon-only permalinks in or beside headings.
+priv fn strip_heading_links(mut d: bleedability.types.Doc, article: u32) {
+    for a in elements(d, article, "|a|") {
+        let up = bleedability.arena.parent(d, a)
+        if up == bleedability.types.NONE { continue }
+        let href = own(bleedability.arena.attr(d, a, "href"))
+        if href.contains("action=edit") {
+            let cur = a
+            let p = up
+            while p != article && (bleedability.arena.is_tag(d, p, "span") || bleedability.arena.is_tag(d, p, "sup")) && text_shorter_than(d, p, 40) {
+                cur = p
+                p = bleedability.arena.parent(d, p)
+            }
+            if is_heading(d, p) || has_heading_child(d, p) { bleedability.arena.detach(mut d, cur) }
+        } else if href.starts_with("#") && text_shorter_than(d, a, 3) {
+            let t = bleedability.arena.inner_text(d, a)
+            if t != "" && t != "¶" && t != "#" && t != "§" && t != "🔗" { continue }
+            if has_any_descendant(d, a, "|img|") && t == "" && !has_blank_alt(d, a) { continue }
+            let heading = if is_heading(d, up) { up } else if has_heading_child(d, up) { bleedability.arena.first_element(d, up) } else { bleedability.types.NONE }
+            if heading == bleedability.types.NONE { continue }
+            let id = own(bleedability.arena.attr(d, a, "id"))
+            if id != "" && is_heading(d, heading) && !bleedability.arena.has_attr(d, heading, "id") { bleedability.arena.set_attr(mut d, heading, "id", id) }
+            bleedability.arena.detach(mut d, a)
+        }
+    }
+}
+
+priv fn has_blank_alt(d: bleedability.types.Doc, a: u32) -> bool {
+    for img in elements(d, a, "|img|") {
+        if bleedability.arena.attr(d, img, "alt").trim().len() > 2 { return false }
+    }
+    true
+}
+
+/// A wrapper holding nothing but a section heading becomes the heading, so it is not cleaned away.
+priv fn unwrap_headings(mut d: bleedability.types.Doc, article: u32) {
+    for w in elements(d, article, "|div|header|") {
+        if bleedability.arena.parent(d, w) == bleedability.types.NONE { continue }
+        let h = bleedability.arena.first_element(d, w)
+        if h == bleedability.types.NONE || !is_heading(d, h) || bleedability.arena.next_element(d, h) != bleedability.types.NONE { continue }
+        let label = label_of(d, w)
+        if !label.contains("head") || bleedability.heuristics.has_any(label, BOILERPLATE) { continue }
+        let bare = true
+        let c = bleedability.arena.first_child(d, w)
+        while c != bleedability.types.NONE && bare {
+            if bleedability.arena.is_text(d, c) && d.nodes[c.to_u64()].text.trim() != "" { bare = false }
+            c = bleedability.arena.next_sibling(d, c)
+        }
+        if !bare || bleedability.heuristics.link_density(d, h) >= 0.33 || !has_content_after(d, w) { continue }
+        bleedability.arena.replace(mut d, w, h)
+    }
+}
+
+/// Emoji pictures read as their alt text.
+priv fn inline_emoji(mut d: bleedability.types.Doc, article: u32) {
+    for img in elements(d, article, "|img|") {
+        let class = " ${bleedability.arena.attr(d, img, "class")} "
+        if !class.contains(" emoji ") && !class.contains(" wp-smiley ") { continue }
+        let alt = own(bleedability.arena.attr(d, img, "alt"))
+        if alt == "" { continue }
+        let text = bleedability.arena.new_text(mut d, alt)
+        bleedability.arena.replace(mut d, img, text)
+    }
+}
+
+/// Standalone "3 comments" / "Leave a reply" link blocks.
+priv fn drop_comment_links(mut d: bleedability.types.Doc, article: u32) {
+    for a in elements(d, article, "|a|") {
+        let href = own(bleedability.arena.attr(d, a, "href"))
+        if !(href.ends_with("#comments") || href.ends_with("#respond")) || !text_shorter_than(d, a, 60) { continue }
+        let cur = a
+        let p = bleedability.arena.parent(d, a)
+        let length = bleedability.heuristics.inner_len(d, a)
+        while p != article && p != bleedability.types.NONE && "|p|div|span|li|strong|em|".contains("|${bleedability.arena.tag_of(d, p)}|") && text_shorter_than(d, p, length + 1) {
+            cur = p
+            p = bleedability.arena.parent(d, p)
+        }
+        if "|p|div|li|".contains("|${bleedability.arena.tag_of(d, cur)}|") { bleedability.arena.detach(mut d, cur) }
+    }
+}
+
+/// A leading bold paragraph that only repeats the title.
+priv fn drop_title_paragraph(mut d: bleedability.types.Doc, article: u32, title: str) {
+    if title.len() < 10 { return }
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE && !(bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim() != "") {
+        if "|img|video|iframe|".contains("|${bleedability.arena.tag_of(d, n)}|") && bleedability.arena.is_element(d, n) { return }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    let bold = false
+    while n != bleedability.types.NONE && n != article {
+        if bleedability.arena.is_tag(d, n, "strong") || bleedability.arena.is_tag(d, n, "b") { bold = true }
+        if bleedability.arena.is_tag(d, n, "p") {
+            if bold && text_shorter_than(d, n, title.len() + 1) && bleedability.heuristics.lower(bleedability.arena.inner_text(d, n)) == bleedability.heuristics.lower(title.trim()) { bleedability.arena.detach(mut d, n) }
+            return
+        }
+        n = bleedability.arena.parent(d, n)
+    }
+}
+
+priv fn is_text_control(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_element(d, n) { return false }
+    if bleedability.arena.is_tag(d, n, "textarea") || bleedability.arena.is_tag(d, n, "select") { return true }
+    let kind = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "type"))
+    bleedability.arena.is_tag(d, n, "input") && kind != "radio" && kind != "checkbox"
+}
+
+/// Labels of fields that cleaning removes. Radio and checkbox labels stay: pages use them as tab titles.
+priv fn drop_orphan_labels(mut d: bleedability.types.Doc, article: u32) {
+    let ids: Vec<str> = []
+    for c in elements(d, article, "|input|select|textarea|") {
+        if ids.len() < SMALL && is_text_control(d, c) && bleedability.arena.attr(d, c, "id") != "" { ids.push(own(bleedability.arena.attr(d, c, "id"))) }
+    }
+    for l in elements(d, article, "|label|") {
+        if !text_shorter_than(d, l, 100) || has_any_descendant(d, l, "|p|div|ul|ol|img|") { continue }
+        let target = own(bleedability.arena.attr(d, l, "for"))
+        let orphan = false
+        for i in 0..ids.len() {
+            if (ids.get_cloned(i) ?? "") == target { orphan = true }
+        }
+        for c in elements(d, l, "|input|select|textarea|") {
+            if is_text_control(d, c) { orphan = true }
+        }
+        let next = bleedability.arena.next_element(d, l)
+        if target == "" && next != bleedability.types.NONE && is_text_control(d, next) { orphan = true }
+        if orphan { bleedability.arena.detach(mut d, l) }
+    }
+}
+
+/// A small block built around an email field is a signup prompt, text included.
+priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
+    for input in elements(d, article, "|input|") {
+        if bleedability.heuristics.lower(bleedability.arena.attr(d, input, "type")) != "email" { continue }
+        let p = bleedability.arena.parent(d, input)
+        let block = bleedability.types.NONE
+        let up: u64 = 0
+        while p != article && p != bleedability.types.NONE && up < 3 && text_shorter_than(d, p, 300) {
+            if "|div|form|section|aside|".contains("|${bleedability.arena.tag_of(d, p)}|") && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
+            up += 1
+            p = bleedability.arena.parent(d, p)
+        }
+        if block != bleedability.types.NONE { bleedability.arena.detach(mut d, block) }
+    }
+}
+
+/// A small subtree made only of figures and their captions, with no more links than images.
+priv fn is_figure_only(d: bleedability.types.Doc, root: u32, max_links: u64) -> bool {
+    let figures: u64 = 0
+    let images: u64 = 0
+    let links: u64 = 0
+    let seen: u64 = 0
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        seen += 1
+        if seen > SMALL { return false }
+        if bleedability.arena.is_tag(d, n, "figcaption") {
+            n = bleedability.arena.next_skip(d, root, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim() != "" { return false }
+        if bleedability.arena.is_tag(d, n, "figure") { figures += 1 }
+        if bleedability.arena.is_tag(d, n, "img") { images += 1 }
+        if bleedability.arena.is_tag(d, n, "a") { links += 1 }
+        if bleedability.arena.is_element(d, n) && "|input|iframe|embed|object|".contains("|${bleedability.arena.tag_of(d, n)}|") { return false }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    figures > 0 && images >= figures && links <= max_links
+}
+
+/// A short linked sentence between two paragraphs is part of the prose.
+priv fn is_prose_link(d: bleedability.types.Doc, node: u32) -> bool {
+    let before = bleedability.arena.prev_element(d, node)
+    let after = bleedability.arena.next_element(d, node)
+    if before == bleedability.types.NONE || after == bleedability.types.NONE { return false }
+    if !bleedability.arena.is_tag(d, before, "p") || !bleedability.arena.is_tag(d, after, "p") { return false }
+    if text_shorter_than(d, node, 60) || !text_shorter_than(d, node, 400) { return false }
+    if has_any_descendant(d, node, "|img|li|input|iframe|embed|object|h1|h2|h3|h4|h5|h6|") { return false }
+    !bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) && bleedability.arena.inner_text(d, node).ends_with(".")
+}
+
+/// Table rows and cells that lost their table become plain blocks.
+priv fn retag_orphan_parts(mut d: bleedability.types.Doc, article: u32) {
+    let inside: Vec<bool> = []
+    for i in 0..d.nodes.len() { inside.push(false) }
+    let n = article
+    while n != bleedability.types.NONE {
+        let under = n != article && (inside.get_cloned(bleedability.arena.parent(d, n).to_u64()) ?? false)
+        inside[n.to_u64()] = under || bleedability.arena.is_tag(d, n, "table")
+        if !under && bleedability.arena.is_element(d, n) && "|caption|thead|tbody|tfoot|tr|td|th|".contains("|${bleedability.arena.tag_of(d, n)}|") {
+            bleedability.arena.set_tag(mut d, n, "div")
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+}
+
+/// A tiny inline or spacer image standing in until a script loads the real one.
+priv fn is_placeholder_src(src: str) -> bool {
+    let s = bleedability.heuristics.lower(src)
+    if s == "" { return true }
+    if s.starts_with("data:") { return s.len() < 200 }
+    if !(s.ends_with(".gif") || s.ends_with(".png")) { return false }
+    for name in "blank|spacer|pixel|placeholder|transparent|grey|gray|1x1".split("|") {
+        if s.ends_with("/${name}.gif") || s.ends_with("/${name}.png") || s == "${name}.gif" || s == "${name}.png" { return true }
+    }
+    false
+}
+
+priv fn is_link_value(v: str) -> bool {
+    (v.starts_with("http://") || v.starts_with("https://") || v.starts_with("/")) && !v.contains(" ")
+}
+
+/// Takes `src`/`srcset` from the usual lazy-loading attributes, with or without an image extension.
+priv fn promote_lazy_sources(mut d: bleedability.types.Doc, article: u32) {
+    for img in elements(d, article, "|img|") {
+        if !is_placeholder_src(bleedability.arena.attr(d, img, "src")) { continue }
+        for name in "data-src|data-lazy-src|data-original|data-hi-res-src".split("|") {
+            let v = own(bleedability.arena.attr(d, img, name).trim())
+            if is_link_value(v) {
+                bleedability.arena.set_attr(mut d, img, "src", v)
+                break
+            }
+        }
+        let set = own(bleedability.arena.attr(d, img, "data-srcset"))
+        if set != "" && !bleedability.arena.has_attr(d, img, "srcset") { bleedability.arena.set_attr(mut d, img, "srcset", set) }
+    }
+}
+
 /// _cleanMatchedNodes with the share-element filter of _prepArticle.
 priv fn clean_share(mut d: bleedability.types.Doc, top: u32) {
     let n = bleedability.arena.next_in(d, top, top)
@@ -507,7 +784,20 @@ priv fn clean_share(mut d: bleedability.types.Doc, top: u32) {
 pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability.types.Flags, title: str) {
     clean_styles(mut d, article)
     mark_data_tables(mut d, article)
+    let better = !d.tune.compat
+    if better {
+        inline_emoji(mut d, article)
+        strip_heading_links(mut d, article)
+        unwrap_headings(mut d, article)
+        drop_comment_links(mut d, article)
+        drop_title_paragraph(mut d, article, title)
+    }
     fix_lazy_images(mut d, article)
+    if better {
+        promote_lazy_sources(mut d, article)
+        drop_signup_blocks(mut d, article)
+        drop_orphan_labels(mut d, article)
+    }
     clean_conditionally(mut d, article, "form", f)
     clean_conditionally(mut d, article, "fieldset", f)
     clean_tag(mut d, article, "object")
@@ -526,7 +816,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
     clean_tag(mut d, article, "select")
     clean_tag(mut d, article, "button")
     for h in elements(d, article, "|h1|h2|") {
-        if bleedability.heuristics.class_weight(d, h, f) < 0.0 { bleedability.arena.detach(mut d, h) }
+        if bleedability.heuristics.class_weight(d, h, f) < 0.0 && (d.tune.compat || !keeps_heading(d, h)) { bleedability.arena.detach(mut d, h) }
     }
     clean_conditionally(mut d, article, "table", f)
     clean_conditionally(mut d, article, "ul", f)
@@ -535,7 +825,8 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         bleedability.arena.set_tag(mut d, h, "h2")
     }
     for p in elements(d, article, "|p|") {
-        if !has_any_descendant(d, p, "|img|embed|object|iframe|") && bleedability.heuristics.is_blank_tree(d, p) { bleedability.arena.detach(mut d, p) }
+        let media = if d.tune.compat { "|img|embed|object|iframe|" } else { "|img|embed|object|iframe|video|audio|" }
+        if !has_any_descendant(d, p, media) && bleedability.heuristics.is_blank_tree(d, p) { bleedability.arena.detach(mut d, p) }
     }
     for br in elements(d, article, "|br|") {
         let next = skip_blank(d, bleedability.arena.next_sibling(d, br))
@@ -707,6 +998,7 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) {
 
 /// Readability _cleanClasses, also keeping code-language classes on pre and code.
 priv fn clean_classes(mut d: bleedability.types.Doc, article: u32) {
+    if d.tune.keep_classes { return }
     let n = article
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) && bleedability.arena.has_attr(d, n, "class") {
@@ -714,7 +1006,11 @@ priv fn clean_classes(mut d: bleedability.types.Doc, article: u32) {
             let kept = std.bytes.Bytes.new()
             let value = own(bleedability.arena.attr(d, n, "class"))
             for word in value.split_whitespace() {
-                if word == "page" || (code && (word.starts_with("language-") || word.starts_with("lang-"))) {
+                let preserved = false
+                for i in 0..d.tune.preserve_classes.len() {
+                    if (d.tune.preserve_classes.get_cloned(i) ?? "") == word { preserved = true }
+                }
+                if word == "page" || preserved || (code && (word.starts_with("language-") || word.starts_with("lang-"))) {
                     if !kept.is_empty() { kept.push_byte(' ') }
                     kept.push_str(word)
                 }
@@ -824,6 +1120,7 @@ pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedabil
     fix_relative_uris(mut d, article, opts.url)
     simplify_nested(mut d, article)
     clean_classes(mut d, article)
+    if !d.tune.compat { retag_orphan_parts(mut d, article) }
     sanitize(mut d, article)
     if !opts.keep_images { drop_images(mut d, article) }
 }

@@ -1,0 +1,25 @@
+namespace bleedability.readerable_tests
+
+priv fn check(body: str) -> bool {
+    bleedability.readerable.is_probably_readerable(bleedability.dom.parse("<html><body>${body}</body></html>"), 140, 20.0)
+}
+
+priv fn long() -> str {
+    let s = ""
+    for _i in 0..12 {
+        s.push("Plain article words. ")
+    }
+    s
+}
+
+test "readerable follows the upstream scoring and visibility rules" {
+    let t = long()
+    let p = "<p>$t</p>"
+    assert check("$p$p")
+    assert !check(p)
+    assert check("<div>$t$t$t$t<br></div>")
+    assert !check("<p style=\"DISPLAY: none\">$t</p><p hidden>$t</p>")
+    assert !check("<ul><li>$p$p</li></ul>")
+    assert !check("<div class=\"x\"><p class=\"comment\">$t</p><p aria-hidden=\"true\">$t</p></div>")
+    assert check("<p style=\"visibility:hidden\">$t</p><p>$t</p>")
+}

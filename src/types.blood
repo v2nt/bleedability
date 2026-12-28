@@ -11,6 +11,8 @@ pub const LIMIT_ATTRS: u32 = 4
 pub const LIMIT_JSON: u32 = 8
 pub const LIMIT_CLEAN: u32 = 16
 pub const LIMIT_NODES: u32 = 32
+/// The document has more elements than `Options.max_elements`.
+pub const LIMIT_ELEMENTS: u32 = 64
 
 /// Representations to build, as bits of `Options.outputs`.
 pub const OUT_HTML: u32 = 1

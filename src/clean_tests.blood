@@ -181,27 +181,27 @@ priv fn post(src: str, url: str, images: bool) -> str {
 }
 
 test "an absolute base applies without a document url and a malformed one falls back" {
-    assert(post("<base href='https://news.example/posts/'><a href=older>o</a>", "", true).contains("https://news.example/posts/older"))
-    assert(post("<base href='/posts/'><a href=older>o</a>", "", true).contains("href=\"older\""))
-    assert(post("<base href='http://bad host/'><a href=older>o</a>", "https://e.example/d/p", true).contains("https://e.example/d/older"))
-    assert(post("<base href='https://%65xample.com/data/'><a href=older>o</a>", "https://e.example/", true).contains("https://example.com/data/older"))
+    assert post("<base href='https://news.example/posts/'><a href=older>o</a>", "", true).contains("https://news.example/posts/older")
+    assert post("<base href='/posts/'><a href=older>o</a>", "", true).contains("href=\"older\"")
+    assert post("<base href='http://bad host/'><a href=older>o</a>", "https://e.example/d/p", true).contains("https://e.example/d/older")
+    assert post("<base href='https://%65xample.com/data/'><a href=older>o</a>", "https://e.example/", true).contains("https://example.com/data/older")
 }
 
 test "filtering unsafe sources keeps the fallbacks" {
     let out = post("<img src='data:image/svg+xml,x' alt=chart><video><source src='file:///x'><source src='/ok.mp4'>no video</video><a href='about:blank'>read</a>", "https://e.example/", true)
-    assert(out.contains("alt=\"chart\""))
-    assert(out.contains("https://e.example/ok.mp4"))
-    assert(out.contains("no video"))
-    assert(out.contains(">read</a>"))
-    assert(!out.contains("file:"))
+    assert out.contains("alt=\"chart\"")
+    assert out.contains("https://e.example/ok.mp4")
+    assert out.contains("no video")
+    assert out.contains(">read</a>")
+    assert !out.contains("file:")
 }
 
 test "no images removes every image carrier and what it leaves empty" {
     let out = post("<svg><image href=x></image></svg><video poster='/p.jpg' src='/v.mp4'></video><figure><picture><source srcset=a.webp><img src=a.jpg></picture><figcaption>cap</figcaption></figure><p><img src=b.jpg> </p><p></p><p>text<svg></svg></p>", "https://e.example/", false)
     for gone in "<svg|<img|<picture|<source|poster|<figure|cap".split("|") { assert(!out.contains(gone)) }
-    assert(out.contains("v.mp4"))
-    assert(out.contains("<p></p>"))
-    assert(out.contains("<p>text</p>"))
+    assert out.contains("v.mp4")
+    assert out.contains("<p></p>")
+    assert out.contains("<p>text</p>")
 }
 
 test "an overlong page base is ignored so links cannot multiply it" {
@@ -210,4 +210,246 @@ test "an overlong page base is ignored so links cannot multiply it" {
     let page = "<head><base href=\"$base\"></head><article><p>Text to read, with commas, here.</p><p><a href=x>y</a></p></article>"
     let a = bleedability.extract.extract(page, bleedability.types.Options { url: "https://o.org/" })
     assert a.content.contains("https://o.org/x")
+}
+
+priv fn base(compat: bool) -> bleedability.types.Doc {
+    let d = bleedability.arena.new_doc()
+    d.tune.compat = compat
+    d
+}
+
+priv fn attr_el(mut d: bleedability.types.Doc, p: u32, tag: str, name: str, value: str) -> u32 {
+    let n = el(mut d, p, tag)
+    bleedability.arena.set_attr(mut d, n, name, value)
+    n
+}
+
+priv fn leaf(mut d: bleedability.types.Doc, p: u32, tag: str, s: str) -> u32 {
+    let n = el(mut d, p, tag)
+    let _ = tx(mut d, n, s)
+    n
+}
+
+priv const LONG: str = "This is a long paragraph of real article prose, written so that it clearly counts as content for the cleaner, sentence after sentence."
+
+priv fn run(mut d: bleedability.types.Doc, art: u32, title: str) {
+    prep_article(mut d, art, bleedability.types.Flags {}, title)
+}
+
+test "lazy images and media take data sources without an extension" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let img = attr_el(mut d, art, "img", "src", "/static/blank.gif")
+        bleedability.arena.set_attr(mut d, img, "data-src", "https://x.test/photo?id=1")
+        run(mut d, art, "")
+        assert (bleedability.arena.attr(d, img, "src") == "https://x.test/photo?id=1") == !compat
+    }
+}
+
+test "br chains inside pre are left alone" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let body = el(mut d, 0, "body")
+        let pre = el(mut d, body, "pre")
+        let _ = tx(mut d, pre, "a")
+        let _ = el(mut d, pre, "br")
+        let _ = el(mut d, pre, "br")
+        let _ = tx(mut d, pre, "b")
+        prep_document(mut d)
+        assert (count(d, "br") == 2) == !compat
+    }
+}
+
+test "paragraph holding only video or audio is kept" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let p = el(mut d, art, "p")
+        let _ = el(mut d, p, "video")
+        run(mut d, art, "")
+        assert (count(d, "video") == 1) == !compat
+    }
+}
+
+test "section headings with a header class or wrapper survive" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let h = leaf(mut d, art, "h2", "Pagination in detail")
+        bleedability.arena.set_attr(mut d, h, "class", "scroll-target")
+        let _ = leaf(mut d, art, "p", LONG)
+        let wrap = attr_el(mut d, art, "div", "class", "mw-heading")
+        let _ = leaf(mut d, wrap, "h3", "History")
+        let edit = attr_el(mut d, wrap, "span", "class", "editsection")
+        let _ = tx(mut d, edit, "[")
+        let _ = link(mut d, edit, "/w?action=edit&section=2")
+        let _ = tx(mut d, edit, "]")
+        let _ = leaf(mut d, art, "p", LONG)
+        run(mut d, art, "")
+        assert (count(d, "h2") == 1) == !compat
+        assert (count(d, "h3") == 1 && count(d, "a") == 0) == !compat
+    }
+}
+
+test "icon permalinks leave headings" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let h = leaf(mut d, art, "h3", "Setup")
+        let a = attr_el(mut d, h, "a", "href", "#setup")
+        let _ = tx(mut d, a, "¶")
+        bleedability.arena.set_attr(mut d, a, "id", "setup")
+        run(mut d, art, "")
+        assert (count(d, "a") == 0 && bleedability.arena.attr(d, h, "id") == "setup") == !compat
+    }
+}
+
+test "standalone comment links are dropped" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let p = el(mut d, art, "p")
+        let _ = link(mut d, p, "https://x.test/post#respond")
+        let _ = leaf(mut d, art, "p", LONG)
+        run(mut d, art, "")
+        assert (count(d, "a") == 0) == !compat
+    }
+}
+
+test "emoji images become their alt text" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let p = leaf(mut d, art, "p", "hi ")
+        let img = attr_el(mut d, p, "img", "class", "emoji")
+        bleedability.arena.set_attr(mut d, img, "alt", ":)")
+        run(mut d, art, "")
+        assert (count(d, "img") == 0) == !compat
+    }
+}
+
+test "a leading bold paragraph repeating the title is dropped" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let p = el(mut d, art, "p")
+        let _ = leaf(mut d, p, "strong", "The Whole Article Title")
+        let _ = leaf(mut d, art, "p", LONG)
+        run(mut d, art, "The whole article title")
+        assert (count(d, "p") == 1) == !compat
+    }
+}
+
+test "orphan form labels go with their fields" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let l = leaf(mut d, art, "label", "Your name")
+        bleedability.arena.set_attr(mut d, l, "for", "n")
+        let _ = attr_el(mut d, art, "input", "id", "n")
+        run(mut d, art, "")
+        assert (count(d, "label") == 0) == !compat
+    }
+}
+
+test "small email signup blocks are dropped whole" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let _ = leaf(mut d, art, "p", LONG)
+        let sec = el(mut d, art, "section")
+        let _ = leaf(mut d, sec, "p", "Get updates in your inbox")
+        let _ = attr_el(mut d, sec, "input", "type", "email")
+        run(mut d, art, "")
+        assert (count(d, "section") == 0) == !compat
+    }
+}
+
+test "figure galleries survive conditional cleaning" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let gallery = el(mut d, art, "div")
+        for i in 0..3 {
+            let f = el(mut d, gallery, "figure")
+            let _ = attr_el(mut d, f, "img", "src", "a.jpg")
+        }
+        run(mut d, art, "")
+        assert (count(d, "img") == 3) == !compat
+    }
+}
+
+test "captioned figure wrapper with a media class is kept" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let wrap = attr_el(mut d, art, "div", "class", "media")
+        let f = el(mut d, wrap, "figure")
+        let _ = attr_el(mut d, f, "img", "src", "a.jpg")
+        let _ = leaf(mut d, f, "figcaption", "A caption")
+        run(mut d, art, "")
+        assert (count(d, "img") == 1) == !compat
+    }
+}
+
+test "a linked sentence between paragraphs is kept" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let _ = leaf(mut d, art, "p", LONG)
+        let wrap = el(mut d, art, "div")
+        let p = el(mut d, wrap, "p")
+        let a = attr_el(mut d, p, "a", "href", "/x")
+        let _ = tx(mut d, a, LONG)
+        let _ = leaf(mut d, art, "p", LONG)
+        run(mut d, art, "")
+        assert (count(d, "a") == 1) == !compat
+    }
+}
+
+test "orphan table parts are retagged" {
+    for compat in [false, true] {
+        let d = base(compat)
+        let art = el(mut d, 0, "div")
+        let row = el(mut d, art, "tr")
+        let _ = leaf(mut d, row, "td", "cell")
+        let table = el(mut d, art, "table")
+        let _ = el(mut d, table, "tr")
+        post_process(mut d, art, bleedability.types.Options {})
+        assert (count(d, "td") == 0 && count(d, "tr") == 1) == !compat
+    }
+}
+
+test "class options and link density modifier apply in both modes" {
+    for compat in [false, true] {
+        let d = base(compat)
+        d.tune.preserve_classes = ["note"]
+        let art = el(mut d, 0, "div")
+        let p = attr_el(mut d, art, "p", "class", "note other")
+        post_process(mut d, art, bleedability.types.Options {})
+        assert bleedability.arena.attr(d, p, "class") == "note"
+        d.tune.keep_classes = true
+        bleedability.arena.set_attr(mut d, p, "class", "x y")
+        post_process(mut d, art, bleedability.types.Options {})
+        assert bleedability.arena.attr(d, p, "class") == "x y"
+        d.tune.link_density_modifier = 1.0
+        let box = el(mut d, art, "div")
+        let _ = leaf(mut d, box, "p", LONG)
+        let a = attr_el(mut d, box, "a", "href", "/x")
+        let _ = tx(mut d, a, LONG)
+        run(mut d, art, "")
+        assert count(d, "a") == 1
+    }
+}
+
+test "configured video hosts keep their embeds" {
+    for compat in [false, true] {
+        let d = base(compat)
+        d.tune.video_hosts = ["media.example"]
+        let art = el(mut d, 0, "div")
+        let _ = attr_el(mut d, art, "iframe", "src", "https://media.example/v/1")
+        run(mut d, art, "")
+        assert count(d, "iframe") == 1
+    }
 }

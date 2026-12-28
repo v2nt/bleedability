@@ -105,7 +105,6 @@ test "hostile and foreign json-ld is ignored" {
     script(mut d, "[null]")
     script(mut d, "]]>")
     script(mut d, "<![CDATA[]]>")
-    script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":[\"Article\"],\"name\":\"array type\"}")
     script(mut d, "{\"@context\":\"https://example.org\",\"@type\":\"Article\",\"name\":\"foreign\"}")
     assert read(d).title == ""
     script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"name\":\"good\"}")
@@ -159,4 +158,135 @@ test "json-ld nesting at the limit and truncated deep input" {
     let cut = bleedability.arena.new_doc()
     script(mut cut, "${head}${open}[[")
     assert(bleedability.metadata.read(cut).title == "")
+}
+
+priv fn doc(compat: bool) -> bleedability.types.Doc {
+    let d = bleedability.arena.new_doc()
+    d.tune = bleedability.types.Tune { compat: compat }
+    d
+}
+
+priv fn page_title(title: str, compat: bool) -> str {
+    let d = doc(compat)
+    let _ = el(mut d, 0, "title", title)
+    read(d).title
+}
+
+priv fn ld_of(json: str, compat: bool) -> bleedability.types.Metadata {
+    let d = doc(compat)
+    script(mut d, json)
+    read(d)
+}
+
+test "cjk title drops short site suffixes" {
+    assert(page_title("東京の新しい図書館が開館しました - Yahoo!ニュース", false) == "東京の新しい図書館が開館しました")
+    let school = "全国中小学生科学素养大赛正式启动_教育频道_中国青年网"
+    assert(page_title(school, false) == "全国中小学生科学素养大赛正式启动")
+    assert(page_title(school, true) == school)
+    let code = "如何正确理解和使用类中的__init___方法"
+    assert(page_title(code, false) == code)
+    let site_first = "中国新闻网站首页频道 - 今天全国各地气温普遍回升明显天气晴好"
+    assert(page_title(site_first, false) == page_title(site_first, true))
+}
+
+test "title prefix is cut at a spaced separator only" {
+    let title = "Wi-Fi 6 | The complete guide to faster networks"
+    assert(page_title(title, false) == "The complete guide to faster networks")
+    assert(page_title(title, true) == "Fi 6 | The complete guide to faster networks")
+}
+
+test "left guillemet separates titles but keeps quotations" {
+    let title = "How we rebuilt the whole search index « Blog Name"
+    assert(page_title(title, false) == "How we rebuilt the whole search index")
+    assert(page_title(title, true) == title)
+    let quoted = "Le ministre a enfin dit « non » au grand projet"
+    assert(page_title(quoted, false) == page_title(quoted, true))
+}
+
+test "json-ld resolves @id references inside @graph" {
+    let json = "{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"Article\",\"headline\":\"T\",\"author\":[{\"@id\":\"#a\"},{\"@id\":\"#b\"}],\"publisher\":{\"@id\":\"#o\"},\"image\":{\"@id\":\"#i\"}},{\"@type\":\"Person\",\"@id\":\"#a\",\"name\":\"Ann\"},{\"@type\":\"Person\",\"@id\":\"#b\",\"name\":\"Bob\"},{\"@type\":\"Organization\",\"@id\":\"#o\",\"name\":\"Org\"},{\"@type\":\"ImageObject\",\"@id\":\"#i\",\"url\":\"/i.jpg\"}]}"
+    let m = ld_of(json, false)
+    assert(m.byline == "Ann, Bob")
+    assert(m.site_name == "Org")
+    assert(m.image == "/i.jpg")
+    assert(ld_of(json, true).byline == "")
+}
+
+test "json-ld accepts a list of types" {
+    let json = "{\"@context\":\"https://schema.org\",\"@type\":[\"NewsArticle\",\"Thing\"],\"headline\":\"Listed\"}"
+    assert(ld_of(json, false).title == "Listed")
+    assert(ld_of(json, true).title == "")
+}
+
+test "json-ld recipe is only a fallback" {
+    let recipe = "{\"@context\":\"https://schema.org\",\"@type\":\"Recipe\",\"name\":\"Soup\",\"author\":{\"name\":\"Cook\"}}"
+    assert(ld_of(recipe, false).byline == "Cook")
+    assert(ld_of(recipe, true).byline == "")
+    let d = doc(false)
+    script(mut d, recipe)
+    script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Story\"}")
+    assert(read(d).title == "Story")
+}
+
+test "json-ld can be switched off in either mode" {
+    for compat in [false, true] {
+        let d = bleedability.arena.new_doc()
+        d.tune = bleedability.types.Tune { compat: compat, json_ld: false }
+        script(mut d, "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Off\"}")
+        assert(read(d).title == "")
+    }
+}
+
+test "named references in meta values are decoded once" {
+    for compat in [false, true] {
+        let d = doc(compat)
+        tag(mut d, "property", "og:title", "It&rsquo;s here &amp;mdash; now")
+        let want: str = if compat { "It&rsquo;s here &mdash; now" } else { "It\u{2019}s here &mdash; now" }
+        assert(read(d).title == want)
+    }
+}
+
+test "academic tags are the last fallbacks" {
+    for compat in [false, true] {
+        let d = doc(compat)
+        tag(mut d, "name", "citation_title", "Paper")
+        tag(mut d, "name", "citation_author", "Doe, Jane")
+        tag(mut d, "name", "citation_author", "Roe, Ray")
+        tag(mut d, "name", "prism.publicationName", "Journal")
+        tag(mut d, "name", "DC.date", "2020-01-02")
+        let m = read(d)
+        if compat {
+            assert(m.title == "" && m.byline == "" && m.site_name == "" && m.published_time == "")
+        } else {
+            assert(m.title == "Paper")
+            assert(m.byline == "Doe, Jane; Roe, Ray")
+            assert(m.site_name == "Journal")
+            assert(m.published_time == "2020-01-02")
+            tag(mut d, "name", "author", "Plain")
+            assert(read(d).byline == "Plain")
+        }
+    }
+}
+
+test "metadata image order and address check" {
+    let d = doc(false)
+    let link = el(mut d, 0, "link", "")
+    bleedability.arena.set_attr(mut d, link, "rel", "image_src")
+    bleedability.arena.set_attr(mut d, link, "href", "/link.png")
+    assert(read(d).image == "/link.png")
+    tag(mut d, "name", "twitter:image", "/tw.png")
+    tag(mut d, "property", "og:image", "javascript:alert(1)")
+    assert(read(d).image == "/tw.png")
+    tag(mut d, "property", "og:image:url", "https://e.test/og.png")
+    assert(read(d).image == "https://e.test/og.png")
+}
+
+test "an @id publisher and a one-word headline yield to richer sources" {
+    let d = doc(false)
+    let _ = el(mut d, 0, "title", "Spiruline : everything there is to know about it")
+    tag(mut d, "property", "og:site_name", "Site")
+    script(mut d, "{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"Article\",\"headline\":\"Spiruline\",\"publisher\":{\"@id\":\"#o\"}},{\"@type\":\"Organization\",\"@id\":\"#o\",\"name\":\"site.test\"}]}")
+    let m = read(d)
+    assert(m.site_name == "Site")
+    assert(m.title != "Spiruline")
 }

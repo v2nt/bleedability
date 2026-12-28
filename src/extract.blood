@@ -20,38 +20,64 @@ priv fn restore_scores(mut d: bleedability.types.Doc, kept: Vec<(u32, f64)>) {
     }
 }
 
-/// Runs the whole pipeline with Readability's retry flags.
-pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
-    let d = bleedability.dom.parse_limited(src, opts.max_nodes)
+/// Text length under which the fallbacks for hidden or templated bodies are tried.
+priv const TINY: u64 = 250
+/// Retry transforms.
+priv const PLAIN: u32 = 0
+priv const UNHIDE: u32 = 1
+priv const NOSCRIPT: u32 = 2
+
+/// The best attempt of one run of the retry loop.
+priv struct Run {
+    doc: bleedability.types.Doc
+    article: u32
+    len: u64
+    dir: str
+    byline: str
+    limits: u32
+}
+
+/// Parses one attempt's document. Node ids are the same for the same arguments.
+priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
+    let d = bleedability.dom.parse_with(src, opts.max_nodes, !opts.tune.compat)
     d.tune = opts.tune.clone()
-    if (d.limits & bleedability.types.LIMIT_NODES) != 0 {
-        return bleedability.types.Article { limits: d.limits }
+    if !opts.tune.compat && (d.limits & bleedability.types.LIMIT_NODES) == 0 {
+        if src.contains("S:") { splice_streamed(mut d) }
+        if src.contains("shadowrootmode") { flatten_shadow(mut d) }
+        if mode == UNHIDE { unhide(mut d) }
+        if mode == NOSCRIPT { open_noscript(mut d) }
     }
-    let meta = bleedability.metadata.read(d)
-    let lang = html_lang(d)
-    if lang.is_empty() { lang = meta.lang.clone() }
-    let out = bleedability.types.Article {
-        title: meta.title.clone(),
-        byline: meta.byline.clone(),
-        site_name: meta.site_name.clone(),
-        published_time: meta.published_time.clone(),
-        excerpt: meta.excerpt.clone(),
-        lang,
-        dir: meta.dir.clone(),
+    if opts.max_elements != 0 && elements_in(d) > opts.max_elements {
+        d.limits |= bleedability.types.LIMIT_NODES
     }
-    bleedability.clean.prep_document(mut d)
-    let limits = d.limits | meta.limits
+    d
+}
+
+/// Elements in the whole document.
+priv fn elements_in(d: bleedability.types.Doc) -> u64 {
+    let count: u64 = 0
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) { count += 1 }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    count
+}
+
+/// Readability's retry loop over one source.
+priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str) -> Run {
     // As in Readability, a zero threshold means the default.
     let threshold = if opts.char_threshold == 0 { 500 } else { opts.char_threshold }
-
+    bleedability.clean.prep_document(mut d)
+    let limits = d.limits
     let flags = bleedability.types.Flags {}
-    let byline = meta.byline.clone()
+    let byline = first_byline.clone()
     let dir = ""
     let best = bleedability.arena.new_doc()
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
     loop (attempt: u64 = 0) {
-        let g = bleedability.score.grab(mut d, flags, meta.title, byline)
+        let g = bleedability.score.grab(mut d, flags, title, byline)
         if g.article == bleedability.types.NONE { break }
         byline = g.byline.clone()
         // Readability restores only body's children between attempts, so `html` and `body` keep their
@@ -78,21 +104,71 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             break
         }
         // Every attempt starts from an unmodified prepared document.
-        d = bleedability.dom.parse_limited(src, opts.max_nodes)
-        d.tune = opts.tune.clone()
+        d = load(src, opts, mode)
         bleedability.clean.prep_document(mut d)
         restore_scores(mut d, kept)
         continue(attempt + 1)
     }
-    out.limits = limits
-    if best_article == bleedability.types.NONE { return out }
+    Run { doc: move best, article: best_article, len: best_len, dir: move dir, byline: move byline, limits: limits }
+}
 
+/// Whether a fallback result is clearly more of an article than a near-empty one.
+priv fn much_better(len: u64, than: u64) -> bool { len >= 2 * TINY && len > 2 * than + 100 }
+
+/// Runs the whole pipeline with Readability's retry flags.
+pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
+    let d = load(src, opts, PLAIN)
+    if (d.limits & bleedability.types.LIMIT_NODES) != 0 {
+        return bleedability.types.Article { limits: d.limits }
+    }
+    let meta = bleedability.metadata.read(d)
+    let lang = html_lang(d)
+    if lang.is_empty() { lang = meta.lang.clone() }
+    let out = bleedability.types.Article {
+        title: meta.title.clone(),
+        byline: meta.byline.clone(),
+        site_name: meta.site_name.clone(),
+        published_time: meta.published_time.clone(),
+        excerpt: meta.excerpt.clone(),
+        lang,
+        dir: meta.dir.clone(),
+    }
+    out.image = web_url(base_of(d, opts.url), meta.image)
+    let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline.clone())
+    let limits = r.limits | meta.limits
+    let primary = true
+    if !opts.tune.compat && r.len < TINY {
+        // Cheapest and safest first; a later one wins only by being much longer again.
+        let templated = templated_source(src, opts)
+        if !templated.is_empty() {
+            let t = run(templated, opts, PLAIN, mut load(templated, opts, PLAIN), meta.title, meta.byline.clone())
+            if much_better(t.len, r.len) {
+                r = t
+                primary = false
+            }
+        }
+        if r.len < TINY && src.contains("<noscript") {
+            let t = run(src, opts, NOSCRIPT, mut load(src, opts, NOSCRIPT), meta.title, meta.byline.clone())
+            if much_better(t.len, r.len) {
+                r = t
+                primary = false
+            }
+        }
+        if r.len < TINY && (src.contains("hidden") || src.contains("display")) {
+            let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline.clone())
+            if much_better(t.len, r.len) {
+                r = t
+                primary = false
+            }
+        }
+    }
+    out.limits = limits
+    let Run { doc: best, article: best_article, dir, byline, .. } = r
+    if best_article == bleedability.types.NONE { return out }
+    if primary && !opts.tune.compat && opts.keep_images && !has_media(best, best_article) && may_have_lead(src) { add_lead_image(mut best, best_article, mut load(src, opts, PLAIN), opts.url) }
     bleedability.clean.post_process(mut best, best_article, opts)
     out.limits = limits | best.limits
-    if out.excerpt.is_empty() {
-        let paragraphs = bleedability.arena.by_tag(best, best_article, "p")
-        if !paragraphs.is_empty() { out.excerpt = bleedability.score.js_trim(bleedability.arena.text_content(best, paragraphs[0])) }
-    }
+    if out.excerpt.is_empty() { out.excerpt = first_excerpt(best, best_article) }
     if out.byline.is_empty() { out.byline = byline }
     if !dir.is_empty() { out.dir = dir }
     out.ok = true
@@ -110,6 +186,290 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         out.text = bleedability.serialize_text.render(best, best_article)
     }
     out
+}
+
+/// The first paragraph; unless compat, the first that reads like prose ("Contents" does not).
+priv fn first_excerpt(d: bleedability.types.Doc, article: u32) -> str {
+    let paragraphs = bleedability.arena.by_tag(d, article, "p")
+    if paragraphs.is_empty() { return "" }
+    if !d.tune.compat {
+        // Bounded so nested paragraphs cannot make this quadratic.
+        let n = if paragraphs.len() < 12 { paragraphs.len() } else { 12 }
+        for i in 0..n {
+            let t = bleedability.score.js_trim(bleedability.arena.text_content(d, paragraphs[i]))
+            let len = bleedability.arena.js_len(t)
+            let sentence = t.ends_with(".") || t.ends_with("!") || t.ends_with("?") || t.contains(". ") || t.contains("。")
+            if len >= 80 || (len >= 25 && sentence) { return t }
+        }
+    }
+    bleedability.score.js_trim(bleedability.arena.text_content(d, paragraphs[0]))
+}
+
+/// The address page-relative links resolve against (first `base[href]`, else the page URL).
+priv fn base_of(d: bleedability.types.Doc, url: str) -> str {
+    for b in bleedability.arena.by_tag(d, 0, "base") {
+        if bleedability.arena.has_attr(d, b, "href") {
+            return bleedability.url.resolve(url, bleedability.arena.attr(d, b, "href").to_owned())
+        }
+    }
+    url.clone()
+}
+
+/// `href` as an absolute http(s) address, or empty.
+priv fn web_url(base: str, href: str) -> str {
+    if href.is_empty() { return "" }
+    let full = bleedability.url.resolve(base, href)
+    let low = full.lower()
+    if low.starts_with("http://") || low.starts_with("https://") { full } else { "" }
+}
+
+/// React streaming SSR: moves each `<div hidden id="S:n">` segment to its `<template id="B:n">`
+/// (or `P:n`) placeholder, as the page's own script would.
+priv fn splice_streamed(mut d: bleedability.types.Doc) {
+    let holes: Vec<(str, u32)> = []
+    for t in bleedability.arena.by_tag(d, 0, "template") {
+        let id = bleedability.arena.attr(d, t, "id").to_owned()
+        if holes.len() < 1024 && (id.starts_with("B:") || id.starts_with("P:")) { holes.push((id[2..id.len()].clone(), t)) }
+    }
+    if holes.is_empty() { return }
+    let done: u64 = 0
+    for s in bleedability.arena.by_tag(d, 0, "div") {
+        if done >= 256 { break }
+        let id = bleedability.arena.attr(d, s, "id").to_owned()
+        if !id.starts_with("S:") || !bleedability.arena.has_attr(d, s, "hidden") { continue }
+        let key = id[2..id.len()].clone()
+        for i in 0..holes.len() {
+            if holes[i].0 != key { continue }
+            let hole = holes[i].1
+            let p = bleedability.arena.parent(d, hole)
+            if p == bleedability.types.NONE || bleedability.arena.is_inside(d, hole, s) { continue }
+            let c = bleedability.arena.first_child(d, s)
+            while c != bleedability.types.NONE {
+                let next = bleedability.arena.next_sibling(d, c)
+                bleedability.arena.detach(mut d, c)
+                bleedability.arena.insert_before(mut d, p, c, hole)
+                c = next
+            }
+            bleedability.arena.detach(mut d, hole)
+            bleedability.arena.detach(mut d, s)
+            done += 1
+            break
+        }
+    }
+}
+
+/// Declarative shadow DOM: the shadow tree stays in its host and slots take the host's own children.
+/// Children no slot asks for are kept, so no text is lost.
+priv fn flatten_shadow(mut d: bleedability.types.Doc) {
+    let roots = bleedability.arena.by_tag(d, 0, "bl-shadow")
+    for i in 0..roots.len() { bleedability.arena.set_tag(mut d, roots[i], "div") }
+    let count = if roots.len() < 256 { roots.len() } else { 256 }
+    for i in 0..count {
+        let shadow = roots[i]
+        let host = bleedability.arena.parent(d, shadow)
+        if host == bleedability.types.NONE { continue }
+        let slots = bleedability.arena.by_tag(d, shadow, "slot")
+        if slots.is_empty() || slots.len() > 32 { continue }
+        let light: Vec<u32> = []
+        let c = bleedability.arena.first_child(d, host)
+        while c != bleedability.types.NONE {
+            if c != shadow { light.push(c) }
+            c = bleedability.arena.next_sibling(d, c)
+        }
+        for slot in slots {
+            let name = bleedability.arena.attr(d, slot, "name").to_owned()
+            let p = bleedability.arena.parent(d, slot)
+            let filled = false
+            for j in 0..light.len() {
+                let n = light[j]
+                if bleedability.arena.parent(d, n) != host { continue }
+                let element = bleedability.arena.is_element(d, n)
+                let wanted = if element { bleedability.arena.attr(d, n, "slot").to_owned() } else { "" }
+                if wanted != name { continue }
+                if element || !bleedability.score.js_trim(bleedability.arena.text_content(d, n)).is_empty() { filled = true }
+                bleedability.arena.detach(mut d, n)
+                bleedability.arena.insert_before(mut d, p, n, slot)
+            }
+            if filled { bleedability.arena.detach(mut d, slot) }
+        }
+    }
+}
+
+/// Reveals hidden elements, except dialogs.
+priv fn unhide(mut d: bleedability.types.Doc) {
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && !bleedability.heuristics.is_visible(d, n) {
+            let dialog = bleedability.arena.is_tag(d, n, "dialog") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal")
+            if !dialog {
+                bleedability.arena.remove_attr(mut d, n, "hidden")
+                bleedability.arena.remove_attr(mut d, n, "aria-hidden")
+                bleedability.arena.remove_attr(mut d, n, "style")
+            }
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+}
+
+/// Whether `n` sits in something that names itself as page content.
+priv fn in_content(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.parent(d, n)
+    loop (depth: u64 = 0) {
+        if c == bleedability.types.NONE || depth >= 8 { break }
+        if bleedability.arena.is_tag(d, c, "article") || bleedability.arena.is_tag(d, c, "main") { return true }
+        if bleedability.arena.is_element(d, c) && !bleedability.arena.is_tag(d, c, "body") && !bleedability.arena.is_tag(d, c, "html") {
+            let names = "${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}".lower()
+            if names.contains("content") || names.contains("post") || names.contains("entry") || names.contains("article") { return true }
+        }
+        c = bleedability.arena.parent(d, c)
+        continue(depth + 1)
+    }
+    false
+}
+
+/// `noscript` copies of the body become ordinary blocks.
+priv fn open_noscript(mut d: bleedability.types.Doc) {
+    for n in bleedability.arena.by_tag(d, 0, "noscript") {
+        if in_content(d, n) { bleedability.arena.set_tag(mut d, n, "div") }
+    }
+}
+
+/// A new page made of the HTML held as text by template scripts and textareas inside content
+/// containers, or empty. It goes through the same parser, limits and sanitising as any page.
+priv fn templated_source(src: str, opts: bleedability.types.Options) -> str {
+    if !src.contains("text/") && !src.contains("<textarea") { return "" }
+    let d = bleedability.dom.parse_limited(src, opts.max_nodes)
+    let holders = bleedability.arena.by_tag(d, 0, "script")
+    for t in bleedability.arena.by_tag(d, 0, "textarea") { holders.push(t) }
+    let body = ""
+    for n in holders {
+        if bleedability.arena.is_tag(d, n, "script") {
+            let kind = bleedability.arena.attr(d, n, "type").lower()
+            if kind != "text/template" && kind != "text/x-template" && kind != "text/html" { continue }
+        }
+        if !in_content(d, n) { continue }
+        let held = bleedability.arena.text_content(d, n)
+        if held.contains("<p") { body = "${body}<div>${held}</div>" }
+    }
+    if body.is_empty() { "" } else { "<html><body><article>${body}</article></body></html>" }
+}
+
+/// Words in a class, id, alt or address that mark an image as furniture.
+priv fn furniture(s: str) -> bool {
+    let low = s.lower()
+    for w in ["avatar", "logo", "icon", "author", "byline", "emoji", "sprite", "related", "sidebar", "promo", "sponsor", "advert", "banner", "share", "social", "placeholder", "newsletter"] {
+        if low.contains(w) { return true }
+    }
+    false
+}
+
+/// The source of `img` if it is a lead picture: in a figure or a hero wrapper, not small, not furniture.
+priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
+    let src = ""
+    for name in ["data-src", "data-lazy-src", "data-original", "src"] {
+        let v = bleedability.arena.attr(d, img, name).to_owned()
+        if src.is_empty() && !v.is_empty() && !v.starts_with("data:") { src = v }
+    }
+    if src.is_empty() || furniture(src) || src.lower().contains(".svg") || furniture(bleedability.arena.attr(d, img, "alt").to_owned()) { return "" }
+    for side in ["width", "height"] {
+        let size = bleedability.arena.attr(d, img, side).to_owned()
+        // One or two digits, or 1xx: under 200 pixels.
+        if !size.is_empty() && (size.len() < 3 || (size.len() == 3 && size.starts_with("1"))) { return "" }
+    }
+    let lead = false
+    let c = img
+    loop (depth: u64 = 0) {
+        if c == bleedability.types.NONE || bleedability.arena.is_tag(d, c, "body") { break }
+        if depth >= 16 || bleedability.arena.is_tag(d, c, "nav") || bleedability.arena.is_tag(d, c, "aside") || bleedability.arena.is_tag(d, c, "footer") { return "" }
+        if depth < 5 {
+            let names = "${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}".lower()
+            if furniture(names) { return "" }
+            if bleedability.arena.is_tag(d, c, "figure") || names.contains("hero") || names.contains("featured") || names.contains("lead-image") || names.contains("lead-art") || names.contains("entry-image") || names.contains("post-thumbnail") || names.contains("wp-post-image") { lead = true }
+        }
+        c = bleedability.arena.parent(d, c)
+        continue(depth + 1)
+    }
+    if lead { src } else { "" }
+}
+
+/// A cheap test that spares most pages the second parse `add_lead_image` needs.
+priv fn may_have_lead(src: str) -> bool {
+    if !src.contains("<img") || !src.contains("<h1") { return false }
+    for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image"] {
+        if src.contains(mark) { return true }
+    }
+    false
+}
+
+priv fn has_media(d: bleedability.types.Doc, article: u32) -> bool {
+    let n = article
+    while n != bleedability.types.NONE {
+        for tag in ["img", "picture", "video", "iframe", "svg"] {
+            if bleedability.arena.is_tag(d, n, tag) { return true }
+        }
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    false
+}
+
+/// Prepends the picture between the headline and the body when the result has no image at all.
+priv fn add_lead_image(mut best: bleedability.types.Doc, article: u32, mut page: bleedability.types.Doc, url: str) {
+    bleedability.clean.prep_document(mut page)
+    // The first real paragraph of the result, found again in the untouched page by its id.
+    let start = bleedability.types.NONE
+    let paragraphs = bleedability.arena.by_tag(best, article, "p")
+    let tries = if paragraphs.len() < 8 { paragraphs.len() } else { 8 }
+    for i in 0..tries {
+        let p = paragraphs[i]
+        if start == bleedability.types.NONE && p.to_u64() < page.nodes.len() && bleedability.arena.is_tag(page, p, "p") && bleedability.arena.js_len(bleedability.arena.inner_text(best, p)) >= 80 {
+            start = p
+        }
+    }
+    if start == bleedability.types.NONE { return }
+    let headline = false
+    let found = bleedability.types.NONE
+    let source = ""
+    let n: u32 = 0
+    while n != bleedability.types.NONE && n != start {
+        if bleedability.arena.is_tag(page, n, "h1") {
+            headline = true
+            found = bleedability.types.NONE
+        }
+        if headline && found == bleedability.types.NONE && bleedability.arena.is_tag(page, n, "img") {
+            let s = lead_source(page, n)
+            if !s.is_empty() {
+                found = n
+                source = s
+            }
+        }
+        n = bleedability.arena.next_in(page, 0, n)
+    }
+    if found == bleedability.types.NONE || n != start { return }
+    let src = web_url(base_of(page, url), source)
+    if src.is_empty() { return }
+    let figure = bleedability.arena.new_element(mut best, "figure")
+    let img = bleedability.arena.new_element(mut best, "img")
+    bleedability.arena.set_attr(mut best, img, "src", src)
+    for name in ["alt", "width", "height"] {
+        if bleedability.arena.has_attr(page, found, name) {
+            let value = bleedability.arena.attr(page, found, name).to_owned()
+            bleedability.arena.set_attr(mut best, img, name, value)
+        }
+    }
+    bleedability.arena.append(mut best, figure, img)
+    let first = bleedability.arena.first_child(best, article)
+    if first == bleedability.types.NONE {
+        bleedability.arena.append(mut best, article, figure)
+    } else {
+        bleedability.arena.insert_before(mut best, article, figure, first)
+    }
+}
+
+/// Whether the page looks like it holds an article (Readability isProbablyReaderable).
+pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length: u64, min_score: f64) -> bool {
+    let d = bleedability.dom.parse_limited(src, opts.max_nodes)
+    d.tune = opts.tune.clone()
+    bleedability.readerable.is_probably_readerable(d, min_content_length, min_score)
 }
 
 priv fn html_lang(d: bleedability.types.Doc) -> str {

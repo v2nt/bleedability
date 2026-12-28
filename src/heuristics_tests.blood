@@ -90,3 +90,30 @@ test "inline style hiding follows jsdom" {
         assert(bleedability.heuristics.is_visible(d, n))
     }
 }
+
+test "utility and Office classes do not weigh, and caller video hosts match" {
+    assert bleedability.heuristics.scrub_class("a lg:overflow-hidden MsoHeader b") == "a b"
+    let d = bleedability.arena.new_doc()
+    d.tune = bleedability.types.Tune { video_hosts: ["videos.example"] }
+    assert bleedability.heuristics.is_video_for(d, "https://www.videos.example/1")
+    assert !bleedability.heuristics.is_video("https://www.videos.example/1")
+}
+
+test "titles in other scripts are compared by their words" {
+    let d = bleedability.arena.new_doc()
+    let words = bleedability.heuristics.title_tokens(d, "Привет мир")
+    assert bleedability.heuristics.title_similarity(d, words, "привет мир") > 0.0
+    d.tune = bleedability.types.Tune { compat: true }
+    assert bleedability.heuristics.title_tokens(d, "Привет мир").len() == 0
+}
+
+test "overflow-hidden and Office classes carry no negative weight" {
+    let d = bleedability.dom.parse("<p class=\"MsoFooter overflow-hidden\">x</p>")
+    let p = bleedability.arena.next_in(d, 0, 0)
+    while !bleedability.arena.is_tag(d, p, "p") {
+        p = bleedability.arena.next_in(d, 0, p)
+    }
+    assert bleedability.heuristics.class_weight(d, p, bleedability.types.Flags {}) == 0.0
+    d.tune = bleedability.types.Tune { compat: true }
+    assert bleedability.heuristics.class_weight(d, p, bleedability.types.Flags {}) < 0.0
+}

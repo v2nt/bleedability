@@ -60,6 +60,35 @@ pub fn is_video(s: str) -> bool {
     false
 }
 
+/// `is_video` plus the caller's `Tune.video_hosts`.
+pub fn is_video_for(d: bleedability.types.Doc, s: str) -> bool {
+    if is_video(s) { return true }
+    let l = lower(s)
+    for host in d.tune.video_hosts {
+        let h = lower(host)
+        if h.len() > 0 && (l.contains("//${h}") || l.contains("//www.${h}")) { return true }
+    }
+    false
+}
+
+/// Class tokens that say nothing about the content: Office `Mso*` styles and `overflow-hidden` utilities.
+pub fn scrub_class(s: str) -> str {
+    if !s.contains("Mso") && !s.contains("-hidden") { return "${s}" }
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let start: u64 = 0
+    for i in 0..s.len() + 1 {
+        if i < s.len() && !is_gap(s.byte(i)) { continue }
+        let t: str = s[start..i]
+        start = i + 1
+        if t.len() == 0 || t.starts_with("Mso") || t.ends_with("overflow-hidden") || t.ends_with("overflow-x-hidden") || t.ends_with("overflow-y-hidden") { continue }
+        if out.len() > 0 { out.push_byte(32) }
+        for k in 0..t.len() { out.push_byte(t.byte(k)) }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn is_gap(b: u8) -> bool { b == 32 || b == 9 || b == 10 || b == 12 || b == 13 }
+
 priv fn negative(s: str) -> bool {
     s == "hid" || s.ends_with(" hid") || s.starts_with("hid ") || s.contains(" hid ") || has_any(s, "-ad-|hidden|banner|combx|comment|com-|contact|footer|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|widget")
 }
@@ -76,7 +105,9 @@ priv fn name_weight(s: str) -> f64 {
 /// Readability _getClassWeight; 0 when `weight_classes` is off.
 pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 {
     if !f.weight_classes { return 0.0 }
-    name_weight(bleedability.arena.attr(d, n, "class")) + name_weight(bleedability.arena.attr(d, n, "id"))
+    let cls: view str = bleedability.arena.attr(d, n, "class")
+    let cw = if d.tune.compat { name_weight(cls) } else { name_weight(scrub_class(cls)) }
+    cw + name_weight(bleedability.arena.attr(d, n, "id"))
 }
 
 /// The UTF-16 length of `_getInnerText(n)`, counted without building the string.
@@ -193,7 +224,7 @@ pub fn is_phrasing(d: bleedability.types.Doc, n: u32) -> bool {
             continue
         }
         let tag: view str = bleedability.arena.tag_of(d, c)
-        if is_phrasing_tag(tag) {
+        if is_phrasing_tag(tag) || (!d.tune.compat && (tag == "s" || tag == "u" || tag == "bdi")) {
             c = bleedability.arena.next_skip(d, n, c)
         } else if tag == "a" || tag == "del" || tag == "ins" {
             c = bleedability.arena.next_in(d, n, c)
@@ -340,6 +371,7 @@ priv fn style_hides(style: str) -> bool {
 pub fn is_visible(d: bleedability.types.Doc, n: u32) -> bool {
     let style: view str = bleedability.arena.attr(d, n, "style")
     if style != "" && style_hides(style) { return false }
+    if style != "" && !d.tune.compat && style_clips(style) { return false }
     if bleedability.arena.has_attr(d, n, "hidden") { return false }
     if bleedability.arena.attr(d, n, "aria-hidden") != "true" { return true }
     bleedability.arena.attr(d, n, "class").contains("fallback-image")
@@ -359,6 +391,48 @@ pub fn has_ancestor(d: bleedability.types.Doc, n: u32, tag: str, max_depth: u64)
 }
 
 /// REGEXPS.tokenize: the lowercased runs of `[A-Za-z0-9_]`.
+/// The inline-style "screen reader only" patterns: clipped away, or a hidden 1px box.
+priv fn style_clips(style: str) -> bool {
+    let l = lower(style)
+    let b = std.bytes.Bytes.with_capacity(l.len())
+    b.push_byte(59)
+    for i in 0..l.len() {
+        let c = l.byte(i)
+        if c != 32 && c != 9 && c != 10 && c != 13 { b.push_byte(c) }
+    }
+    let s = b.to_str() ?? ""
+    if s.contains(";clip:rect(0") || s.contains(";clip:rect(1px") || s.contains(";clip-path:inset(50%") || s.contains(";clip-path:inset(100%") { return true }
+    s.contains(";width:1px") && s.contains(";height:1px") && s.contains(";overflow:hidden") && s.contains(";position:absolute")
+}
+
+/// Words split on anything but letters and digits of any script.
+priv fn unicode_tokens(s: str) -> Vec<str> {
+    let l = lower(s)
+    let out: Vec<str> = []
+    let at: u64 = 0
+    let from: u64 = 0
+    let inside = false
+    for c in l.chars() {
+        let width: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        let letter = if c < 0x80 { is_alnum(l.byte(at)) || c == 95 } else { is_wide_letter(c) }
+        if letter && !inside {
+            from = at
+            inside = true
+        } else if !letter && inside {
+            out.push(l[from..at].clone())
+            inside = false
+        }
+        at += width
+    }
+    if inside { out.push(l[from..at].clone()) }
+    out
+}
+
+priv fn is_wide_letter(c: u32) -> bool {
+    if c < 0xC0 || c == 0xD7 || c == 0xF7 || bleedability.arena.is_space(c) { return false }
+    !((c >= 0x2000 && c <= 0x2BFF) || (c >= 0x3000 && c <= 0x303F) || (c >= 0xFE10 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF0F) || (c >= 0xFF1A && c <= 0xFF20))
+}
+
 priv fn tokens(s: str) -> Vec<str> {
     let l = lower(s)
     let out: Vec<str> = []
@@ -399,8 +473,21 @@ pub fn sorted_tokens(s: str) -> Vec<str> {
 }
 
 /// `text_similarity` with the first text prepared once by `sorted_tokens`.
-pub fn similarity_to(ta: Vec<str>, b: str) -> f64 {
-    let tb = tokens(b)
+pub fn similarity_to(ta: Vec<str>, b: str) -> f64 { compare_tokens(ta, tokens(b)) }
+
+/// `sorted_tokens` that keeps non-Latin words unless `Tune.compat`.
+pub fn title_tokens(d: bleedability.types.Doc, s: str) -> Vec<str> {
+    let out = if d.tune.compat { tokens(s) } else { unicode_tokens(s) }
+    out.sort()
+    out
+}
+
+/// `similarity_to` for words from `title_tokens`.
+pub fn title_similarity(d: bleedability.types.Doc, ta: Vec<str>, b: str) -> f64 {
+    compare_tokens(ta, if d.tune.compat { tokens(b) } else { unicode_tokens(b) })
+}
+
+priv fn compare_tokens(ta: Vec<str>, tb: Vec<str>) -> f64 {
     if ta.len() == 0 || tb.len() == 0 { return 0.0 }
     // Sorted lookup instead of a keyed map: hostile titles stay O(n log n) and need no randomness.
     let all: u64 = 0
@@ -420,5 +507,5 @@ pub fn similarity_to(ta: Vec<str>, b: str) -> f64 {
 /// Readability _headerDuplicatesTitle (used while grabbing, on each node).
 pub fn header_duplicates_title(d: bleedability.types.Doc, n: u32, title_words: Vec<str>) -> bool {
     if !bleedability.arena.is_tag(d, n, "h1") && !bleedability.arena.is_tag(d, n, "h2") { return false }
-    similarity_to(title_words, bleedability.arena.inner_text(d, n)) > 0.75
+    title_similarity(d, title_words, bleedability.arena.inner_text(d, n)) > 0.75
 }

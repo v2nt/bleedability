@@ -1,0 +1,74 @@
+namespace bleedability.readerable
+
+/// Exact port of `isProbablyReaderable` from Readability-readerable.js, for the parsed, unprepared document.
+pub fn is_probably_readerable(d: bleedability.types.Doc, min_content_length: u64, min_score: f64) -> bool {
+    let score: f64 = 0.0
+    // Text bytes and nodes read, so deeply nested candidates cannot take quadratic time.
+    let budget: u64 = d.nodes.len() * 32
+    let n = bleedability.arena.next_in(d, 0, 0)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) == "template" {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if bleedability.arena.is_element(d, n) && is_candidate(d, n) && counts(d, n) && budget > 0 {
+            let text = bleedability.score.js_trim(bleedability.arena.text_content(d, n))
+            let cost = text.len() / 16 + 1
+            budget = if cost < budget { budget - cost } else { 0 }
+            let len = bleedability.arena.js_len(text)
+            if len >= min_content_length {
+                score += (len - min_content_length).to_f64().sqrt()
+                if score > min_score { return true }
+            }
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    false
+}
+
+/// `p, pre, article`, or the parent of a `div > br`.
+priv fn is_candidate(d: bleedability.types.Doc, n: u32) -> bool {
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    if tag == "p" || tag == "pre" || tag == "article" { return true }
+    if tag != "div" { return false }
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.tag_of(d, c) == "br" { return true }
+        c = bleedability.arena.next_element(d, c)
+    }
+    false
+}
+
+/// The visibility, unlikely-candidate and `li p` tests.
+priv fn counts(d: bleedability.types.Doc, n: u32) -> bool {
+    if displays_none(bleedability.arena.attr(d, n, "style")) || bleedability.arena.has_attr(d, n, "hidden") { return false }
+    let class_name: view str = bleedability.arena.attr(d, n, "class")
+    if bleedability.arena.attr(d, n, "aria-hidden") == "true" && !class_name.contains("fallback-image") { return false }
+    let match_string = "${class_name} ${bleedability.arena.attr(d, n, "id")}"
+    if bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) { return false }
+    if bleedability.arena.tag_of(d, n) != "p" { return true }
+    let a = bleedability.arena.parent(d, n)
+    while a != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, a, "li") { return false }
+        a = bleedability.arena.parent(d, a)
+    }
+    true
+}
+
+/// `style.display == "none"`: the last `display` declaration wins unless an earlier one is `!important`.
+priv fn displays_none(style: str) -> bool {
+    if style == "" { return false }
+    let none = false
+    let important = false
+    for declaration in bleedability.heuristics.lower(style).split(";") {
+        let at = declaration.find(":") ?? declaration.len()
+        if at == declaration.len() { continue }
+        if bleedability.score.js_trim(declaration[0..at]) != "display" { continue }
+        let value = bleedability.score.js_trim(declaration[at + 1..declaration.len()])
+        let strong = value.ends_with("!important")
+        if important && !strong { continue }
+        important = strong
+        none = value == "none" || (strong && bleedability.score.js_trim(value[0..value.len() - 10]) == "none")
+    }
+    none
+}

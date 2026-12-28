@@ -67,3 +67,104 @@ test "js_trim handles unicode space and empty input" {
     assert bleedability.score.js_trim("\u{a0} é x \u{3000}") == "é x"
     assert bleedability.score.js_trim(" \n ") == ""
 }
+
+priv fn out(html: str, title: str, compat: bool) -> str {
+    let d = prepared(html)
+    d.tune = bleedability.types.Tune { compat }
+    let g = attempt(mut d, title, "")
+    let s = bleedability.arena.text_content(d, g.article)
+    "${s} BY[${g.byline}]"
+}
+
+/// `marker` is in the output only with the improvements (`kept`), or only without them.
+priv fn differs(body: str, marker: str, kept: bool) -> bool {
+    let html = "<html><body>${body}</body></html>"
+    out(html, "", false).contains(marker) == kept && out(html, "", true).contains(marker) != kept
+}
+
+priv fn story() -> str {
+    let s = sentence(5)
+    "<p>$s</p><p>$s</p><p>$s</p><p>$s</p>"
+}
+
+test "split content in twin blocks and twin wrappers is merged" {
+    let a = story()
+    let s = sentence(3)
+    let deep = "<div><div><div><div><div><p>ZEBRA $s</p><p>$s</p></div></div></div></div></div>"
+    assert differs("<main><div class=\"text\">$a</div><div>x</div><div class=\"text\">$deep</div></main>", "ZEBRA", true)
+    assert differs("<main><div class=\"wrap\"><div class=\"text\">$a</div></div><div class=\"ad\">x</div><div class=\"wrap\"><div class=\"text\">$deep</div></div></main>", "ZEBRA", true)
+}
+
+test "cited footnotes beside the article are kept" {
+    let a = story()
+    assert differs("<main><div id=\"post\">$a<p><a href=\"#fn1\">1</a></p></div><div class=\"footnotes\"><ol><li id=\"fn1\">ZEBRA</li></ol></div></main>", "ZEBRA", true)
+}
+
+test "a subheading classed header survives" {
+    let a = story()
+    assert differs("<div>$a<h2 class=\"header\">ZEBRA</h2>$a</div>", "ZEBRA", true)
+}
+
+test "a wrapper named like furniture that holds the article survives" {
+    let a = story()
+    assert differs("<div class=\"header\"><article>ZEBRA$a$a</article></div><div><p>short text that is not the story at all.</p></div>", "ZEBRA", true)
+}
+
+test "consent boxes, player bars, modals and clipped text are dropped" {
+    let a = story()
+    for attrs in "class=\"cookie-consent\"|class=\"vjs-control-bar\"|class=\"gift-modal\"|style=\"position:absolute; clip: rect(0 0 0 0)\"".split("|") {
+        assert differs("<div>$a<div $attrs><p>ZEBRA</p></div></div>", "ZEBRA", false)
+    }
+}
+
+test "s, u and bdi stay inside their paragraph" {
+    let d = bleedability.dom.parse("<div><u>x</u><bdi>y</bdi><s>z</s></div>")
+    let div = bleedability.arena.next_in(d, 0, 0)
+    while !bleedability.arena.is_tag(d, div, "div") {
+        div = bleedability.arena.next_in(d, 0, div)
+    }
+    assert bleedability.heuristics.is_phrasing(d, div) == false
+    let u = bleedability.arena.first_element(d, div)
+    assert bleedability.heuristics.is_phrasing(d, u)
+    d.tune = bleedability.types.Tune { compat: true }
+    assert !bleedability.heuristics.is_phrasing(d, u)
+}
+
+test "a data table with a header class survives" {
+    let a = story()
+    assert differs("<main>$a<table class=\"header\"><tr><th>ZEBRA</th></tr><tr><td>1</td></tr></table>$a</main>", "ZEBRA", true)
+}
+
+test "an itemprop name is the byline of its author block" {
+    let a = story()
+    let html = "<html><body><div><div itemprop=\"author\">By <span itemprop=\"name\">Jane\n  Doe</span>, staff</div>$a</div></body></html>"
+    assert out(html, "", false).contains("BY[Jane Doe]")
+}
+
+test "DOM byline drops the date" {
+    let a = story()
+    let html = "<html><body><div><p class=\"byline\">Jane\n   Doe <time>May 1</time></p>$a</div></body></html>"
+    assert out(html, "", false).contains("BY[Jane Doe]")
+    assert out(html, "", true).contains("May 1]")
+}
+
+test "the story carrying the title wins over another article" {
+    let a = story()
+    let body = "<html><body><section><article><h1>Zebra crossing rules</h1><p>ZEBRA</p>$a</article></section><section><article>$a$a$a$a$a$a</article></section></body></html>"
+    assert out(body, "Zebra crossing rules", false).contains("ZEBRA")
+    assert !out(body, "Zebra crossing rules", true).contains("ZEBRA")
+}
+
+test "a data table that won stays whole and top_candidates is honoured" {
+    let s = sentence(3)
+    let d = prepared("<html><body><div><table><tr><th>ZEBRA</th></tr><tr><td><p>$s</p><p>$s</p><p>$s</p></td></tr></table></div></body></html>")
+    d.tune = bleedability.types.Tune { top_candidates: 1 }
+    let g = attempt(mut d, "", "")
+    assert bleedability.arena.text_content(d, g.article).contains("ZEBRA")
+}
+
+test "text after a blockquote inside font survives br replacement" {
+    let s = sentence(5)
+    let text = out("<html><body><table><tr><td><font>$s<br><br><blockquote>crock $s</blockquote><br><br>ZEBRA $s</font></td></tr></table></body></html>", "", false)
+    assert text.contains("crock") && text.contains("ZEBRA")
+}
