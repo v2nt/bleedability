@@ -24,11 +24,18 @@ A port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` 
 
 ## Install
 
-The install scripts check the download against `SHA256SUMS.txt`:
+The install scripts check the download against `SHA256SUMS.txt`.
+
+**Linux and macOS**
 
 ```sh
-curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install.sh | sh      # Linux, macOS
-irm https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 | iex          # Windows PowerShell
+curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install.sh | sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 | iex
 ```
 
 Or download an archive (`linux-x86_64`, `linux-arm64`, `macos-arm64`, or `windows-x86_64`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang`:
@@ -42,7 +49,7 @@ blood build bleedability.main -o dist/bleedability   # add .exe on Windows
 
 ```sh
 bleedability page.html                                   # Markdown to stdout
-curl -sL https://example.com/post | bleedability --url https://example.com/post --format json
+curl -sL https://example.com/a | bleedability --url https://example.com/a --format json
 bleedability --dir pages --out articles --format html    # whole folder
 bleedability --check page.html                           # true or false (exit code 0 or 1)
 ```
