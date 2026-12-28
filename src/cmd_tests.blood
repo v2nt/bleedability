@@ -158,6 +158,17 @@ test "dir mode refuses links below --out, also ones put there during the run" {
     }
 }
 
+test "an existing manifest stops --no-clobber before any page is written" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("in")?
+        seed("in/a.html", "<p>text</p>")?
+        seed("m.json", "old")?
+        assert run(["--dir", "in", "--out", "o", "--manifest", "m.json", "--no-clobber"]) == 1
+        assert !std.sys.Fs.exists("o/a.md")? && std.sys.Fs.read_text("m.json")? == "old"
+        assert run(["--dir", "in", "--out", "o", "--manifest", "n.json", "--no-clobber"]) == 0
+    }
+}
+
 test "out refuses to replace its own input" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("d")?

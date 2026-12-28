@@ -386,6 +386,20 @@ try {
   check("a folder swapped for a link never redirects a write", hit.length === 0, `${hit.length}: ${hit.slice(0, 5)}`);
   check("every page of a swapped folder is reported", unreported === 0, unreported);
 
+  // A manifest that cannot be written is found before any page is.
+  put("pre/in/story.html", page());
+  put("pre/m.json", "old");
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/m.json", "--no-clobber");
+  check("existing manifest stops --no-clobber first", r.status === 1 && read("pre/m.json") === "old" && !exists("pre/out/story.md"), r.status + r.stderr);
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/fresh.json", "--no-clobber");
+  check("the retry with a fresh manifest succeeds", r.status === 0 && JSON.parse(read("pre/fresh.json")).written.length === 1, r.status + r.stderr);
+  put("pre/list.html", "old list");
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/list.html");
+  check("a manifest may be named .html", r.status === 0 && JSON.parse(read("pre/list.html")).written.length === 1, r.status + r.stderr);
+  put("pre/out/older.html", "older page");
+  r = run("--dir", "pre/in", "--out", "pre/out", "--manifest", "pre/out/older.html");
+  check("a manifest does not replace a page in --out", r.status === 2 && read("pre/out/older.html") === "older page", r.status + r.stderr);
+
   put("case/in/Daily.html", page("<p>first</p>"));
   put("case/in/daily.htm", page("<p>second</p>"));
   r = run("--dir", "case/in", "--out", "case/out", "--manifest", "case/run.json");

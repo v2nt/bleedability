@@ -1046,6 +1046,20 @@ priv fn within(path: str, dir: str) -> bool needs { std.sys.Fs } {
     }
 }
 
+/// Whether the existing file `path` leads to lies below `dir`.
+priv fn holds(dir: str, path: str) -> bool needs { std.sys.Fs } {
+    let want = identity(dir)
+    // `std.path.parent` splits at `/` only, and Windows resolves to backslashes.
+    let at = if std.os.windows() { real(path).replace("\\", "/") } else { real(path) }
+    loop {
+        let up = try std.path.parent(at)
+        let next = if up is .Ok(p) && !p.is_empty() { p.clone() } else { "." }
+        if !want.is_empty() && identity(next) == want { return true }
+        if next == at || next == "." { return false }
+        at = next
+    }
+}
+
 /// `rel` with its final extension replaced by `ext`.
 priv fn retarget(rel: str, ext: str) -> str {
     let cut = rel.len()
@@ -1488,7 +1502,11 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     if !c.manifest.is_empty() {
         let id = identity(c.manifest)
-        let clash = !id.is_empty() && (sources.contains(id) || is_page(c.manifest))
+        let clash = !id.is_empty() && sources.contains(id)
+        // A page in either tree that this run does not list, such as one below the depth limit.
+        if !id.is_empty() && is_page(c.manifest) {
+            clash = clash || holds(c.dir, c.manifest) || holds(c.out, c.manifest)
+        }
         let loose = place(c.manifest, true)
         for rel in files {
             let target = under(c.out, retarget(rel, ext))
@@ -1499,6 +1517,11 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         if clash {
             complain("--manifest must not be an input or output file")
             return 2
+        }
+        // Found only at the end, this would leave outputs that make the next try fail too.
+        if c.no_clobber && (try std.sys.Fs.stat(c.manifest)) is .Ok(_) {
+            complain("not replacing existing ${c.manifest} (--no-clobber); nothing written")
+            return 1
         }
     }
 
