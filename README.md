@@ -31,7 +31,7 @@ Default mode also has rules that come from no upstream report:
 - **Captions:** a caption repeated across a gallery is shown once.
 - **Broken markup:** the article is still found when unclosed font tags wrap a list around the page.
 
-[docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it, including those that are not fixed.
+[docs/upstream-status.md](docs/upstream-status.md) lists every upstream issue and every open or unmerged pull request, with what was done about it.
 
 ## Options
 
@@ -159,7 +159,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
-- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. Two upstream issues are listed as not fixed in [docs/upstream-status.md](docs/upstream-status.md). For another 74, the reported page is gone or was never named, so they could not be checked.
+- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose; other split articles may still lose a part. For 75 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
 - **Clutter:** default mode keeps some text Readability drops. Known cases are card adverts, a promotional FAQ, a call to action around an email form, and a "next article" headline. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
 - **HTML parsing:** framesets are unsupported; `select` and quirks-mode rules are simplified; elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened; `<template>` content is dropped. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.

@@ -15,20 +15,13 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Status | Issues | Open PRs | Closed PRs | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Not fixed | 2 | 0 | 0 | 2 |
+| Not fixed | 0 | 0 | 0 | 0 |
 | Declined | 41 | 3 | 21 | 65 |
-| Not verified | 74 | 0 | 0 | 74 |
-| Implemented | 96 | 18 | 8 | 122 |
+| Not verified | 75 | 0 | 0 | 75 |
+| Implemented | 97 | 18 | 8 | 123 |
 | Already covered | 261 | 5 | 35 | 301 |
 | Not applicable | 168 | 3 | 22 | 193 |
 | **Total** | 642 | 29 | 86 | 757 |
-
-## Not fixed (2)
-
-| # | Kind | Title | Reason |
-| --- | --- | --- | --- |
-| [179](https://github.com/mozilla/readability/issues/179) | issue | (link) pages offers Enter Reader View option | The reported download page is gone and no usable archived copy was found; its address now serves an FAQ, for which `--check` is rightly true. |
-| [741](https://github.com/mozilla/readability/issues/741) | issue | Embedded gists (common on medium.com) invisible in readability | Embeds from exactly gist.github.com become links by default. The reported Medium frames (medium.com/media/...) carry no gist address and are still dropped. |
 
 ## Declined (65)
 
@@ -100,7 +93,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1025](https://github.com/mozilla/readability/issues/1025) | PR, closed | Sync upstream mozilla/readability + add keepImgImportantStyles option | Fork-specific keepImgImportantStyles/WeChat sizing; data-src loading already works (tested) |
 | [1027](https://github.com/mozilla/readability/issues/1027) | PR, closed | wechat image sizing | Fork-specific keepImgImportantStyles/WeChat sizing; data-src loading already works (tested) |
 
-## Not verified (74)
+## Not verified (75)
 
 | # | Kind | Title | Reason |
 | --- | --- | --- | --- |
@@ -112,6 +105,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [119](https://github.com/mozilla/readability/issues/119) | issue | Most of the pages from time.com either fail or can't be displayed i... | time.com pages not saved; failure not described as markup |
 | [131](https://github.com/mozilla/readability/issues/131) | issue | Inconsistent results when trying to get readability view for imgur.com | Imgur is JS-rendered, no saved copy, no testable rule |
 | [139](https://github.com/mozilla/readability/issues/139) | issue | No reader view results for (link) | Mozilla customize page not saved; only the class 'fails to load' tested via fallback |
+| [179](https://github.com/mozilla/readability/issues/179) | issue | (link) pages offers Enter Reader View option | The reported download page (2015) is gone and no usable archived copy was found; its address now serves an FAQ, for which `--check` is rightly true. |
 | [181](https://github.com/mozilla/readability/issues/181) | issue | Text and images missing from specific imdb.com pages in Reader View | Imdb copy is empty (len 0, blocked); no markup given |
 | [202](https://github.com/mozilla/readability/issues/202) | issue | Blank page when trying to open (link) in reader mode | Teslamotors page not saved; only non-empty fallback on thin pages was tested |
 | [208](https://github.com/mozilla/readability/issues/208) | issue | bbs.kafan.cn - see bug description | Kafan forum page not saved; first-paragraph loss has no markup to test |
@@ -179,7 +173,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1031](https://github.com/mozilla/readability/issues/1031) | issue | seekingalpha.com - Reverts back to normal when enabling reader mode | Seekingalpha copy has no article paragraphs (bot shell), output empty |
 | [1043](https://github.com/mozilla/readability/issues/1043) | issue | de.wikifur.com - Reverts back to normal when enabling reader mode | de.wikifur not in corpus; reader button symptom only |
 
-## Implemented (122)
+## Implemented (123)
 
 | # | Kind | Title | Mode | Test or note |
 | --- | --- | --- | --- | --- |
@@ -238,6 +232,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [715](https://github.com/mozilla/readability/issues/715) | PR, closed | Improve isProbablyReaderable() | both | `readerable follows the upstream scoring and visibility rules` |
 | [718](https://github.com/mozilla/readability/issues/718) | issue | Missing section in extracted article | default | `issue 718: a bibliography after the article is kept` |
 | [720](https://github.com/mozilla/readability/issues/720) | PR, closed | make isProbablyReaderable include article tags/content | both | `readerable follows the upstream scoring and visibility rules` |
+| [741](https://github.com/mozilla/readability/issues/741) | issue | Embedded gists (common on medium.com) invisible in readability | default | `issue 741: medium frames become links by default only`, `issue 741: gist scripts and frames become links`. The embed becomes a link; its code is not in the page, so it cannot be recovered offline. |
 | [744](https://github.com/mozilla/readability/issues/744) | issue | Support ShadowDOM | default | `declarative shadow root is flattened with its slots` |
 | [745](https://github.com/mozilla/readability/issues/745) | issue | Large dot point list discarded (mdavis.xyz) | default | `issue 603: an article built from unlike blocks is kept whole` (same rule as #603; checked on the saved page) |
 | [747](https://github.com/mozilla/readability/issues/747) | issue | DokuWiki pages missing elements | default | `issue 747: a list item wrapper with a link and words of its own is kept` (the saved page is a bot check; checked on a snippet) |

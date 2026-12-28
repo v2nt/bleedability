@@ -543,11 +543,24 @@ test "issue 741: gist scripts and frames become links" {
 }
 
 test "issue 741: other embeds are still dropped" {
-    for src in ["https://ads.test/show.js", "https://gist.github.com.evil.test/ann/1234.js", "https://gist.github.com@evil.test/ann/1234.js", "https://evil.test/gist.github.com/ann/1234.js", "https://gist.github.com:8443/ann/1234.js", "https://gist.github.com/ann/\"onload=x.js", "https://gist.github.com/assets/embed.js", "javascript:'https://gist.github.com/ann/1234.js'", "https://medium.com/media/8a678f3011fef4d2c8296408f0b552fe"] {
+    for src in ["https://ads.test/show.js", "https://gist.github.com.evil.test/ann/1234.js", "https://gist.github.com@evil.test/ann/1234.js", "https://evil.test/gist.github.com/ann/1234.js", "https://gist.github.com:8443/ann/1234.js", "https://gist.github.com/ann/\"onload=x.js", "https://gist.github.com/assets/embed.js", "javascript:'https://gist.github.com/ann/1234.js'", "https://medium.com/media/8a678f3011fef4d2c829/../../m/signin", "https://medium.com/media/", "https://medium.com/media/short", "https://medium.com/media/8a678f3011fef4d2c829zz", "https://medium.com/media/8a678f3011fef4d2c8296408f0b552fe/edit", "https://medium.com/@ann/8a678f3011fef4d2c8296408f0b552fe", "https://medium.com:8443/media/8a678f3011fef4d2c8296408f0b552fe", "https://ann@medium.com/media/8a678f3011fef4d2c8296408f0b552fe", "https://medium.com.evil.test/media/8a678f3011fef4d2c8296408f0b552fe", "https://ann.medium.com/media/8a678f3011fef4d2c8296408f0b552fe"] {
         for tag in ["script", "iframe"] {
             let a = page("<${tag} src='${src}'></${tag}>")
             assert a.ok && !a.content.contains("<a ") && !a.content.contains("<${tag}")
         }
+    }
+}
+
+test "issue 741: medium frames become links by default only" {
+    let id = "8a678f3011fef4d2c8296408f0b552fe"
+    let link = "<p><a href=\"https://medium.com/media/${id}\">Embedded content: medium.com/media/${id}</a></p>"
+    for src in ["https://medium.com/media/${id}", "http://medium.com/media/${id}", "//medium.com/media/${id}/href?x=1#y"] {
+        let body = "<figure><iframe src=\"${src}\"></iframe></figure>${PROSE}"
+        let a = page(body)
+        assert a.content.contains(link) && !a.content.contains("<iframe")
+        assert a.markdown.contains("(https://medium.com/media/${id})")
+        let c = page_with("", body, true)
+        assert c.ok && !c.content.contains("medium.com") && !c.content.contains("<iframe")
     }
 }
 

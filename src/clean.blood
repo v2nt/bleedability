@@ -156,7 +156,7 @@ priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
 pub fn prep_document(mut d: bleedability.types.Doc) {
     if !d.tune.compat {
         mark_parsed_end(mut d)
-        mark_gists(mut d)
+        mark_embeds(mut d)
     }
     unwrap_noscript_images(mut d)
     remove_all(mut d, 0, "|script|noscript|")
@@ -325,7 +325,7 @@ priv fn has_video_attr(d: bleedability.types.Doc, n: u32) -> bool {
 /// The allowed-video test on an embed's attributes and, for objects, its inner markup.
 priv fn is_allowed_embed(d: bleedability.types.Doc, n: u32) -> bool {
     if has_video_attr(d, n) { return true }
-    if !d.tune.compat && is_gist_frame(d, n) { return true }
+    if !d.tune.compat && is_embed_frame(d, n) { return true }
     if !bleedability.arena.is_tag(d, n, "object") { return false }
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE {
@@ -1158,7 +1158,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         bleedability.arena.set_tag(mut d, cell, if phrasing { "p" } else { "div" })
         bleedability.arena.replace(mut d, table, cell)
     }
-    if better { link_gists(mut d, article) }
+    if better { link_embeds(mut d, article) }
 }
 
 /// Appends `url` resolved against `base`; `#fragment` stays when the base is the document itself.
@@ -1433,7 +1433,8 @@ priv fn is_bare(d: bleedability.types.Doc, root: u32) -> bool {
     true
 }
 
-// GitHub gists: the embed is a script or frame that never loads here, so a link stands in for it.
+// Code embeds: GitHub gists are scripts or frames and Medium's embeds are frames. Neither loads here,
+// so a link stands in for it. The embedded text itself is not in the page and cannot be recovered.
 
 priv fn is_hex(s: str) -> bool {
     for i in 0..s.len() {
@@ -1460,10 +1461,13 @@ priv fn is_user_name(s: str) -> bool {
     s.len() > 0
 }
 
-/// `gist.github.com/[user/]id[/revision]` for the address of a gist embed, else empty.
+/// `gist.github.com/[user/]id[/revision]` or `medium.com/media/id` for the address of an embed, else empty.
 /// The host is compared after URL parsing, so user info, ports and lookalike hosts do not match.
-priv fn gist_path(src: str) -> str {
+priv fn embed_path(src: str) -> str {
     let full = bleedability.url.resolve("https://invalid.invalid/", src)
+    for start in ["https://medium.com/media/", "http://medium.com/media/"] {
+        if full.starts_with(start) { return medium_path(full[start.len()..full.len()].clone()) }
+    }
     let host = if full.starts_with("https://gist.github.com/") { "https://".len() } else if full.starts_with("http://gist.github.com/") { "http://".len() } else { return "" }
     let end = full.find("?") ?? full.len()
     end = std.num.min(end, full.find("#") ?? full.len())
@@ -1488,16 +1492,24 @@ priv fn gist_path(src: str) -> str {
     if ok { path } else { "" }
 }
 
-priv fn is_gist_frame(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_tag(d, n, "iframe") && gist_path(bleedability.arena.attr(d, n, "src").to_owned()) != ""
+/// `rest` follows `medium.com/media/`: a hex id, at times with `/href`, then a query or fragment.
+priv fn medium_path(rest: str) -> str {
+    let end = std.num.min(rest.find("?") ?? rest.len(), rest.find("#") ?? rest.len())
+    let id = rest[0..end].clone()
+    if id.ends_with("/href") { id = id[0..id.len() - "/href".len()].clone() }
+    if id.len() >= 20 && id.len() <= 64 && is_hex(id) { "medium.com/media/${id}" } else { "" }
+}
+
+priv fn is_embed_frame(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_tag(d, n, "iframe") && embed_path(bleedability.arena.attr(d, n, "src").to_owned()) != ""
 }
 
 /// Turns gist scripts into frames, which cleaning keeps in place like any allowed embed.
-priv fn mark_gists(mut d: bleedability.types.Doc) {
+priv fn mark_embeds(mut d: bleedability.types.Doc) {
     let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
     if body == bleedability.types.NONE { return }
     for n in elements(d, body, "|script|iframe|") {
-        let path = gist_path(bleedability.arena.attr(d, n, "src").to_owned())
+        let path = embed_path(bleedability.arena.attr(d, n, "src").to_owned())
         if path == "" { continue }
         if bleedability.arena.is_tag(d, n, "script") {
             bleedability.arena.set_tag(mut d, n, "iframe")
@@ -1518,16 +1530,17 @@ priv fn elements_and_text(d: bleedability.types.Doc, n: u32) -> Vec<u32> {
     out
 }
 
-/// The gist frames that survived cleaning become plain links.
-priv fn link_gists(mut d: bleedability.types.Doc, article: u32) {
+/// The embed frames that survived cleaning become plain links.
+priv fn link_embeds(mut d: bleedability.types.Doc, article: u32) {
     for n in elements(d, article, "|iframe|") {
-        let path = gist_path(bleedability.arena.attr(d, n, "src").to_owned())
+        let path = embed_path(bleedability.arena.attr(d, n, "src").to_owned())
         if path == "" { continue }
         for c in elements_and_text(d, n) { bleedability.arena.detach(mut d, c) }
         bleedability.arena.set_tag(mut d, n, "a")
         d.nodes[n.to_u64()].attrs = []
         bleedability.arena.set_attr(mut d, n, "href", "https://${path}")
-        let text = bleedability.arena.new_text(mut d, path)
+        let label = if path.starts_with("medium.com/") { "Embedded content: ${path}" } else { path }
+        let text = bleedability.arena.new_text(mut d, label)
         bleedability.arena.append(mut d, n, text)
         let up = bleedability.arena.parent(d, n)
         if up == article || "|div|section|article|main|blockquote|figure|".contains("|${bleedability.arena.tag_of(d, up)}|") {
