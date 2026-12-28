@@ -8,7 +8,14 @@ test "json keeps key order, nulls absent metadata and escapes controls" {
 
 test "metadata only and LF only bodies" {
     let a = bleedability.types.Article { ok: true, lang: "en", markdown: "a\r\nb\r" }
-    assert render(a, .Md, false) == "a\nb\n"
-    assert render(a, .Md, true) == "{\"ok\":true,\"title\":null,\"byline\":null,\"siteName\":null,\"image\":null,\"publishedTime\":null,\"excerpt\":null,\"lang\":\"en\",\"dir\":null}\n"
-    assert render(bleedability.types.Article { markdown: "x" }, .Md, false) == ""
+    assert render(a, .Md, false, Shape {}) == "a\nb\n"
+    assert render(a, .Md, true, Shape {}) == "{\"ok\":true,\"title\":null,\"byline\":null,\"siteName\":null,\"image\":null,\"publishedTime\":null,\"excerpt\":null,\"lang\":\"en\",\"dir\":null}\n"
+    assert render(bleedability.types.Article { markdown: "x" }, .Md, false, Shape {}) == ""
+}
+
+test "the title goes first when asked for" {
+    let a = bleedability.types.Article { ok: true, title: "Café — naïve", markdown: "Body.\n", text: "Body.\n" }
+    assert render(a, .Md, false, Shape { title: true }) == "# Café — naïve\n\nBody.\n"
+    assert render(a, .Text, false, Shape { title: true }) == "Café — naïve\n\nBody.\n"
+    assert render(bleedability.types.Article { ok: true, markdown: "Body.\n" }, .Md, false, Shape { title: true }) == "Body.\n"
 }
