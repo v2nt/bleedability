@@ -332,3 +332,18 @@ test "a heading decides which half of a short title names the article" {
         assert a.title == c[2]
     }
 }
+
+test "one recipe of several does not give the page its title" {
+    let recipe = "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Recipe\",\"name\":\"Plain Salt Dough\"}</script>"
+    let cases: Vec<Vec<str>> = [
+        ["How To Make Salt Dough: Four Ways For Children | Craft Room", "<h1>How to Make Salt Dough</h1><h2>Plain Salt Dough</h2>", "How To Make Salt Dough: Four Ways For Children"],
+        ["Plain salt dough | Craft Room", "<h1>Dough</h1>", "Plain Salt Dough"],
+        ["Craft Room", "<h1>Plain Salt Dough</h1>", "Plain Salt Dough"],
+        ["", "", "Plain Salt Dough"],
+    ]
+    for c in cases {
+        let html = "<head><title>${c[0]}</title>${recipe}</head><body>${c[1]}<p>text</p></body>"
+        let a = bleedability.extract.extract(html, bleedability.types.Options { metadata_only: true })
+        assert a.title == c[2]
+    }
+}
