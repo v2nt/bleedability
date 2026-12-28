@@ -45,6 +45,8 @@ blood pkg fetch
 blood build bleedability.main -o dist/bleedability   # add .exe on Windows
 ```
 
+**Linux:** x64 and arm64, glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 or later). Alpine (musl) is not supported.
+
 ## Quickstart
 
 ```sh
@@ -243,7 +245,7 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 - **Math and notes:** MathML without TeX is converted for common elements only; the rest stays plain text. Formulas now count as text, so the test page `wikipedia-3`, whose reference has them as images, scores 0.865. Sidenotes set in the margin, as in Tufte CSS, still run into the sentence.
 - **Batch mode:** `--dir` lists folders with the standard library, not Blood's `walk` package, which needs foreign-function access. Inputs that would share an output name, and folders nested too deeply, are reported and give exit code 1. When the file system treats two output names as one (`straße` and `STRASSE` on macOS), the first is kept and the later input is reported.
 - **Files:** `--no-clobber` never replaces a file and never shows a partial one. On file systems with neither hard links nor exclusive rename, a crash can leave a partial file. On volumes where a folder cannot be held open by handle or number (exFAT and FAT32 on macOS, Linux without `/proc`), a folder swapped for a link during a run can receive a temporary file with page text; finished pages are checked before they are put in place.
-- **Not tested:** the CI workflow and the ARM Linux build. There is no Intel Mac build. Linux was tested on x86_64 only, with Ubuntu 22.04 under WSL2.
+- **Not tested:** the CI workflow. There is no Intel Mac build. Linux was tested with Ubuntu 22.04 only: x86_64 under WSL2, arm64 in a virtual machine on a Mac.
 
 ## Tests
 
