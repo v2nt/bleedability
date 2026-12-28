@@ -321,6 +321,9 @@ Listed: every issue, and every pull request that was open or closed without merg
 | List numbers that jump start a new list instead of becoming bullets | default (Markdown only) | `md list numbers jump by starting a new list` |
 | No `- - ` for an item that holds only a list, or a row whose first cell has text | default (Markdown only) | `md bullets that say nothing are left out` |
 | A table with only one header row and one footer row (a page's running header) is left out | default (Markdown and text) | `md a page's running header is not a table` |
+| `--outline` and `--max-chars` read lists written with `* ` and `1) ` | option | `an outline and a cut read lists with the other marker` |
+| Tabs between the cells of a table inside a listing | default (Markdown and text) | `table cells inside a listing stay apart` |
+| A space between two words that a drawing kept apart | default (Markdown and text) | `a drawing between words leaves a space` |
 | `--with-title` and `--outline` write titles and metadata as text on one line | option, both modes | `a title is one line of text in both modes`, `a hostile page title stays text on one line` |
 
 ## Already covered (301)

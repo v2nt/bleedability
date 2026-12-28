@@ -64,6 +64,8 @@ priv struct Writer {
     formula: bool = false
     /// That formula's element ended in whitespace, which separates it from a word.
     gap: bool = false
+    /// A picture that left no text ended here: it kept the words around it apart.
+    pictured: bool = false
     lead: str = ""
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
@@ -125,21 +127,20 @@ priv fn walk(mut w: Writer, d: bleedability.types.Doc, root: u32) {
     }
 }
 
-/// The text written so far, with the recorded markers put in order.
-priv fn finish(w: Writer) -> str {
-    if w.fixes.is_empty() { return w.out.to_str() ?? "" }
-    let all: str = w.out.to_str() ?? ""
-    let out = std.bytes.Bytes.new()
+/// The text written so far, with the recorded markers put in order. Works in the one buffer: on a
+/// large page a copy would be the biggest thing in memory.
+priv fn finish(move w: Writer) -> str {
+    let Writer { out, fixes, .. } = w
     let done: u64 = 0
-    for (at, tail, end) in w.fixes {
+    for (at, tail, end) in fixes {
         if at < done { continue }
-        for i in done..at { out.push_byte(all.byte(i)) }
-        for i in tail..end { out.push_byte(all.byte(i)) }
-        for i in at..tail { out.push_byte(all.byte(i)) }
+        let moved: str = std.text.from_utf8_slice(out.view_of()[at..tail]) ?? ""
+        let part = out.slice_mut(at, end)
+        for i in 0..end - tail { part[i] = part[i + tail - at] }
+        for i in 0..moved.len() { part[i + end - tail] = moved.byte(i) }
         done = end
     }
-    for i in done..all.len() { out.push_byte(all.byte(i)) }
-    out.to_str() ?? ""
+    std.text.from_utf8(std.bytes.Bytes.into_vec(out)) ?? ""
 }
 
 /// `$5 and $10` cannot be a formula, as a closing `$` is never followed by a digit, but next to a
@@ -274,7 +275,9 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
     match tag {
         "script" | "style" | "template" | "noscript" | "head" | "rp" => return false,
         "svg" => {
+            let before = w.out.len()
             drawing(mut w, d, n)
+            if w.out.len() == before && !d.tune.compat { w.pictured = true }
             return false
         },
         "p" | "div" | "section" | "article" | "aside" | "header" | "footer" | "nav" | "main" => brk(mut w, 2),
@@ -1368,6 +1371,7 @@ priv fn raw(mut w: Writer, s: str) {
     w.br = false
     w.space = false
     w.bol = false
+    w.pictured = false
     w.fresh = false
     w.low = w.frames.len()
     let from = flank(mut w, s)
@@ -1506,6 +1510,7 @@ priv fn words(mut w: Writer, s: str) {
 priv fn word(mut w: Writer, s: str, last: bool) {
     if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
+    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && is_alnum(w.out.view_of()[w.out.len() - 1]) && spaced_script(s.byte(0)) { w.space = true }
     if w.plain {
         raw(mut w, s)
         return
@@ -1519,6 +1524,12 @@ priv fn word(mut w: Writer, s: str, last: bool) {
     escape_word(s, start, linked, w.table != bleedability.types.NONE, last, w.joined, w.dollars, mut e)
     let done: str = e.to_str() ?? ""
     raw(mut w, done)
+}
+
+/// Whether `c` starts a letter or digit of a script that puts spaces between words: not Latin-1
+/// signs, general punctuation, kana or ideographs.
+priv fn spaced_script(c: u8) -> bool {
+    is_alnum(c) && c != 194 && (c < 226 || c > 233)
 }
 
 priv fn is_alnum(c: u8) -> bool {
@@ -1686,10 +1697,21 @@ priv fn is_line(tag: view str) -> bool {
 
 priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
     let out = std.bytes.Bytes.new()
+    // A tab is owed between two cells of a table, as in the text of any other table.
+    let tab = false
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_text(d, n) {
-            out.push_str(d.nodes[n.to_u64()].text)
+            let text: view str = d.nodes[n.to_u64()].text
+            if d.tune.compat || !between_cells(d, n) {
+                if tab && text.len() > 0 {
+                    if text.byte(0) > 32 && out.len() > 0 && out.view_of()[out.len() - 1] > 32 { out.push_byte(9) }
+                    tab = false
+                }
+                out.push_str(text)
+            }
+        } else if !d.tune.compat && is_cell(d, n) {
+            tab = bleedability.arena.prev_element(d, n) != bleedability.types.NONE
         } else if bleedability.arena.is_tag(d, n, "br") {
             out.push_byte(10)
         } else if !d.tune.compat && is_line(bleedability.arena.tag_of(d, n)) && out.len() > 0 && out.view_of()[out.len() - 1] != 10 {
@@ -1702,6 +1724,18 @@ priv fn pre_text(d: bleedability.types.Doc, root: u32) -> str {
         }
     }
     out.to_str() ?? ""
+}
+
+priv fn is_cell(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_tag(d, n, "td") || bleedability.arena.is_tag(d, n, "th")
+}
+
+/// Whitespace of the source between the rows and cells of a table, which a browser does not show.
+priv fn between_cells(d: bleedability.types.Doc, n: u32) -> bool {
+    match bleedability.arena.tag_of(d, bleedability.arena.parent(d, n)) {
+        "table" | "thead" | "tbody" | "tfoot" | "tr" => d.nodes[n.to_u64()].text.trim().is_empty(),
+        _ => false,
+    }
 }
 
 /// The info string from a `language-x`, `lang-x` or `highlight-source-x` class.
