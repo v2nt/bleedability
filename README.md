@@ -88,7 +88,7 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 | `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory, except the `._` files macOS adds. Links to such files are converted; linked directories are not entered |
 | `--char-threshold <n>` | Article length, in UTF-16 units, below which extraction retries with looser rules (default 500, also for 0). It is not a minimum: a shorter article is still returned |
 | `--no-images` | Omit images, including SVG, posters and image-only figures. By default, captions that say more than a credit stay |
-| `--keep-comments` | Keep the comments below an article. Without it, only pages that are themselves a discussion keep their replies. No effect with `--compat` |
+| `--keep-comments` | Keep the comments below an article. Without it, only pages that are themselves a discussion keep their replies. When comments and article cannot be told apart, you get the article alone. It extracts twice, so it is slower. No effect with `--compat` |
 | `--no-links` | Markdown only: write links as their text and images as their alt text |
 | `--with-title` | Start Markdown or text with the title, which Readability keeps out of the body. It is always written as plain text on one line |
 | `--outline` | Print the metadata and each heading with its character offset in the full Markdown, instead of the article |

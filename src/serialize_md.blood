@@ -878,7 +878,7 @@ priv fn short_text(d: bleedability.types.Doc, root: u32, cut: bool) -> str {
 
 priv fn escaped(s: str, table: bool, dollars: u64) -> str {
     let e = std.bytes.Bytes.new()
-    escape_word(s, false, true, table, false, false, dollars, mut e)
+    escape_word(s, false, true, table, false, false, false, dollars, mut e)
     e.to_str() ?? ""
 }
 
@@ -931,7 +931,7 @@ priv fn hashes_at(s: str) -> u64 {
 priv fn escaped_line(s: str, dollars: u64) -> str {
     let cut = s.find(" ") ?? s.len()
     let e = std.bytes.Bytes.new()
-    escape_word(s[0..cut], true, true, false, false, false, dollars, mut e)
+    escape_word(s[0..cut], true, true, false, false, false, false, dollars, mut e)
     e.push_str(escaped(s[cut..s.len()].clone(), false, dollars))
     e.to_str() ?? ""
 }
@@ -1424,6 +1424,8 @@ priv fn flank(mut w: Writer, s: str) -> u64 {
 priv fn punct_at(s: str, i: u64) -> u64 {
     let c = s.byte(i)
     if c == 92 && i + 1 < s.len() { return 2 }
+    // `<` after an address.
+    if c == 38 && i + 4 <= s.len() && s[i..i + 4] == "&lt;" { return 4 }
     if c > 32 && c < 127 && !is_alnum(c) && c != 91 { return 1 }
     if c == 226 && i + 2 < s.len() && s.byte(i + 1) == 128 && s.byte(i + 2) >= 144 && s.byte(i + 2) <= 167 { return 3 }
     0
@@ -1444,6 +1446,8 @@ priv fn fix_closer(mut w: Writer, tail: u64, next: str) {
         let c = w.out.view_of()[at - 1]
         if unicode_punct(w.out.view_of(), at) {
             at -= 3
+        } else if c == 59 && at >= 4 && w.out.view_of()[at - 2] == 116 && w.out.view_of()[at - 3] == 108 && w.out.view_of()[at - 4] == 38 {
+            at -= 4
         } else if c > 32 && c < 127 && !is_alnum(c) && c != 42 && c != 126 && c != 93 && c != 41 {
             at -= 1
         } else {
@@ -1521,7 +1525,7 @@ priv fn word(mut w: Writer, s: str, last: bool) {
         if w.marks[k].kind == 4 && !w.marks[k].closing { linked = true }
     }
     let e = std.bytes.Bytes.new()
-    escape_word(s, start, linked, w.table != bleedability.types.NONE, last, w.joined, w.dollars, mut e)
+    escape_word(s, start, linked, w.table != bleedability.types.NONE, !start && !w.space, last, w.joined, w.dollars, mut e)
     let done: str = e.to_str() ?? ""
     raw(mut w, done)
 }
@@ -1561,8 +1565,12 @@ priv fn near_semicolon(s: str, from: u64) -> bool {
     false
 }
 
-priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, last: bool, joined: bool, dollars: u64, mut out: std.bytes.Bytes) {
+/// `glued` marks a word that goes on from what is already written.
+priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, glued: bool, last: bool, joined: bool, dollars: u64, mut out: std.bytes.Bytes) {
     let n = s.len()
+    // A bare address becomes a link that takes a backslash with it, so there `<` is written as an entity.
+    let address = glued
+    let looked = glued
     let trigger = if start { block_trigger(s) } else { n }
     for i in 0..n {
         let c = s.byte(i)
@@ -1579,6 +1587,14 @@ priv fn escape_word(s: str, start: bool, linked: bool, cell: bool, last: bool, j
             126 => prev == 126 || next == 126,
             36 => dollars == 2 || (dollars == 1 && !(next >= 48 && next <= 57)),
             _ => false,
+        }
+        if esc && c == 60 && !looked {
+            looked = true
+            address = s.contains("://") || bleedability.heuristics.lower(s).contains("www.")
+        }
+        if esc && c == 60 && address {
+            out.push_str("&lt;")
+            continue
         }
         if esc || i == trigger { out.push_byte(92) }
         out.push_byte(c)

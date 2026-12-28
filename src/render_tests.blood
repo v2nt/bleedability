@@ -288,3 +288,13 @@ test "a drawing between words leaves a space" {
     assert a.markdown.contains("Won **NED** Wednesday, see [out](https://e.example/), 日本 and a b.")
     assert page(body, compat()).markdown.contains("**NED**Wednesday")
 }
+
+test "the cut note counts what is shown" {
+    let far = "/a-long-address".repeat(20)
+    let a = bleedability.extract.extract("<html><body><article><p><a href=\"$far\"><img src=\"$far.png\" alt=\"A cover\"></a> ${"words and more, ".repeat(60)}</p></article></body></html>", bleedability.types.Options { url: "https://e.example/" })
+    let out = render(a, .Md, false, Shape { max_chars: 300 })
+    let note = out.find("[Cut: the first ") ?? 0
+    assert note > 0
+    let shown = chars(out, 0, note) - 2
+    assert out.contains("the first $shown of ")
+}

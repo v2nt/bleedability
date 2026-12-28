@@ -234,3 +234,12 @@ test "md column labels are not block syntax" {
 test "md a star moved out of emphasis stays text" {
     assert md("<p>w67<i>* |w68</i>w69</p>") == "w67\\* *|w68*w69\n"
 }
+
+test "md a tag after a bare address stays text" {
+    assert md("<p>at https://e.example/a&lt;img src=x&gt; or WWW.e.example&lt;b&gt; now</p>") == "at https://e.example/a&lt;img src=x> or WWW.e.example&lt;b> now\n"
+    // The address can start in an earlier element.
+    assert md("<p>https://e.example/a<i>b</i>&lt;img src=x&gt;</p>") == "https://e.example/a*b*&lt;img src=x>\n"
+    // Emphasis inside a word keeps the entity whole.
+    assert md("<p>w<i>&lt;b&gt;x</i>y</p>") == "w&lt;*b>x*y\n"
+    assert md("<p>a &lt;img&gt; b</p>") == "a \\<img> b\n"
+}

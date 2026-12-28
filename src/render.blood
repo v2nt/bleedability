@@ -272,10 +272,15 @@ priv fn cut(move s: str, limit: u64, md: bool) -> str {
     }
     if head.is_empty() {
         let part = opening(s, if noted { room - 1 } else { room }, md)
-        kept = chars(s, 0, part.end)
+        // Links are cut to their text here, so what is shown is counted, not where it ends.
+        kept = chars(part.closers, 0, part.closers.len())
         head = if kept > 0 && (noted || chars(part.closers, 0, part.closers.len()) < room) { "${part.closers}\n" } else { part.closers }
     }
-    if md { head = without_dangling(head) }
+    if md {
+        let whole = chars(head, 0, head.len())
+        head = without_dangling(head)
+        kept -= std.num.min(kept, whole - chars(head, 0, head.len()))
+    }
     if kept == 0 { return if note <= limit { note_of(0, total) } else { "" } }
     if !noted { return head }
     "${head}\n${note_of(kept, total)}"

@@ -40,6 +40,7 @@ step compat "${cmp[@]}" --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-t
 step default "${cmp[@]}" --mode default --min-f1 0.99 --min-median 0.99 --min-title 95 &
 step cli node tests/cli/cli.mjs --bin "$bin" &
 step charsets node tests/cli/charsets.mjs "$bin" &
+step comments node tests/comments/kept.mjs --bin "$bin" &
 if [ "$mode" = full ]; then
   step fuzz blood test bleedability.extract_tests --fuzz 30s &
   step roundtrip node tests/markdown/roundtrip.mjs --bin "$bin" --min-text-f1 0.99 &
