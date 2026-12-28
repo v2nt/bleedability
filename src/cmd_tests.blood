@@ -296,3 +296,125 @@ test "charset names the encoding like an HTTP header" {
         assert out.contains("При") && out.contains("Ïðè")
     }
 }
+
+/// A file system without hard links, such as exFAT.
+priv layer std.sys.Fs.NoLinks: std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(_from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: .NotPermitted, path: to.display_safe() }
+    }
+    ..
+}
+
+/// One that cannot rename exclusively either.
+priv layer std.sys.Fs.NoCopies: std.sys.Fs needs { std.sys.Fs } {
+    fn copy_file_with(_from: str, to: str, _opts: std.sys.CopyOptions) -> u64 fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: .Invalid, path: to.clone() }
+    }
+    ..
+}
+
+/// A disk that is full.
+priv layer std.sys.Fs.Full: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(_fd: std.os.Fd, _bytes: [u8]) fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: .Other { code: 28 }, path: "" }
+    }
+    ..
+}
+
+/// Another process takes the name after `publish` looked and before it links.
+priv layer std.sys.Fs.Raced: std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        std.sys.Fs.write(to.display_safe(), std.bytes.of_str("theirs"))?
+        std.sys.Fs.link_os(from, to)?
+    }
+    ..
+}
+
+/// Standard input redirected from `d/a.html`, and `d/kept.md` marked read-only.
+priv layer std.sys.Fs.Redirected: std.sys.Fs needs { std.sys.Fs } {
+    fn stat_fd(_fd: std.os.Fd) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat("d/a.html")? }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if path.ends_with("kept.md") && how is .WriteOnly {
+            fail std.sys.IoError { kind: .Denied, path: path.clone() }
+        }
+        std.sys.Fs.open(path, how)?
+    }
+    ..
+}
+
+/// Runs --no-clobber on a new and on an existing file, and returns what the folder then holds.
+priv fn guarded() -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.make_dir_all("d")?
+    seed("a.html", "<p>text</p>")?
+    seed("d/old.md", "old")?
+    let made = run(["a.html", "--out", "d/new.md", "--no-clobber"])
+    let kept = run(["a.html", "--out", "d/old.md", "--no-clobber"])
+    let out = "$made$kept"
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("d")? { names.push(e.name.clone()) }
+    names.sort()
+    for name in names {
+        let text = std.sys.Fs.read_text("d/$name")?
+        out.push(" $name=${text.trim()}")
+    }
+    out
+}
+
+test "no-clobber writes whole files and leaves no temporary ones, with or without hard links" {
+    let want = "01 new.md=text old.md=old"
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } { assert guarded()? == want }
+    provide { std.sys.MemFs, std.sys.Fs.NoLinks, std.sys.Stdio.Capture } { assert guarded()? == want }
+    provide { std.sys.MemFs, std.sys.Fs.NoLinks, std.sys.Fs.NoCopies, std.sys.Stdio.Capture } { assert guarded()? == want }
+    provide { std.sys.MemFs, std.sys.Fs.Full, std.sys.Stdio.Capture } { assert guarded()? == "11 old.md=old" }
+    provide { std.sys.MemFs, std.sys.Fs.Raced, std.sys.Stdio.Capture } { assert guarded()? == "11 new.md=theirs old.md=old" }
+}
+
+test "no-clobber passes over a temporary file that a crash left" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed("a.html", "<p>text</p>")?
+        seed(".bleedability-0-0-0.tmp", "left")?
+        assert run(["a.html", "--out", "o.md", "--no-clobber"]) == 0
+        assert std.sys.Fs.read_text("o.md")?.trim() == "text"
+        assert std.sys.Fs.read_text(".bleedability-0-0-0.tmp")? == "left"
+        assert !std.sys.Fs.exists(".bleedability-0-0-1.tmp")?
+    }
+}
+
+test "out writes through links and refuses redirected input and read-only files" {
+    provide { std.sys.MemFs, std.sys.Fs.Redirected, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("d")?
+        seed("d/a.html", "<p>text</p>")?
+        seed("d/kept.md", "old")?
+        seed("d/real.md", "old")?
+        assert run(["--out", "d/./a.html"]) == 2
+        assert run(["-", "--out", "d/a.html", "--no-clobber"]) == 2
+        assert std.sys.Fs.read_text("d/a.html")? == "<p>text</p>"
+        assert run(["d/a.html", "--out", "d/kept.md"]) == 1
+        assert std.sys.Fs.read_text("d/kept.md")? == "old"
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("read-only")
+        std.sys.Fs.symlink("real.md", "d/link.md")?
+        std.sys.Fs.symlink("fresh.md", "d/broken.md")?
+        assert run(["d/a.html", "--out", "d/link.md", "--no-clobber"]) == 1
+        assert run(["d/a.html", "--out", "d/broken.md", "--no-clobber"]) == 1
+        assert run(["d/a.html", "--out", "d/link.md"]) == 0
+        assert run(["d/a.html", "--out", "d/broken.md"]) == 0
+        for name in ["link.md", "broken.md"] {
+            assert std.sys.Fs.stat("d/$name")?.kind is .Symlink
+        }
+        for name in ["real.md", "fresh.md"] {
+            assert std.sys.Fs.read_text("d/$name")?.trim() == "text"
+        }
+    }
+}
+
+test "dir mode does not write two pages through links to one file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("in")?
+        std.sys.Fs.make_dir_all("o")?
+        seed("in/a.html", "<p>first</p>")?
+        seed("in/b.html", "<p>second</p>")?
+        std.sys.Fs.symlink("a.md", "o/b.md")?
+        let _ = run(["--dir", "in", "--out", "o"])
+        assert std.sys.Fs.read_text("o/a.md")?.trim() == "first"
+    }
+}
