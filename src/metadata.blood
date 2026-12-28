@@ -883,7 +883,7 @@ priv fn pick(text: str) -> Option<Pick> {
 
 /// The `@graph` node that a nameless `{"@id": ...}` points at, else the value itself.
 priv fn deref(v: std.json.Value, graph: std.json.Value) -> std.json.Value {
-    if string(field(v, "name")).is_some() || string(field(v, "url")).is_some() { return v.clone() }
+    if string(field(v, "name")).is_some() { return v.clone() }
     let id = string(field(v, "@id")) ?? ""
     if id.is_empty() { return v.clone() }
     match graph {
@@ -923,7 +923,8 @@ priv fn image_of(v: std.json.Value, graph: std.json.Value) -> str {
     if direct.is_some() {
         raw = direct ?? ""
     } else {
-        raw = string(field(deref(one, graph), "url")) ?? ""
+        raw = string(field(one, "url")) ?? ""
+        if raw.is_empty() { raw = string(field(deref(one, graph), "url")) ?? "" }
     }
     let out = js_trim(raw)
     if web_address(out) { out } else { "" }
@@ -946,7 +947,8 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
     }
 
     let byline: str = ""
-    if !authors.is_empty() && string(field(authors[0], "name")).is_some() {
+    // Readability gives up when the first author has no name; a reference that leads nowhere hides nobody here.
+    if !authors.is_empty() && (!d.tune.compat || string(field(authors[0], "name")).is_some()) {
         let names = std.bytes.Bytes.new()
         let found = false
         for i in 0..authors.len() {
