@@ -43,4 +43,4 @@ Scripts, event handlers and `javascript:` addresses are removed, but this is not
 
 Node 20 or newer, Bun, browsers and Cloudflare Workers, each through its own entry file. The module needs WebAssembly SIMD. To load it in another way, compile `bleedability/bleedability.wasm` yourself and pass the module to `createExtractor` from `bleedability/core`.
 
-Tested in Node 24, and briefly in Microsoft Edge. The Bun and Workers entries have not been run.
+Tested in Node 24 on Windows and Node 22 on Linux, and briefly in Microsoft Edge. The Bun and Workers entries have not been run.

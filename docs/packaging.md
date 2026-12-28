@@ -84,4 +84,4 @@ Both accept a version and download the archive and `SHA256SUMS.txt` from the Git
 - The workflows have only been checked with `actionlint`. They have never run on GitHub, so the `linux-arm64` build and the macOS install test have never run either.
 - The Homebrew formula and the Scoop manifest have not been used with `brew` or `scoop`.
 - `install.ps1` ran in Windows PowerShell 5.1, not in PowerShell 7. `install.sh` ran on Ubuntu 22.04 only.
-- The npm package was tested in Node 24, and briefly in headless Microsoft Edge. The entries for Bun and Cloudflare Workers have not been run.
+- The npm package was tested in Node 24 on Windows and Node 22 on Linux, and briefly in headless Microsoft Edge. Node 20 has not been run. The entries for Bun and Cloudflare Workers have not been run.

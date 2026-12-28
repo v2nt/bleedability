@@ -18,4 +18,4 @@ Check first that the name is still free: `npm view bleedability` should answer 4
 >
 > On one Windows PC with Node 24, all 130 pages took 1.3 s in one pass, against 2.3 s for Readability on linkedom and 11.9 s on jsdom. On small pages it is about as fast as linkedom.
 >
-> Tested in Node. There are entries for Bun, Cloudflare Workers and browsers; those for Bun and Workers have not been run yet, so reports are welcome.
+> Tested in Node 22 and 24. There are entries for Bun, Cloudflare Workers and browsers; those for Bun and Workers have not been run yet, so reports are welcome.
