@@ -252,11 +252,13 @@ pub fn inner_len(d: bleedability.types.Doc, root: u32) -> u64 {
 priv struct Part {
     node: u32
     len: u64
+    /// Index after the last part inside this one.
+    end: u64 = 0
 }
 
 /// `inner_len(root)` and that of each descendant whose tag is in `tags`, in document order. One walk, so
 /// nested matches cost nothing extra.
-priv fn inner_parts(d: bleedability.types.Doc, root: u32, tags: str, mut parts: Vec<Part>) -> u64 {
+priv fn inner_parts(d: bleedability.types.Doc, root: u32, tags: str, wanted: Vec<bool>, mut parts: Vec<Part>) -> u64 {
     let at = Count {}
     // Matches still open: index in `parts`, and the total before their first character (0: none yet).
     let open: Vec<(u64, u64)> = []
@@ -272,7 +274,7 @@ priv fn inner_parts(d: bleedability.types.Doc, root: u32, tags: str, mut parts: 
                     unset += 1
                 }
             }
-        } else if n != root && bleedability.arena.is_any(d, n, tags) {
+        } else if n != root && (bleedability.arena.is_any(d, n, tags) || (wanted.len() > 0 && wanted[n.to_u64()])) {
             open.push((parts.len(), 0))
             parts.push(Part { node: n, len: 0 })
         }
@@ -282,6 +284,7 @@ priv fn inner_parts(d: bleedability.types.Doc, root: u32, tags: str, mut parts: 
                 let (k, from) = open[open.len() - 1]
                 if parts[k].node == n {
                     if from != 0 { parts[k].len = at.total + 1 - from }
+                    parts[k].end = parts.len()
                     open.truncate(open.len() - 1)
                     unset = std.num.min(unset, open.len())
                 }
@@ -306,7 +309,7 @@ pub fn count_commas(s: str) -> u64 {
 /// Readability _getLinkDensity.
 pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 {
     let parts: Vec<Part> = []
-    let total = inner_parts(d, n, "|a|", mut parts)
+    let total = inner_parts(d, n, "|a|", [], mut parts)
     if total == 0 { return 0.0 }
     let links = 0.0
     for i in 0..parts.len() {
@@ -334,7 +337,7 @@ pub struct Survey {
 pub fn survey(d: bleedability.types.Doc, root: u32) -> Survey {
     let parts: Vec<Part> = []
     let s = Survey {}
-    s.length = inner_parts(d, root, "|a|p|img|li|input|ul|ol|h1|h2|h3|h4|h5|h6|object|embed|iframe|span|td|blockquote|dl|div|pre|table|", mut parts)
+    s.length = inner_parts(d, root, "|a|p|img|li|input|ul|ol|h1|h2|h3|h4|h5|h6|object|embed|iframe|span|td|blockquote|dl|div|pre|table|", [], mut parts)
     let links = 0.0
     for i in 0..parts.len() {
         let n = parts[i].node
@@ -363,6 +366,88 @@ pub fn survey(d: bleedability.types.Doc, root: u32) -> Survey {
     }
     if s.length > 0 { s.link_density = links / s.length.to_f64() }
     s
+}
+
+/// `link_density` of every node in `nodes`, all below the document, from one walk however they nest.
+pub fn link_densities(d: bleedability.types.Doc, nodes: Vec<u32>) -> Vec<f64> {
+    let wanted: Vec<bool> = []
+    let density: Vec<f64> = []
+    for i in 0..d.nodes.len() {
+        wanted.push(false)
+        density.push(0.0)
+    }
+    for n in nodes { wanted[n.to_u64()] = true }
+    let parts: Vec<Part> = []
+    inner_parts(d, 0, "|a|", wanted, mut parts)
+    let weighed: Vec<f64> = []
+    for i in 0..parts.len() {
+        let n = parts[i].node
+        weighed.push(if bleedability.arena.is_tag(d, n, "a") { parts[i].len.to_f64() * link_weight(d, n) } else { 0.0 })
+    }
+    for i in 0..parts.len() {
+        if parts[i].len == 0 || !wanted[parts[i].node.to_u64()] { continue }
+        // Added up in document order each time, as rounding depends on it.
+        let links = 0.0
+        for k in i + 1..parts[i].end { links += weighed[k] }
+        density[parts[i].node.to_u64()] = links / parts[i].len.to_f64()
+    }
+    let out: Vec<f64> = []
+    for n in nodes { out.push(density[n.to_u64()]) }
+    out
+}
+
+/// `inner_len` and the commas of every node in `nodes`, from one walk of the document however they nest.
+pub fn text_sizes(d: bleedability.types.Doc, nodes: Vec<u32>) -> Vec<(u64, u64)> {
+    let wanted: Vec<bool> = []
+    let sizes: Vec<(u64, u64)> = []
+    let commas: Vec<u64> = []
+    let zero: u64 = 0
+    for i in 0..d.nodes.len() {
+        wanted.push(false)
+        sizes.push((zero, zero))
+        commas.push(zero)
+    }
+    for n in nodes { wanted[n.to_u64()] = true }
+    let parts: Vec<Part> = []
+    inner_parts(d, 0, "", wanted, mut parts)
+    let order: Vec<u32> = []
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        order.push(n)
+        if bleedability.arena.is_text(d, n) { commas[n.to_u64()] = count_commas(d.nodes[n.to_u64()].text) }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    let k = order.len()
+    while k > 1 {
+        k -= 1
+        commas[bleedability.arena.parent(d, order[k]).to_u64()] += commas[order[k].to_u64()]
+    }
+    for i in 0..parts.len() {
+        let at = parts[i].node.to_u64()
+        sizes[at] = (parts[i].len, commas[at])
+        wanted[at] = false
+    }
+    let out: Vec<(u64, u64)> = []
+    for n in nodes {
+        // Not below the document: measured directly.
+        out.push(if wanted[n.to_u64()] { (inner_len(d, n), count_commas(bleedability.arena.text_content(d, n))) } else { sizes[n.to_u64()] })
+    }
+    out
+}
+
+/// For every node, whether text other than white space lies in it.
+pub fn holds_text(d: bleedability.types.Doc) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for i in 0..d.nodes.len() { out.push(false) }
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_text(d, n) || is_blank(d.nodes[i].text) { continue }
+        while n != bleedability.types.NONE && !out[n.to_u64()] {
+            out[n.to_u64()] = true
+            n = bleedability.arena.parent(d, n)
+        }
+    }
+    out
 }
 
 priv fn link_weight(d: bleedability.types.Doc, n: u32) -> f64 {

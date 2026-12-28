@@ -461,6 +461,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
     let looks: u64 = d.nodes.len() * 4
+    // Blocks still to come keep their text, except when a byline is taken out of one.
+    let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
         let class_name: view str = bleedability.arena.attr(d, node, "class")
@@ -480,6 +482,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     byline = with_co_authors(mut d, inner, text, keep)
                     take_byline = false
                     if !keep { bleedability.arena.detach(mut d, inner) }
+                    solid = bleedability.heuristics.holds_text(d)
                     break
                 }
                 inner = bleedability.arena.next_in(d, node, inner)
@@ -496,6 +499,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 let keep = modern && completes_by(d, node)
                 byline = if modern { with_co_authors(mut d, node, text, keep) } else { text }
                 take_byline = false
+                solid = bleedability.heuristics.holds_text(d)
                 if !keep {
                     node = remove_and_next(mut d, node)
                     continue
@@ -529,7 +533,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 continue
             }
         }
-        if (tag == "div" || tag == "section" || tag == "header" || is_heading(tag)) && bleedability.heuristics.is_empty_element(d, node) {
+        if (tag == "div" || tag == "section" || tag == "header" || is_heading(tag)) && !(node.to_u64() < solid.len() && solid[node.to_u64()]) && bleedability.heuristics.is_empty_element(d, node) {
             node = remove_and_next(mut d, node)
             continue
         }
@@ -611,15 +615,15 @@ priv fn initialize(mut d: bleedability.types.Doc, n: u32, f: bleedability.types.
 
 priv fn score_elements(mut d: bleedability.types.Doc, f: bleedability.types.Flags, elements: Vec<u32>) -> Vec<u32> {
     let candidates: Vec<u32> = []
+    let sizes = bleedability.heuristics.text_sizes(d, elements)
     for i in 0..elements.len() {
         let e = elements[i]
         let up = bleedability.arena.parent(d, e)
         if up == bleedability.types.NONE || !bleedability.arena.is_element(d, up) { continue }
-        let text = bleedability.arena.inner_text(d, e)
-        let len = bleedability.arena.js_len(text)
+        let (len, commas) = sizes[i]
         if len < 25 { continue }
         let bonus = if len / 100 < 3 { len / 100 } else { 3 }
-        let points = (2 + bleedability.heuristics.count_commas(text) + bonus).to_f64()
+        let points = (2 + commas + bonus).to_f64()
         let a = up
         let level: u64 = 0
         while a != bleedability.types.NONE && level < 5 {
@@ -641,9 +645,10 @@ priv fn score_elements(mut d: bleedability.types.Doc, f: bleedability.types.Flag
 
 /// Scales scores by link density and returns the best `Tune.top_candidates`, best first.
 priv fn rank(mut d: bleedability.types.Doc, candidates: Vec<u32>) -> Vec<u32> {
+    let density = bleedability.heuristics.link_densities(d, candidates)
     for i in 0..candidates.len() {
         let c = candidates[i]
-        let score = d.nodes[c.to_u64()].score * (1.0 - bleedability.heuristics.link_density(d, c))
+        let score = d.nodes[c.to_u64()].score * (1.0 - density[i])
         d.nodes[c.to_u64()].score = score
     }
     // Stable bottom-up merge sort: ties keep document-scoring order, as upstream's insertion does.
