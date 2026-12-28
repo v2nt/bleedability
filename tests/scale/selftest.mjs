@@ -1,6 +1,10 @@
 // node tests/scale/selftest.mjs --bin EXE
 // Every check must accept the real output of a small page and catch the same output broken on purpose.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as C from "./checks.mjs";
 import { reference } from "./reference.mjs";
 const bin = process.argv[process.argv.indexOf("--bin") + 1], url = "https://example.org/";
@@ -38,5 +42,36 @@ const broken = [
 let bad = 0;
 for (const [name, f] of Object.entries(good)) if (f.length) { bad++; console.log(`FALSE ALARM ${name}: ${JSON.stringify(f)}`); }
 for (const [sig, f] of broken) if (!f.some(([k]) => k.startsWith(sig))) { bad++; console.log(`MISSED ${sig}: got ${JSON.stringify(f).slice(0, 200)}`); }
+// The runner and the report, on a corpus of four small pages.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bleed-selftest-")), out = path.join(dir, "runs", "a"), at = (f) => fileURLToPath(new URL(f, import.meta.url));
+let steps = 0;
+try {
+  const rows = [1, 2, 3, 4].map((n) => ({ id: `000000${n}`, url: `${url}${n}`, file: `${n}.html`, sizeClass: "<5KB", bytes: page.length }));
+  const put = (n, text) => fs.writeFileSync(path.join(dir, `${n}.html`), text), save = () => fs.writeFileSync(path.join(dir, "manifest.jsonl"), rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  const go = (...more) => { const r = spawnSync(process.execPath, [at("run.mjs"), "--corpus", dir, "--bin", bin, "--out", out, "--oracle", "0", "--workers", "1", ...more], { encoding: "utf8" }); return `${r.status} ${r.stdout}${r.stderr}`; };
+  const results = () => fs.readFileSync(path.join(out, "results.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).sort((a, b) => a.id - b.id);
+  const report = () => execFileSync(process.execPath, [at("report.mjs"), "--out", out], { encoding: "utf8" });
+  const step = (name, got, ...want) => { steps++; for (const w of want) if (!got.includes(w)) { bad++; console.log(`RUNNER ${name}: no "${w}" in ${got.slice(0, 400)}`); } };
+  const urls = () => results().map((r) => `${r.id.slice(-1)}=${r.url.slice(url.length)}${r.excluded ?? ""}`).join();
+  for (const n of [1, 2, 3, 4]) put(n, page);
+  save();
+  step("first run", go(), "0 ", "finished: 4 pages now, 4 in all");
+  step("nothing changed", go(), "finished: 0 pages now, 4 in all");
+  rows[0].url += "new"; put(2, page.replace("Second", "Other")); save();
+  step("new URL, new bytes", go(), "2 earlier results dropped", "finished: 2 pages now, 4 in all");
+  step("one line for each page", urls(), "1=1new,2=2,3=3,4=4");
+  step("other limit", go("--limit", "2"), "2 ", "other settings");
+  step("other pages", go("--only", rows[0].id), "2 ", "other settings");
+  fs.rmSync(path.join(dir, "3.html"));
+  step("missing file", go(), "3 ", "cannot be read (ENOENT)");
+  step("missing file in the report", report(), "3 pages run; not run: 0 removed by the virus scanner, 1 missing files, 0 unreadable");
+  put(3, page);
+  step("file is back", go(), "finished: 1 pages now, 4 in all");
+  step("no old ENOENT", urls(), "1=1new,2=2,3=3,4=4");
+  rows[2].excluded = "missing"; rows[3].excluded = "Trojan:Test/Name"; save();
+  step("excluded pages leave the results", go() + urls(), "finished: 0 pages now, 2 in all", "1=1new,2=2");
+  step("reasons in the report", report(), "2 pages run; not run: 1 removed by the virus scanner, 1 missing files, 0 unreadable", "1 Trojan:Test/Name");
+} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+console.log(`${steps} steps of the runner and the report`);
 console.log(`${Object.keys(good).length} accepted outputs, ${broken.length} broken outputs, ${bad} problems`);
 process.exit(bad ? 1 : 0);

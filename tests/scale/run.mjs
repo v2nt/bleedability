@@ -2,7 +2,8 @@
 //   [--seed 1] [--timeout 20000] [--only ID,ID]
 // Runs every page of a manifest through `--stream` processes and checks the answers. One Node
 // process with a thread per worker; each thread keeps one child process at a time, so --workers 3
-// means at most four processes. Results go to OUT/results.jsonl; a second start continues there.
+// means at most four processes. Results go to OUT/results.jsonl; a second start continues there and
+// runs a page again if its file or its manifest row has changed.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -14,6 +15,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 
 const BATCH = 40;
 const hash = (s) => createHash("sha256").update(s).digest().readUInt32BE(0);
+const sha = (b) => createHash("sha256").update(b).digest("hex");
 const JSONF = ["--format", "json"];
 // Flags of the single-file run of each page, chosen by its id: these must equal the stream's answer.
 const SINGLE = ["json", "md", "html", "text", "outline", "max", "nolinks", "compat", "meta", "check"];
@@ -50,7 +52,7 @@ class Stream {
     if (!this.child) this.start();
     return new Promise((done) => {
       this.done = done; this.need = 1;
-      this.timer = setTimeout(() => { const c = this.child; this.child = null; c?.kill("SIGKILL"); this.settle({ fail: "hang", why: `over ${this.timeout} ms` }); }, this.timeout);
+      this.timer = setTimeout(() => { const c = this.child; this.child = null; c?.stdout.removeAllListeners("data"); c?.kill("SIGKILL"); this.settle({ fail: "hang", why: `over ${this.timeout} ms` }); }, this.timeout);
       this.child.stdin.write(`${p.body.length} ${p.url}${p.httpCharset ? ` ${p.httpCharset}` : ""}\n`);
       this.child.stdin.write(p.body);
     });
@@ -63,11 +65,11 @@ async function worker() {
   const C = await import("./checks.mjs");
   const { reference } = await import("./reference.mjs");
   const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  // The virus scanner can remove a page at any time. That is not a failure of the binary.
+  // A page can be missing or blocked, often by the virus scanner. That is not a failure of the binary.
   const readPage = (p) => { try { return fs.readFileSync(path.join(corpus, p.file)); } catch (e) { p.excluded = e.code ?? "unreadable"; } };
   parentPort.on("message", async (batch) => {
     const pages = batch.filter((p) => (p.body = readPage(p)));
-    for (const p of batch) if (p.excluded) parentPort.postMessage({ result: { id: p.id, url: p.url, sizeClass: p.sizeClass, excluded: p.excluded, f: [] } });
+    for (const p of batch) if (p.excluded) parentPort.postMessage({ result: { id: p.id, url: p.url, sizeClass: p.sizeClass, row: p.row, page: null, excluded: p.excluded, f: [] } });
     if (!pages.length) return parentPort.postMessage({ idle: true });
     const limit = [60, 300, 1500, 6000][hash(`${seed}/${pages[0].id}`) % 4];
     const configs = { json: JSONF, md: [], html: ["--format", "html"], text: ["--format", "text"], meta: ["--metadata-only"], outline: ["--outline"],
@@ -98,7 +100,8 @@ async function worker() {
       const want = o[name];
       if (want) {
         const r = spawnSync(bin, [path.join(corpus, p.file), "--url", p.url, ...(p.httpCharset ? ["--charset", p.httpCharset] : []), ...configs[name]], { maxBuffer: 1 << 28, timeout, killSignal: "SIGKILL" });
-        if (r.status === 1 && /cannot read/.test(r.stderr) && !readPage(p)) {} // Marked as excluded.
+        // This process has just read the file, so something else is in the way, most likely the virus scanner.
+        if (r.status === 1 && /cannot read/.test(r.stderr)) p.excluded = "blocked";
         else if (r.error || (r.status !== 0 && !(r.status === 1 && (want.error || name === "check")))) p.f.push([`single:exit ${r.status}`, `${name} ${r.error?.message ?? r.stderr}`.slice(0, 200)]);
         else if (want.ok && !r.stdout.equals(want.ok)) p.f.push(["single:differs from stream", `${name} ${r.stdout.length} / ${want.ok.length} bytes`]);
         else if (want.error && r.status === 0) p.f.push(["single:accepts what stream refuses", String(want.error)]);
@@ -131,7 +134,7 @@ async function worker() {
         }
       }
       const { id, url, warc, offset, length, bytes, lang, sizeClass, httpCharset } = p;
-      parentPort.postMessage({ result: { id, url, warc, offset, length, bytes, lang, sizeClass, httpCharset, check: s.check?.trim(), ms: Math.round(p.ms), stat, oracle: ref?.state ?? (p.oracle ? "not run" : undefined), excluded: p.excluded, f: p.f } });
+      parentPort.postMessage({ result: { id, url, warc, offset, length, bytes, lang, sizeClass, httpCharset, row: p.row, page: p.excluded ? null : sha(p.body), check: s.check?.trim(), ms: Math.round(p.ms), stat, oracle: ref?.state ?? (p.oracle ? "not run" : undefined), excluded: p.excluded, f: p.f } });
       p.body = p.outs = null;
     }
     parentPort.postMessage({ idle: true });
@@ -164,14 +167,30 @@ async function main() {
   os.setPriority(os.constants.priority.PRIORITY_LOW); // Children inherit it on Windows; elsewhere use `nice`.
   const bin = path.resolve(opt.bin), out = path.resolve(opt.out), file = path.join(out, "results.jsonl");
   fs.mkdirSync(out, { recursive: true });
-  const info = { bin, sha256: createHash("sha256").update(fs.readFileSync(bin)).digest("hex"), corpus: path.resolve(opt.corpus), seed: opt.seed, oracle: opt.oracle };
+  const info = { bin, sha256: createHash("sha256").update(fs.readFileSync(bin)).digest("hex"), corpus: path.resolve(opt.corpus), seed: opt.seed, oracle: opt.oracle, limit: Number.isFinite(opt.limit) ? opt.limit : null, only: opt.only ?? null };
   const infoFile = path.join(out, "run.json");
   if (fs.existsSync(infoFile) && JSON.stringify(JSON.parse(fs.readFileSync(infoFile, "utf8"))) !== JSON.stringify(info)) { console.error(`${out} holds a run with other settings or another binary; use a new --out`); process.exit(2); }
   fs.writeFileSync(infoFile, JSON.stringify(info));
   const lines = async function* (f) { for await (const l of readline.createInterface({ input: fs.createReadStream(f) })) if (l) yield l; };
-  const done = new Set();
-  if (fs.existsSync(file)) for await (const l of lines(file)) { try { done.add(JSON.parse(l).id); } catch {} }
-  const manifest = path.join(opt.corpus, "manifest.jsonl");
+  const manifest = path.join(opt.corpus, "manifest.jsonl"), pageSha = (p) => { try { return sha(fs.readFileSync(path.join(opt.corpus, p.file))); } catch { return null; } };
+  // An earlier result counts only while the manifest row and the bytes of the page are the ones it was made from.
+  const done = new Set(), earlier = new Map();
+  if (fs.existsSync(file)) {
+    let n = 0;
+    for await (const l of lines(file)) { n++; try { const r = JSON.parse(l); earlier.set(r.id, { n, row: r.row, page: r.page }); } catch {} }
+    for await (const l of lines(manifest)) {
+      const p = JSON.parse(l), r = earlier.get(p.id);
+      if (r && !p.excluded && r.row === sha(JSON.stringify(p)) && r.page === pageSha(p)) done.add(p.id);
+    }
+    const part = fs.openSync(`${file}.part`, "w");
+    n = 0;
+    for await (const l of lines(file)) { n++; try { const { id } = JSON.parse(l); if (done.has(id) && earlier.get(id).n === n) fs.writeSync(part, `${l}\n`); } catch {} }
+    fs.closeSync(part);
+    fs.renameSync(`${file}.part`, file);
+    const stale = [...earlier.keys()].filter((id) => !done.has(id));
+    for (const id of stale) for (const end of ["html", "json"]) fs.rmSync(path.join(out, "failures", `${id}.${end}`), { force: true });
+    if (stale.length) console.log(`${stale.length} earlier results dropped: the page or its manifest row has changed`);
+  }
   let total = 0;
   for await (const l of lines(manifest)) total++;
   const only = opt.only && new Set(opt.only.split(",")), share = opt.oracle / Math.min(total, opt.limit);
@@ -180,6 +199,7 @@ async function main() {
     for await (const l of lines(manifest)) {
       if (n++ >= opt.limit) return;
       const p = JSON.parse(l);
+      p.row = sha(JSON.stringify(p));
       if (p.excluded || done.has(p.id) || (only && !only.has(p.id))) continue;
       p.oracle = hash(`${opt.seed}/oracle/${p.id}`) / 2 ** 32 < share * 1.03; // A little over, so that the count is reached.
       yield p;
@@ -206,7 +226,7 @@ async function main() {
         if (pid) try { process.kill(pid); } catch {}
         const p = pages.find((x) => x.id === where?.id);
         if (p && where.stage === "oracle") { p.oracle = false; p.skipped = why; again.push(...pages); } else {
-          if (p) write({ id: p.id, url: p.url, warc: p.warc, offset: p.offset, length: p.length, bytes: p.bytes, stat: {}, f: [[`harness:${why} in ${where.stage}`, ""]] });
+          if (p) write({ id: p.id, url: p.url, warc: p.warc, offset: p.offset, length: p.length, bytes: p.bytes, row: p.row, page: pageSha(p), stat: {}, f: [[`harness:${why} in ${where.stage}`, ""]] });
           again.push(...pages.filter((x) => x !== p));
         }
         launch();
@@ -216,7 +236,13 @@ async function main() {
         if (over) return;
         if (m.pid) pid = m.pid;
         if (m.at) where = { id: m.at, stage: m.stage };
-        if (m.result) { const p = pages.find((x) => x.id === m.result.id); if (p.skipped) m.result.oracle = `reference: ${p.skipped}`; write(m.result); pages = pages.filter((x) => x !== p); }
+        if (m.result) { const p = pages.find((x) => x.id === m.result.id); if (p.skipped) m.result.oracle = `reference: ${p.skipped}`; write(m.result); pages = pages.filter((x) => x !== p);
+          if (m.result.excluded) { // Stop at once: if the virus scanner did it, `corpus.py scan` removes the page. The same command resumes.
+            over = true;
+            console.log(`page ${p.id} cannot be read (${m.result.excluded}), perhaps because of the virus scanner: run corpus.py scan, then this command again`);
+            return sink.end(() => process.exit(3));
+          }
+        }
         if (m.idle) {
           clearTimeout(timer);
           const turn = pull.then(next); pull = turn.then(() => {});

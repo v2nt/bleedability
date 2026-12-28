@@ -264,8 +264,43 @@ def write_manifest(out, name, rows):
     os.replace(path + ".new", path)
 
 
+def flagged(out):
+    """The files under `out` in Defender's record, with the name of the threat."""
+    ask = ("$n = @{}; Get-MpThreat | ForEach-Object { $n[[string]$_.ThreatID] = $_.ThreatName }; Get-MpThreatDetection | "
+           "ForEach-Object { foreach ($r in $_.Resources) { $n[[string]$_.ThreatID] + [char]9 + $r } }")
+    answer = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + ask],
+                            capture_output=True, encoding="utf-8", check=True).stdout
+    found, root = {}, os.path.normcase(os.path.abspath(out)) + os.sep
+    for line in answer.splitlines():
+        name, _, resource = line.partition("\t")
+        path = os.path.normcase(resource.partition(":_")[2].partition("->")[0])
+        if path.startswith(root):
+            found[path[len(root):].replace(os.sep, "/")] = name or "unnamed threat"
+    return found
+
+
+def forget(out, ids):
+    """Deletes the copies and result lines of these pages in the runs kept under `out`."""
+    runs = os.path.join(out, "runs")
+    for run in os.listdir(runs) if os.path.isdir(runs) else []:
+        for i in ids:
+            for end in (".html", ".json"):
+                copy = os.path.join(runs, run, "failures", i + end)
+                if os.path.exists(copy):
+                    os.remove(copy)
+        results = os.path.join(runs, run, "results.jsonl")
+        if os.path.exists(results):
+            with open(results, encoding="utf-8") as f, open(results + ".new", "w", encoding="utf-8", newline="\n") as new:
+                new.writelines(line for line in f if json.loads(line)["id"] not in ids)
+            os.replace(results + ".new", results)
+
+
 def scan(a):
-    """Lets Defender remove what it flags, then marks the missing pages and deletes their raw ranges."""
+    """Lets Defender remove what it flags, then deletes every trace of those pages and marks them.
+
+    Defender leaves some flagged pages in place, so its record decides, not only what is missing.
+    It does not look into the compressed ranges: a range that held a flagged page goes as a whole."""
+    threats = {}
     done, part = (os.path.join(a.out, n) for n in ("manifest.jsonl", "manifest.part"))
     with open(done if os.path.exists(done) else part, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f]
@@ -274,11 +309,16 @@ def scan(a):
         code = subprocess.run([exe, "-Scan", "-ScanType", "3", "-File", os.path.abspath(a.out)]).returncode
         if code:
             sys.exit(f"Defender ended with {code}: a threat is left or the scan failed. Do not use the pages; look at Windows Security, then run `scan` again.")
+        threats = flagged(a.out)
     else:
         print("no virus scan on this system: scan the folder yourself before using it")
     for r in rows:
-        if not os.path.exists(os.path.join(a.out, r["file"])):
-            r["excluded"] = True
+        path = os.path.join(a.out, r["file"])
+        threat = threats.get(os.path.normcase(r["file"]).replace(os.sep, "/"))
+        if threat or not os.path.exists(path):
+            r["excluded"] = threat or r.get("excluded") or "missing"
+        if r.get("excluded") and os.path.exists(path):
+            os.remove(path)
     gone = {r["warc"] for r in rows if r.get("excluded")}
     ranges = os.path.join(a.out, "ranges")
     for name in sorted(os.listdir(ranges)) if os.path.isdir(ranges) else []:
@@ -288,6 +328,8 @@ def scan(a):
             raw = os.path.join(ranges, name[:-6] + ".bin")
             if first and json.loads(first)["warc"] in gone and os.path.exists(raw):
                 os.remove(raw)
+                print(f"deleted ranges/{name[:-6]}.bin")
+    forget(a.out, {r["id"] for r in rows if r.get("excluded")})
     write_manifest(a.out, "manifest.jsonl", rows)
     if os.path.exists(part):
         os.remove(part)
