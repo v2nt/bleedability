@@ -1,0 +1,261 @@
+//! Decoders for the legacy encodings of the WHATWG Encoding Standard.
+namespace bleedability.charsets
+
+priv const BAD: u32 = 0xFFFD
+priv const NO_POINTER: u32 = 0xFFFFFFFF
+/// Stands for the byte after the last one.
+priv const END: u32 = 0x100
+
+/// Decodes `b` from the encoding with this canonical name, or `.None` when there is no decoder
+/// for it. Bytes the encoding does not define become U+FFFD, as in a browser.
+pub fn decode(b: [u8], name: str) -> Option<str> {
+    let upper = bleedability.charset_tables.single(name)
+    if upper != "" { return .Some(decode_single(b, upper)) }
+    match name {
+        "gbk" | "gb18030" => .Some(decode_gb18030(b)),
+        "big5" => .Some(decode_pairs(b, .Big5, code_points(bleedability.charset_tables.BIG5))),
+        "euc-kr" => .Some(decode_pairs(b, .EucKr, code_points(bleedability.charset_tables.EUC_KR))),
+        "shift_jis" => .Some(decode_pairs(b, .ShiftJis, code_points(bleedability.charset_tables.JIS0208))),
+        "euc-jp" => .Some(decode_euc_jp(b)),
+        "iso-2022-jp" => .Some(decode_iso_2022_jp(b)),
+        _ => .None,
+    }
+}
+
+priv fn code_points(table: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in table.chars() { out.push(c + 0) }
+    out
+}
+
+priv fn look_up(table: Vec<u32>, pointer: u32) -> u32 {
+    if pointer == NO_POINTER { return BAD }
+    table.get_cloned(pointer.to_u64()).unwrap_or(BAD)
+}
+
+priv fn byte_at(b: [u8], i: u64) -> u32 {
+    if i < b.len() { b[i].to_u32() } else { END }
+}
+
+/// How many bytes a failed pair uses up: an ASCII second byte is read again on its own.
+priv fn failed_len(second: u32) -> u64 {
+    if second < 0x80 || second == END { 1 } else { 2 }
+}
+
+priv fn decode_single(b: [u8], upper: str) -> str {
+    let table = code_points(upper)
+    let out = std.bytes.Bytes.new()
+    for i in 0..b.len() {
+        let x = b[i].to_u32()
+        push_scalar(mut out, if x < 0x80 { x } else { look_up(table, x - 0x80) })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+@derive(Copy)
+priv enum Pairs {
+    Big5
+    EucKr
+    ShiftJis
+}
+
+priv fn pair_pointer(kind: Pairs, x: u32, y: u32) -> u32 {
+    match kind {
+        .Big5 => {
+            if y >= 0x40 && y <= 0x7E { return (x - 0x81) * 157 + y - 0x40 }
+            if y >= 0xA1 && y <= 0xFE { return (x - 0x81) * 157 + y - 0x62 }
+            NO_POINTER
+        }
+        .EucKr => if y >= 0x41 && y <= 0xFE { (x - 0x81) * 190 + y - 0x41 } else { NO_POINTER },
+        .ShiftJis => {
+            let row = if x < 0xA0 { x - 0x81 } else { x - 0xC1 }
+            if y >= 0x40 && y <= 0x7E { return row * 188 + y - 0x40 }
+            if y >= 0x80 && y <= 0xFC { return row * 188 + y - 0x41 }
+            NO_POINTER
+        }
+    }
+}
+
+priv fn decode_pairs(b: [u8], kind: Pairs, table: Vec<u32>) -> str {
+    let shift_jis = kind is .ShiftJis
+    let big5 = kind is .Big5
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let x = b[i].to_u32()
+        i += 1
+        if x < 0x80 || shift_jis && x == 0x80 {
+            push_scalar(mut out, x)
+            continue
+        }
+        if shift_jis && x >= 0xA1 && x <= 0xDF {
+            push_scalar(mut out, 0xFF61 + x - 0xA1)
+            continue
+        }
+        if x == 0x80 || x == 0xFF || shift_jis && (x == 0xA0 || x > 0xFC) {
+            push_scalar(mut out, BAD)
+            continue
+        }
+        let y = byte_at(b, i)
+        let pointer = pair_pointer(kind, x, y)
+        if big5 && (pointer == 1133 || pointer == 1135 || pointer == 1164 || pointer == 1166) {
+            push_scalar(mut out, if pointer < 1150 { 0xCA } else { 0xEA })
+            push_scalar(mut out, if pointer == 1133 || pointer == 1164 { 0x304 } else { 0x30C })
+            i += 1
+            continue
+        }
+        // Shift_JIS rows kept for private characters.
+        let private = shift_jis && pointer >= 8836 && pointer <= 10715
+        let c = if private { 0xE000 + pointer - 8836 } else { look_up(table, pointer) }
+        push_scalar(mut out, c)
+        i += if c == BAD { failed_len(y) - 1 } else { 1 }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn decode_euc_jp(b: [u8]) -> str {
+    let common = code_points(bleedability.charset_tables.JIS0208)
+    let extra = code_points(bleedability.charset_tables.JIS0212)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let x = b[i].to_u32()
+        i += 1
+        if x < 0x80 {
+            push_scalar(mut out, x)
+            continue
+        }
+        if x != 0x8E && x != 0x8F && (x < 0xA1 || x == 0xFF) {
+            push_scalar(mut out, BAD)
+            continue
+        }
+        let y = byte_at(b, i)
+        if x == 0x8E && y >= 0xA1 && y <= 0xDF {
+            push_scalar(mut out, 0xFF61 + y - 0xA1)
+            i += 1
+            continue
+        }
+        let row = x
+        let three = x == 0x8F && y >= 0xA1 && y <= 0xFE
+        if three {
+            row = y
+            i += 1
+            y = byte_at(b, i)
+        }
+        let paired = row >= 0xA1 && y >= 0xA1 && y <= 0xFE
+        let pointer = if paired { (row - 0xA1) * 94 + y - 0xA1 } else { NO_POINTER }
+        let c = if three { look_up(extra, pointer) } else { look_up(common, pointer) }
+        push_scalar(mut out, c)
+        i += if c == BAD { failed_len(y) - 1 } else { 1 }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn decode_gb18030(b: [u8]) -> str {
+    let table = code_points(bleedability.charset_tables.GB18030)
+    let ranges = bleedability.charset_tables.gb18030_ranges()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let x = b[i].to_u32()
+        i += 1
+        if x <= 0x80 || x == 0xFF {
+            push_scalar(mut out, if x < 0x80 { x } else if x == 0x80 { 0x20AC } else { BAD })
+            continue
+        }
+        let y = byte_at(b, i)
+        if y >= 0x30 && y <= 0x39 {
+            let z = byte_at(b, i + 1)
+            let w = byte_at(b, i + 2)
+            let whole = z >= 0x81 && z <= 0xFE && w >= 0x30 && w <= 0x39
+            let c = if whole { four_byte(ranges, ((x - 0x81) * 10 + y - 0x30) * 1260 + (z - 0x81) * 10 + w - 0x30) } else { BAD }
+            push_scalar(mut out, c)
+            if whole { i += 3 }
+            continue
+        }
+        let pointer = NO_POINTER
+        if y >= 0x40 && y <= 0x7E { pointer = (x - 0x81) * 190 + y - 0x40 }
+        if y >= 0x80 && y <= 0xFE { pointer = (x - 0x81) * 190 + y - 0x41 }
+        let c = look_up(table, pointer)
+        push_scalar(mut out, c)
+        i += if c == BAD { failed_len(y) - 1 } else { 1 }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The code point of a four-byte GB18030 pointer.
+priv fn four_byte(ranges: Vec<u32>, pointer: u32) -> u32 {
+    if pointer > 39419 && pointer < 189000 || pointer > 1237575 { return BAD }
+    if pointer == 7457 { return 0xE7C7 }
+    let c = BAD
+    let i: u64 = 0
+    while i + 1 < ranges.len() && ranges[i] <= pointer {
+        c = ranges[i + 1] + pointer - ranges[i]
+        i += 2
+    }
+    c
+}
+
+priv fn decode_iso_2022_jp(b: [u8]) -> str {
+    let table = code_points(bleedability.charset_tables.JIS0208)
+    let out = std.bytes.Bytes.new()
+    // The letter that ended the last escape: B ASCII, J Roman, I katakana, @ two-byte.
+    let mode: u32 = 0x42
+    let i: u64 = 0
+    while i < b.len() {
+        let x = b[i].to_u32()
+        i += 1
+        if x == 0x1B {
+            let y = byte_at(b, i)
+            let z = byte_at(b, i + 1)
+            if y == 0x28 && (z == 0x42 || z == 0x4A || z == 0x49) || y == 0x24 && (z == 0x40 || z == 0x42) {
+                mode = if y == 0x24 { 0x40 } else { z }
+                i += 2
+            } else {
+                push_scalar(mut out, BAD)
+            }
+            continue
+        }
+        if x >= 0x80 || x == 0x0E || x == 0x0F {
+            push_scalar(mut out, BAD)
+            continue
+        }
+        if mode == 0x40 && x >= 0x21 && x <= 0x7E {
+            let y = byte_at(b, i)
+            let paired = y >= 0x21 && y <= 0x7E
+            push_scalar(mut out, look_up(table, if paired { (x - 0x21) * 94 + y - 0x21 } else { NO_POINTER }))
+            if y != 0x1B && y != END { i += 1 }
+            continue
+        }
+        let c = x
+        if mode == 0x4A && x == 0x5C { c = 0xA5 }
+        if mode == 0x4A && x == 0x7E { c = 0x203E }
+        if mode == 0x49 && x >= 0x21 { c = if x <= 0x5F { 0xFF61 + x - 0x21 } else { BAD } }
+        if mode == 0x40 && x != 0x0A && x != 0x0D { c = BAD }
+        push_scalar(mut out, c)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Appends a code point as UTF-8.
+pub fn push_scalar(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(low(c))
+    } else if c < 0x800 {
+        out.push_byte(low(0xC0 + c / 64))
+        out.push_byte(low(0x80 + c % 64))
+    } else if c < 0x10000 {
+        out.push_byte(low(0xE0 + c / 4096))
+        out.push_byte(low(0x80 + c / 64 % 64))
+        out.push_byte(low(0x80 + c % 64))
+    } else {
+        out.push_byte(low(0xF0 + c / 262144))
+        out.push_byte(low(0x80 + c / 4096 % 64))
+        out.push_byte(low(0x80 + c / 64 % 64))
+        out.push_byte(low(0x80 + c % 64))
+    }
+}
+
+priv fn low(c: u32) -> u8 {
+    (c % 256).to_u8()
+}

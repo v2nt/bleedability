@@ -92,7 +92,7 @@ test "decode handles BOMs, UTF-16, windows-1252 and junk" {
     latin.push(0x93)
     latin.push(0xE9)
     assert decode_with_warning(latin.view_of()).text == "<meta charset='windows-1252'>“é"
-    assert decode_with_warning([0x61, 0xFF]).text == "a�"
+    assert decode_with_warning([0x61, 0xFF]).text == "aÿ"
     assert decode_with_warning([]).text == ""
 }
 
@@ -183,8 +183,18 @@ test "charset labels are matched whole and lossy input is reported" {
     let sjis = std.bytes.of_str("<meta http-equiv=content-type content='text/html; charset=Shift_JIS'>")
     sjis.push(0x93)
     assert decode_with_warning(sjis.view_of()).warning.contains("shift_jis")
+    sjis.push(0xFA)
+    let kanji = decode_with_warning(sjis.view_of())
+    assert kanji.text.ends_with("日") && kanji.warning.is_empty()
     let near = std.bytes.of_str("<meta charset=latin1x>")
     near.push(0xE9)
-    assert decode_with_warning(near.view_of()).warning.contains("latin1x")
+    assert decode_with_warning(near.view_of()).warning.contains("no charset declared")
     assert !decode_with_warning([0x61, 0xFF]).warning.is_empty()
+}
+
+test "text that names no charset is read as windows-1252 unless it is damaged UTF-8" {
+    let latin = decode_with_warning([0x63, 0x61, 0x66, 0xE9])
+    assert latin.text == "café" && latin.warning.contains("windows-1252")
+    let damaged = decode_with_warning([0xC3, 0xA9, 0xC3, 0xA9, 0xFF])
+    assert damaged.text == "éé\u{FFFD}" && !damaged.warning.is_empty()
 }
