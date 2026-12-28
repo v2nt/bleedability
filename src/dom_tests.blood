@@ -87,3 +87,10 @@ test "depth, attribute and formatting caps are reported" {
     for i in 0..300 { tags.push("<body a${i}=1>") }
     assert(bleedability.dom.parse(tags).limits == bleedability.types.LIMIT_ATTRS)
 }
+
+test "mathml text elements stop an unmatched end tag" {
+    let d = bleedability.dom.parse("<body><mo><span><math><mi></mo>tail")
+    let mi = bleedability.arena.by_tag(d, 0, "mi")
+    assert(mi.len() == 1)
+    assert(bleedability.arena.text_content(d, mi[0]) == "tail")
+}

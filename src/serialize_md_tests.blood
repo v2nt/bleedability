@@ -143,3 +143,10 @@ test "md text after a link stays outside it" {
 test "md adjacent code spans stay separate" {
     assert md("<p><code>a</code><code>&lt;b&gt;</code></p>") == "`a` `<b>`\n"
 }
+
+test "md keeps images inside code and picture labels" {
+    assert md("<p>see <tt><img src=\"f.png\" alt=\"E=mc2\"></tt> here</p>") == "see ![E=mc2](f.png) here\n"
+    let a = md("<p><code><a href=\"x\"><img src=\"i.png\" alt=Q></a></code></p>")
+    assert a.contains("![Q](i.png)")
+    assert md("<p><code>k<img src=\"i.png\" alt=Q></code></p>") == "`k` ![Q](i.png)\n"
+}

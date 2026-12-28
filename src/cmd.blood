@@ -426,41 +426,85 @@ priv fn declared_charset(b: [u8]) -> str {
     }
     let s = std.text.from_utf8_lossy(head.view_of())
     let n = s.len()
-    let in_meta = false
-    let in_comment = false
-    loop (i: u64 = 0) {
-        if i >= n {
-            break ""
-        }
-        if in_comment {
-            if at(s, i, "-->") {
-                in_comment = false
-            }
-        } else if at(s, i, "<!--") {
-            in_comment = true
-        } else if at(s, i, "<meta") {
-            in_meta = true
-        } else if s.byte(i) == 62 {
-            in_meta = false
-        } else if in_meta && at(s, i, "charset") {
-            let j = skip_blank(s, i + 7)
-            if j < n && s.byte(j) == 61 {
-                let from = skip_blank(s, j + 1)
-                if from < n && (s.byte(from) == 34 || s.byte(from) == 39) {
-                    from += 1
+    let i: u64 = 0
+    while i < n {
+        if at(s, i, "<!--") {
+            i = past(s, i + 4, "-->")
+        } else if at(s, i, "<script") {
+            i = past(s, i + 7, "</script")
+        } else if at(s, i, "<meta") && i + 5 < n && (s.byte(i + 5) <= 32 || s.byte(i + 5) == 47) {
+            i += 5
+            let direct = ""
+            let content = ""
+            let typed = false
+            // Attributes, so that "charset" in another name or value does not count.
+            while i < n && s.byte(i) != 62 {
+                if s.byte(i) <= 32 || s.byte(i) == 47 {
+                    i += 1
+                    continue
                 }
-                let to = from
-                loop {
-                    if to >= n || ends_label(s.byte(to)) {
-                        break
-                    }
-                    to += 1
+                let from = i
+                i += 1
+                while i < n && s.byte(i) > 32 && s.byte(i) != 47 && s.byte(i) != 62 && s.byte(i) != 61 { i += 1 }
+                let name = s[from..i].clone()
+                let eq = skip_blank(s, i)
+                if eq >= n || s.byte(eq) != 61 { continue }
+                i = skip_blank(s, eq + 1)
+                let start = i
+                if i < n && (s.byte(i) == 34 || s.byte(i) == 39) {
+                    let quote = s.byte(i)
+                    start += 1
+                    i += 1
+                    while i < n && s.byte(i) != quote { i += 1 }
+                } else {
+                    while i < n && s.byte(i) > 32 && s.byte(i) != 62 { i += 1 }
                 }
-                break s[from..to].clone()
+                let value = s[start..i].clone()
+                if i < n && (s.byte(i) == 34 || s.byte(i) == 39) { i += 1 }
+                if name == "charset" && direct.is_empty() {
+                    direct = value
+                } else if name == "content" && content.is_empty() {
+                    content = value
+                } else if name == "http-equiv" && value == "content-type" {
+                    typed = true
+                }
             }
+            if !direct.is_empty() { return std.text.trim(direct).clone() }
+            if typed {
+                let label = content_charset(content)
+                if !label.is_empty() { return label }
+            }
+        } else {
+            i += 1
         }
-        continue(i + 1)
     }
+    ""
+}
+
+/// The label after `charset=` in a content-type value, or "".
+priv fn content_charset(s: str) -> str {
+    let n = s.len()
+    for i in 0..n {
+        if !at(s, i, "charset") { continue }
+        let j = skip_blank(s, i + 7)
+        if j >= n || s.byte(j) != 61 { continue }
+        let from = skip_blank(s, j + 1)
+        if from < n && (s.byte(from) == 34 || s.byte(from) == 39) { from += 1 }
+        let to = from
+        while to < n && !ends_label(s.byte(to)) { to += 1 }
+        return s[from..to].clone()
+    }
+    ""
+}
+
+/// The index after the next `word` at or after `from`, or the end.
+priv fn past(s: str, from: u64, word: str) -> u64 {
+    let i = from
+    while i < s.len() {
+        if at(s, i, word) { return i + word.len() }
+        i += 1
+    }
+    s.len()
 }
 
 priv fn at(s: str, i: u64, word: str) -> bool {
@@ -811,7 +855,14 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         complain("skipped ${report.skipped.len()} directories")
     }
     if !c.manifest.is_empty() {
-        let problem = save(c.manifest, manifest(report), false)
+        // Outputs exist now, so any spelling or link that reaches one is caught.
+        for target in report.written {
+            if same_file(c.manifest, target) {
+                complain("--manifest names the output $target; manifest not written")
+                return 1
+            }
+        }
+        let problem = save(c.manifest, manifest(report), c.no_clobber)
         if !problem.is_empty() {
             complain(problem)
             return 1

@@ -203,3 +203,11 @@ test "no images removes every image carrier and what it leaves empty" {
     assert(out.contains("<p></p>"))
     assert(out.contains("<p>text</p>"))
 }
+
+test "an overlong page base is ignored so links cannot multiply it" {
+    let base = "https://e.org/"
+    for i in 0..3000 { base.push("a/") }
+    let page = "<head><base href=\"$base\"></head><article><p>Text to read, with commas, here.</p><p><a href=x>y</a></p></article>"
+    let a = bleedability.extract.extract(page, bleedability.types.Options { url: "https://o.org/" })
+    assert a.content.contains("https://o.org/x")
+}

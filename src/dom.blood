@@ -76,6 +76,13 @@ priv fn barrier(t: str) -> bool {
     match t { "applet" | "caption" | "html" | "table" | "td" | "th" | "marquee" | "object" | "template" => true, _ => false }
 }
 
+/// The standard's "special" category for the open element at stack index `i`, by namespace.
+priv fn special_at(p: P, i: u64) -> bool {
+    let t = name_of(p, p.open[i])
+    if p.ns[i] == 0 { return special(t) }
+    match t { "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext" | "annotation-xml" => true, _ => false }
+}
+
 /// Stack index of `t` in the given scope (0 default, 1 list item, 2 button, 3 table).
 priv fn in_scope(p: P, t: str, kind: u32) -> Option<u64> {
     let i = p.open.len()
@@ -321,12 +328,12 @@ priv fn any_other_end(mut p: P, name: str) {
     while i > 0 {
         i -= 1
         let e = name_of(p, p.open[i])
-        if e == name {
+        if e == name && p.ns[i] == 0 {
             implied(mut p, name)
             pop_to(mut p, i)
             return
         }
-        if special(e) { return }
+        if special_at(p, i) { return }
     }
 }
 
@@ -364,7 +371,7 @@ priv fn adopt(mut p: P, name: str) {
             if p.ns[j] == 0 && barrier(name_of(p, p.open[j])) { return }
         }
         let k = si + 1
-        while k < p.open.len() && !special(name_of(p, p.open[k])) { k += 1 }
+        while k < p.open.len() && !special_at(p, k) { k += 1 }
         for j in si + 1..p.open.len() {
             if barrier(name_of(p, p.open[j])) && j < k { return }
         }
@@ -547,11 +554,11 @@ priv fn start_body(mut p: P, t: bleedability.tokenizer.Token) {
             while i > 0 {
                 i -= 1
                 let e = name_of(p, p.open[i])
-                if (n == "li" && e == "li") || (n != "li" && (e == "dd" || e == "dt")) {
+                if p.ns[i] == 0 && ((n == "li" && e == "li") || (n != "li" && (e == "dd" || e == "dt"))) {
                     pop_to(mut p, i)
                     break
                 }
-                if special(e) && e != "address" && e != "div" && e != "p" { break }
+                if special_at(p, i) && e != "address" && e != "div" && e != "p" { break }
             }
             close_p(mut p)
             let _ = insert(mut p, t)

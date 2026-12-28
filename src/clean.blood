@@ -4,6 +4,9 @@ namespace bleedability.clean
 /// that may be examined. It does not count every node visit or cap the call's total work.
 priv const WORK_BUDGET: u64 = 2000000
 
+/// Longest page-supplied base URL; every relative link repeats it, so a huge one would multiply the output.
+priv const MAX_BASE: u64 = 2048
+
 /// An owned copy, so a value outlives later arena edits.
 priv fn own(s: str) -> str { "${s}" }
 
@@ -51,7 +54,15 @@ priv fn unwrap_noscript_images(mut d: bleedability.types.Doc) {
                 break
             }
         }
-        if !keep { bleedability.arena.detach(mut d, img) }
+        if !keep {
+            // Readability drops this image; its `picture` may still have sources, so keep the label.
+            let up = bleedability.arena.parent(d, img)
+            let alt = own(bleedability.arena.attr(d, img, "alt"))
+            if !alt.is_empty() && bleedability.arena.is_tag(d, up, "picture") && !bleedability.arena.has_attr(d, up, "alt") {
+                bleedability.arena.set_attr(mut d, up, "alt", alt)
+            }
+            bleedability.arena.detach(mut d, img)
+        }
     }
     for noscript in elements(d, 0, "|noscript|") {
         if !is_single_image(d, noscript) { continue }
@@ -559,6 +570,7 @@ priv fn base_url(d: bleedability.types.Doc, doc_url: str) -> str {
     for b in elements(d, 0, "|base|") {
         if !bleedability.arena.has_attr(d, b, "href") { continue }
         let found = own(bleedability.arena.attr(d, b, "href"))
+        if found.len() > MAX_BASE { return own(doc_url) }
         if doc_url == "" {
             return if is_web(found) { own(bleedability.url.resolve(found, found)) } else { "" }
         }

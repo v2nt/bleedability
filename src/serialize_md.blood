@@ -57,6 +57,7 @@ priv struct Writer {
     lead: str = ""
     /// Keeps suspended markers closed: a code fence must start its line.
     hold: bool = false
+    images: bool = true
     /// The open data table, its width and position.
     table: u32 = 4294967295
     cols: u64 = 0
@@ -80,7 +81,7 @@ pub fn render(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Opt
 
 /// The shared block writer; `plain` drops all Markdown syntax except list markers.
 pub fn write_doc(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Options, plain: bool) -> str {
-    let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone() }
+    let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone(), images: opts.keep_images }
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         let descend = enter(mut w, d, n, opts.keep_images)
@@ -250,7 +251,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "code" | "kbd" | "samp" | "tt" => {
-            if !w.plain {
+            if !w.plain && has_text(d, n) {
                 code_element(mut w, d, n)
                 return false
             }
@@ -687,6 +688,30 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
     out.to_str() ?? ""
 }
 
+/// Whether anything but white space is inside `root`.
+priv fn has_text(d: bleedability.types.Doc, root: u32) -> bool {
+    let n = bleedability.arena.first_child(d, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            let t: view str = d.nodes[n.to_u64()].text
+            for i in 0..t.len() {
+                if t.byte(i) > 32 { return true }
+            }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    false
+}
+
+/// Images inside a code element, which cannot be part of the code itself.
+priv fn code_images(mut w: Writer, d: bleedability.types.Doc, n: u32) {
+    if !w.images { return }
+    for img in bleedability.arena.by_tag(d, n, "img") {
+        w.space = true
+        image(mut w, d, img)
+    }
+}
+
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let link = sole_link(d, n)
     if link != bleedability.types.NONE {
@@ -696,6 +721,7 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             push_mark(mut w, 4, "[", "](${url}${title})", n)
         }
         code_span(mut w, bleedability.arena.text_content(d, n))
+        code_images(mut w, d, n)
         close_marks(mut w, n)
         return
     }
@@ -705,6 +731,7 @@ priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         w.space = true
         raw(mut w, "(${links})")
     }
+    code_images(mut w, d, n)
 }
 
 priv fn pop_frame(mut w: Writer) {
@@ -1117,7 +1144,14 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let text = pre_text(d, n)
     let end = text.len()
     while end > 0 && (text.byte(end - 1) == 10 || text.byte(end - 1) == 13) { end -= 1 }
-    if end == 0 { return }
+    if end == 0 {
+        if !w.plain {
+            brk(mut w, 2)
+            code_images(mut w, d, n)
+            brk(mut w, 2)
+        }
+        return
+    }
     brk(mut w, 2)
     if w.oneline > 0 {
         if w.plain { words(mut w, text) } else { code_element(mut w, d, n) }
@@ -1166,6 +1200,8 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         raw(mut w, "Links: ${links}")
         brk(mut w, 2)
     }
+    code_images(mut w, d, n)
+    brk(mut w, 2)
 }
 
 /// A link destination that cannot end early; `""` when unusable.
