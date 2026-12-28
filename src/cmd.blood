@@ -1604,14 +1604,25 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             clash = clash || holds(c.dir, c.manifest) || holds(c.out, c.manifest)
         }
         let loose = place(c.manifest, true)
+        let crosses = false
         for rel in files {
             let target = under(c.out, retarget(rel, ext))
-            if !clash && loose == place(target, true) {
+            if clash || crosses { break }
+            let page = place(target, true)
+            if loose == page {
                 clash = place(c.manifest, false) == place(target, false) || folds_case(c.out)
+            } else if is_above(loose, page) || is_above(page, loose) {
+                let exact = place(c.manifest, false)
+                let output = place(target, false)
+                crosses = is_above(exact, output) || is_above(output, exact) || folds_case(c.out)
             }
         }
         if clash {
             complain("--manifest must not be an input or output file")
+            return 2
+        }
+        if crosses {
+            complain("--manifest must not be a folder of the outputs, or below an output file")
             return 2
         }
         // Found only at the end, this would leave outputs that make the next try fail too.
@@ -1677,12 +1688,34 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     status
 }
 
+/// Whether the place `a` is a folder on the way to the place `b`; see `place`.
+priv fn is_above(a: str, b: str) -> bool {
+    let from = if std.os.windows() { a.replace("\\", "/") } else { a.clone() }
+    let to = if std.os.windows() { b.replace("\\", "/") } else { b.clone() }
+    if !from.ends_with("|") { from.push("/") }
+    to.len() > from.len() && to.starts_with(from)
+}
+
+/// Whether the nearest thing that exists above `path` is not a folder.
+priv fn is_below_file(path: str) -> bool needs { std.sys.Fs } {
+    let at = std.path.normalize(real(path))
+    if std.os.windows() { at = at.replace("\\", "/") }
+    loop {
+        let up = try std.path.parent(at)
+        let .Ok(next) = up else { return false }
+        if next.is_empty() || next.len() >= at.len() { return false }
+        if (try std.sys.Fs.stat(real(next))) is .Ok(st) { return !(st.kind is .Dir) }
+        at = next.clone()
+    }
+}
+
 /// Why the manifest could not be written after the pages, as far as that shows before them, or nothing.
 priv fn manifest_refusal(c: Config) -> str needs { std.sys.Fs, std.sys.Stdio } {
     let found = try std.sys.Fs.stat(real(c.manifest))
     if found is .Ok(st) {
         if st.kind is .Dir { return "cannot write ${c.manifest}: it is a folder" }
     }
+    if is_below_file(c.manifest) { return "cannot write ${c.manifest}: a file stands where its folder should be" }
     // Below --out, missing folders are made and the rules for a page apply.
     let out = std.path.normalize(c.out)
     if std.path.normalize(c.manifest).starts_with("$out/") { return "" }

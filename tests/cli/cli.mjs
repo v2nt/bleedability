@@ -411,6 +411,19 @@ try {
     r = run("--dir", "pre/in", "--out", "pre/unmade", "--manifest", manifest);
     check(`a manifest that cannot be written stops the run first: ${what}`, r.status === 1 && r.stderr.includes(`${what}; nothing written`) && fs.readdirSync(at_tmp("pre/unmade")).length === 0, r.status + r.stderr);
   }
+  put("cross/in/post.html", page());
+  put("cross/in/nested/note.html", page());
+  put("cross/file", "old");
+  for (const [manifest, status] of [["cross/file/m.json", 1], ["OUT/file/m.json", 1], ["OUT/post.md/m.json", 2], ["OUT/nested", 2], ["OUT/nested/note.md/a/m.json", 2]]) {
+    const out = `cross/out${status}${manifest.replace(/\W/g, "")}`;
+    if (manifest === "OUT/file/m.json") put(`${out}/file`, "old");
+    r = run("--dir", "cross/in", "--out", out, "--manifest", manifest.replace("OUT", out));
+    check(`a manifest that crosses a file or an output stops the run first: ${manifest}`, r.status === status && r.stderr.includes(status === 1 ? "a file stands where its folder should be; nothing written" : "must not be a folder of the outputs") && !exists(`${out}/post.md`) && !exists(`${out}/nested`), r.status + r.stderr);
+  }
+  for (const manifest of ["cross/fine/nested/m.json", "cross/fine/nested2", "cross/fine/post.md.json"]) {
+    r = run("--dir", "cross/in", "--out", "cross/fine", "--manifest", manifest);
+    check(`a manifest may stand beside the outputs: ${manifest}`, r.status === 0 && JSON.parse(read(manifest)).written.length === 2, r.status + r.stderr);
+  }
   for (const [out, manifest] of [["pre/new1/a/b", "pre/new1/m.json"], ["pre/new2", "pre/new2/logs/m.json"], ["pre/new3/a", at_tmp("pre/new3/m.json")]]) {
     r = run("--dir", "pre/in", "--out", out, "--manifest", manifest);
     check(`a manifest may stand in a folder that --out makes: ${out}`, r.status === 0 && exists(manifest.startsWith("pre/") ? manifest : "pre/new3/m.json"), r.status + r.stderr);
