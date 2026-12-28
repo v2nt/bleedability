@@ -9,9 +9,9 @@ mode=${2:-full}
 out=dist/gate
 lock=${BLEEDABILITY_GATE_LOCK:-}
 if [ -n "$lock" ]; then
+  echo "taking the gate lock $lock"
   until mkdir "$lock" 2>/dev/null; do
-    echo "waiting for the gate lock held by $(cat "$lock/owner" 2>/dev/null)"
-    sleep 5
+    sleep 1
   done
   echo "$PWD pid $$" >"$lock/owner"
   trap 'rm -f "$lock/owner"; rmdir "$lock"' EXIT

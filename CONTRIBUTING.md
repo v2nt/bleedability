@@ -35,15 +35,7 @@ blood test
 Full gate before opening or updating a PR (replace `dist/bleedability` with `dist/bleedability.exe` on Windows):
 
 ```sh
-blood check && blood lint --dead && blood test
-blood test bleedability.extract_tests --fuzz 30s
-blood build bleedability.main -o dist/bleedability
-node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text
-node tests/oracle/mutate.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --rounds 3 --seed 73 --min-exact 95
-node tests/oracle/compare.mjs --bin dist/bleedability --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots --mode default --min-f1 0.99 --min-median 0.99 --min-title 95
-node tests/cli/cli.mjs --bin dist/bleedability
-node tests/hostile/hostile.mjs --bin dist/bleedability
-node tests/markdown/roundtrip.mjs --bin dist/bleedability --min-text-f1 0.99
+bash scripts/gate.sh dist/bleedability full
 ```
 
 ## Reporting broken pages

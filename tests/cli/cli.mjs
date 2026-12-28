@@ -145,6 +145,139 @@ try {
     }
   } else skip("--out through a link", "cannot create symbolic links");
 
+  // Output files: links, read-only files, redirected input, and --no-clobber under pressure.
+  const plain = run("a.html").stdout;
+  const temps = rel => fs.readdirSync(at_tmp(rel)).filter(name => name.includes("tmp"));
+  const redirected = (rel, ...args) => {
+    const fd = fs.openSync(at_tmp(rel), "r");
+    try {
+      return spawnSync(bin, args, { cwd: tmp, encoding: "utf8", timeout: 60000, stdio: [fd, "pipe", "pipe"] });
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  put("io/a.html", page());
+  fs.linkSync(at_tmp("io/a.html"), at_tmp("io/hard.html"));
+  for (const args of [["--out", "io/a.html"], ["-", "--out", "io/../io/a.html"], ["--out", "io/hard.html"], ["--out", "io/a.html", "--no-clobber"]]) {
+    r = redirected("io/a.html", ...args);
+    check(`< io/a.html ${args.join(" ")}`, r.status === 2 && read("io/a.html") === page(), r.status + r.stderr);
+  }
+  r = redirected("io/a.html", "--out", "io/a.md");
+  check("< io/a.html --out io/a.md", r.status === 0 && read("io/a.md") === plain, r.status + r.stderr);
+  // A pipe has no identity, but it is read to the end before the output is touched.
+  put("io/pipe.html", page());
+  await new Promise(done => {
+    const child = spawn(bin, ["--out", "io/pipe.html"], { cwd: tmp, timeout: 60000 });
+    const source = page();
+    child.stdin.write(source.slice(0, 500));
+    setTimeout(() => {
+      check("output is untouched while input arrives", read("io/pipe.html") === source && temps("io").length === 0);
+      child.stdin.end(source.slice(500));
+    }, 300);
+    child.on("close", status => done(check("pipe back into its source", status === 0 && read("io/pipe.html") === plain, status)));
+  });
+  put("io/limit.html", page());
+  r = spawnSync(bin, ["--out", "io/limit.html", "--max-bytes", "50"], { cwd: tmp, input: page(), encoding: "utf8", timeout: 60000 });
+  check("refused input keeps the output", r.status === 1 && read("io/limit.html") === page(), r.status + r.stderr);
+
+  put("io/locked.md", "old");
+  fs.chmodSync(at_tmp("io/locked.md"), 0o444);
+  if (process.platform !== "win32" && process.getuid() === 0) skip("read-only output", "root may write any file");
+  else {
+    r = run("a.html", "--out", "io/locked.md");
+    check("read-only output is kept", r.status === 1 && read("io/locked.md") === "old" && r.stderr.includes("read-only") && temps("io").length === 0, r.status + r.stderr);
+  }
+  fs.chmodSync(at_tmp("io/locked.md"), 0o644);
+  r = run("a.html", "--out", "io/locked.md");
+  check("writable output is replaced", r.status === 0 && read("io/locked.md") === plain, r.status + r.stderr);
+
+  if (process.platform === "win32") skip("permissions of output files", "Windows has no mode bits");
+  else {
+    const mode = name => fs.statSync(at_tmp(name)).mode & 0o777;
+    const usual = 0o666 & ~process.umask();
+    const made = [run("a.html", "--out", "io/new.md"), run("a.html", "--out", "io/kept.md", "--no-clobber")];
+    check("new output has the usual permissions", made.every(x => x.status === 0) && mode("io/new.md") === usual && mode("io/kept.md") === usual, `${mode("io/new.md").toString(8)} ${mode("io/kept.md").toString(8)}`);
+    put("io/private.md", "old");
+    fs.chmodSync(at_tmp("io/private.md"), 0o600);
+    r = run("a.html", "--out", "io/private.md");
+    check("replaced output keeps its permissions", r.status === 0 && mode("io/private.md") === 0o600 && read("io/private.md") === plain, mode("io/private.md").toString(8));
+  }
+
+  put("io/real.md", "old");
+  if (link("real.md", "io/link.md", "file")) {
+    link("fresh.md", "io/dangling.md", "file");
+    link("loop.md", "io/loop.md", "file");
+    const is_link = rel => fs.lstatSync(at_tmp(rel)).isSymbolicLink();
+    for (const rel of ["io/link.md", "io/dangling.md"]) {
+      r = run("a.html", "--out", rel, "--no-clobber");
+      check(`--no-clobber keeps ${rel}`, r.status === 1 && is_link(rel) && read("io/real.md") === "old" && !exists("io/fresh.md"), r.status + r.stderr);
+    }
+    r = run("a.html", "--out", "io/link.md");
+    check("writes through a link", r.status === 0 && is_link("io/link.md") && read("io/real.md") === plain, r.status + r.stderr);
+    r = run("a.html", "--out", "io/dangling.md");
+    check("creates the file a link names", r.status === 0 && is_link("io/dangling.md") && read("io/fresh.md") === plain, r.status + r.stderr);
+    r = run("a.html", "--out", "io/loop.md");
+    check("a link to itself is refused", r.status === 1 && is_link("io/loop.md"), r.status + r.stderr);
+    r = redirected("io/a.html", "--out", link("a.html", "io/in-link.html", "file") ? "io/in-link.html" : "io/a.html");
+    check("redirected input through a link", r.status === 2 && read("io/a.html") === page(), r.status + r.stderr);
+    put("io/dir/in/a.html", page("<p>first</p>"));
+    put("io/dir/in/b.html", page("<p>second</p>"));
+    fs.mkdirSync(at_tmp("io/dir/out"));
+    link("a.md", "io/dir/out/b.md", "file");
+    r = run("--dir", "io/dir/in", "--out", "io/dir/out");
+    check("two pages never share one file through a link", r.status === 1 && read("io/dir/out/a.md").includes("first"), r.status + r.stderr);
+  } else skip("--out is a symbolic link", "cannot create symbolic links");
+
+  // Every process holds its whole input except the end, so that all of them write at once.
+  const racers = 24;
+  const versions = Array.from({ length: racers }, (_, i) => page(`<p>Version ${i} ends here, whole.</p>`, "").replace("<p>", `<p>Start ${i}. ${words.repeat(400)}</p><p>`));
+  const start = (args, input) => {
+    const child = spawn(bin, args, { cwd: tmp, timeout: 60000 });
+    child.stdin.on("error", () => {});
+    child.stderr.resume();
+    const ready = new Promise(done => child.stdin.write(input, done));
+    const ended = new Promise(done => child.on("close", (status, signal) => done({ status, signal })));
+    return { child, ready, ended };
+  };
+  const expected = versions.map(input => spawnSync(bin, [], { input, encoding: "utf8", timeout: 60000 }).stdout);
+  check("racing inputs differ", new Set(expected).size === racers && expected.every(text => text.length > 100000));
+  fs.mkdirSync(at_tmp("race"));
+  for (let round = 0; round < 5; round++) {
+    const target = `race/${round}.md`;
+    const all = versions.map(input => start(["--out", target, "--no-clobber"], input));
+    await Promise.all(all.map(p => p.ready));
+    for (const p of all) p.child.stdin.end();
+    let running = true;
+    let partial = 0;
+    const watch = (async () => {
+      while (running) {
+        if (exists(target) && !expected.includes(read(target))) partial += 1;
+        await new Promise(done => setTimeout(done, 1));
+      }
+    })();
+    const ends = await Promise.all(all.map(p => p.ended));
+    running = false;
+    await watch;
+    const won = ends.flatMap((end, i) => (end.status === 0 ? [i] : []));
+    const lost = ends.filter(end => end.status === 1).length;
+    check(`race ${round}: one of ${racers} succeeds`, won.length === 1 && lost === racers - 1, JSON.stringify(ends));
+    check(`race ${round}: the file is the winner's, never partial`, read(target) === expected[won[0]] && partial === 0, `partial ${partial}`);
+  }
+  check("race leaves no temporary files", fs.readdirSync(at_tmp("race")).length === 5, fs.readdirSync(at_tmp("race")).join());
+
+  // A killed process may leave its temporary file, but never part of the output.
+  fs.mkdirSync(at_tmp("killed"));
+  let killed = 0;
+  for (let i = 0; i < racers; i++) {
+    const p = start(["--out", `killed/${i}.md`, "--no-clobber"], versions[i]);
+    await p.ready;
+    p.child.stdin.end();
+    setTimeout(() => p.child.kill("SIGKILL"), i * 2);
+    if ((await p.ended).status !== 0) killed += 1;
+    check(`killed after ${i * 2} ms`, !exists(`killed/${i}.md`) || read(`killed/${i}.md`) === expected[i]);
+  }
+  console.log(`killed ${killed} of ${racers} writers`);
+
   put("tree/in/a.html", page());
   put("tree/in/b.htm", page());
   if (link("in", "tree/alias", "dir")) {
