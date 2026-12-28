@@ -1,7 +1,7 @@
 //! Command line: argument parsing, input decoding, output and `--dir` batch mode.
 namespace bleedability.cmd
 
-priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --charset <label>       Encoding named by the HTTP header; wins over the page\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --stream                Answer many pages from stdin in one process (see README)\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
   --check                 Print whether the page looks like an article (true or false); exit 1 if not
   --check-min-length <n>  Shortest paragraph --check counts (default 140)
   --check-min-score <x>   Score --check needs (default 20)
@@ -38,6 +38,9 @@ priv struct Config {
     max_elements: u64 = 0
     tune: bleedability.types.Tune = bleedability.types.Tune {}
     check: bool = false
+    stream: bool = false
+    /// The encoding named by `--charset` or a stream request, or "".
+    charset: str = ""
     check_length: u64 = 140
     check_score: f64 = 20.0
 }
@@ -58,6 +61,9 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     if !c.dir.is_empty() {
         return batch(c)
+    }
+    if c.stream {
+        return stream(mut c)
     }
     single(c)
 }
@@ -112,12 +118,14 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             value = arg[name.len() + 1..arg.len()].clone()
             inline = true
         }
-        if name == "--check" || name == "--compat" || name == "--keep-classes" || name == "--no-json-ld" || name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
+        if name == "--check" || name == "--stream" || name == "--compat" || name == "--keep-classes" || name == "--no-json-ld" || name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
             if inline {
                 return "$name takes no value"
             }
             if name == "--check" {
                 c.check = true
+            } else if name == "--stream" {
+                c.stream = true
             } else if name == "--compat" {
                 c.tune.compat = true
             } else if name == "--keep-classes" {
@@ -139,7 +147,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             }
             continue(i + 1)
         }
-        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" && name != "--max-elements" && name != "--top-candidates" && name != "--keep-class" && name != "--video-host" && name != "--link-density-modifier" && name != "--check-min-length" && name != "--check-min-score" {
+        if name != "--url" && name != "--charset" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" && name != "--max-elements" && name != "--top-candidates" && name != "--keep-class" && name != "--video-host" && name != "--link-density-modifier" && name != "--check-min-length" && name != "--check-min-score" {
             return "unknown option '$name'"
         }
         let next = i + 1
@@ -171,6 +179,11 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
                 c.check_score = modifier
             } else {
                 c.tune.link_density_modifier = modifier
+            }
+        } else if name == "--charset" {
+            c.charset = bleedability.charset_tables.canonical(bleedability.heuristics.lower(std.text.trim(value).clone()))
+            if c.charset.is_empty() {
+                return "unknown charset '$value'"
             }
         } else if name == "--manifest" {
             c.manifest = value
@@ -223,6 +236,9 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
         if c.out.is_empty() {
             return "--dir needs --out"
         }
+    }
+    if c.stream && (c.has_file || !c.dir.is_empty() || !c.out.is_empty()) {
+        return "--stream reads stdin and writes stdout, so it takes no FILE, --dir or --out"
     }
     ""
 }
@@ -332,6 +348,11 @@ priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.S
     let .Ok(raw) = loaded else {
         return Converted { failure: "cannot read $shown" }
     }
+    convert_bytes(c, raw.view_of(), shown)
+}
+
+/// Converts one page already in memory; `shown` names it in messages.
+priv fn convert_bytes(c: Config, raw: [u8], shown: str) -> Converted needs { std.sys.Stdio } {
     if c.max_bytes > 0 && raw.len() > c.max_bytes {
         return Converted { failure: "$shown exceeds --max-bytes ${c.max_bytes}" }
     }
@@ -339,7 +360,7 @@ priv fn convert(c: Config, path: str) -> Converted needs { std.sys.Fs, std.sys.S
     if !format.is_empty() {
         return Converted { failure: "$shown is $format, not HTML" }
     }
-    let input = decode_with_warning(raw.view_of())
+    let input = decode_as(raw, c.charset)
     if !input.warning.is_empty() {
         complain("warning: $shown: ${input.warning}")
     }
@@ -381,7 +402,7 @@ priv fn judge_limits(c: Config, shown: str, limits: u32) -> str needs { std.sys.
 }
 
 /// The name of a common binary format `b` starts like, or "".
-priv fn binary_format(b: Vec<u8>) -> str {
+priv fn binary_format(b: [u8]) -> str {
     if b.len() < 5 { return "" }
     if b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46 && b[4] == 0x2d { return "a PDF" }
     if b[0] == 0x50 && b[1] == 0x4b && b[2] == 3 && b[3] == 4 { return "a ZIP archive" }
@@ -429,6 +450,103 @@ priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
     }
     let found = try std.sys.Fs.stat(b)
     found is .Ok(_) && folded(x) == folded(y)
+}
+
+/// The longest request line `--stream` accepts.
+priv const MAX_REQUEST_LINE: u64 = 65536
+
+/// Bytes read from stdin; those before `at` are used up.
+priv struct Feed {
+    buf: std.bytes.Bytes
+    at: u64 = 0
+}
+
+/// Reads up to `most` more bytes; false at the end of input.
+priv fn more(mut f: Feed, most: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if f.at > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(f.buf.view_of()[f.at..f.buf.len()])
+        f.buf = rest
+        f.at = 0
+    }
+    std.sys.Stdio.read_in_max(mut f.buf, most)? > 0
+}
+
+/// Answers pages from stdin until it ends, so a caller pays for one process start, not one per page.
+/// A request is `LENGTH`, `LENGTH URL` or `LENGTH URL CHARSET` (`-` for no URL), a newline, then that many bytes of HTML. An answer is
+/// `ok LENGTH` or `error LENGTH`, a newline, then the output or the reason. One bad page does not
+/// end the stream; a bad request line does, since the next one cannot be found.
+priv fn stream(mut c: Config) -> u8 needs { std.sys.Stdio } {
+    let base = c.url.clone()
+    let charset = c.charset.clone()
+    let f = Feed { buf: std.bytes.Bytes.new() }
+    let count: u64 = 0
+    try {
+        loop {
+            let end = f.at
+            loop {
+                while end < f.buf.len() && f.buf.view_of()[end] != '\n' { end += 1 }
+                if end < f.buf.len() || end - f.at > MAX_REQUEST_LINE { break }
+                let seen = end - f.at
+                if !more(mut f, MAX_REQUEST_LINE)? {
+                    if seen == 0 { return 0 }
+                    complain("the stream ended inside a request line")
+                    return 1
+                }
+                end = seen
+            }
+            count += 1
+            let line = if end < f.buf.len() { decode_with_warning(f.buf.view_of()[f.at..end]).text.trim() } else { "" }
+            let words = line.split(" ")
+            let .Some(size) = number(words.get_cloned(0).unwrap_or("")) else {
+                complain("request $count does not start with a line of LENGTH [URL [CHARSET]]")
+                return 1
+            }
+            c.url = if words.len() > 1 && words.get_cloned(1).unwrap_or("") != "-" { words.get_cloned(1).unwrap_or("") } else { base.clone() }
+            // A header may name an encoding that does not exist; a browser ignores it then.
+            let label = if words.len() > 2 { bleedability.charset_tables.canonical(bleedability.heuristics.lower(words.get_cloned(2).unwrap_or(""))) } else { "" }
+            c.charset = if label.is_empty() { charset.clone() } else { label }
+            f.at = end + 1
+            let shown = "request $count"
+            let done = Converted {}
+            if c.max_bytes > 0 && size > c.max_bytes {
+                // Passes over the page without keeping it.
+                let left = size
+                loop {
+                    let held = f.buf.len() - f.at
+                    let used = if held < left { held } else { left }
+                    f.at += used
+                    left -= used
+                    if left == 0 { break }
+                    if !more(mut f, left)? {
+                        complain("the stream ended inside $shown")
+                        return 1
+                    }
+                }
+                done = Converted { failure: "$shown exceeds --max-bytes ${c.max_bytes}" }
+            } else {
+                while f.buf.len() - f.at < size {
+                    let held = f.buf.len() - f.at
+                    if !more(mut f, size - held)? {
+                        complain("the stream ended inside $shown")
+                        return 1
+                    }
+                }
+                done = convert_bytes(c, f.buf.view_of()[f.at..f.at + size], shown)
+                f.at += size
+            }
+            let word = if done.failure.is_empty() { "ok" } else { "error" }
+            let text = if done.failure.is_empty() { done.text } else { done.failure }
+            std.sys.Stdio.write_out(std.bytes.of_str("$word ${text.len()}\n$text"))?
+        }
+    } catch {
+        std.sys.IoError { kind, path } => {
+            if kind == .BrokenPipe { return 0 }
+            complain("cannot read or write the stream ($path)")
+            return 1
+        },
+    }
+    0
 }
 
 priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -502,24 +620,45 @@ pub struct Decoded {
 
 /// Decodes input bytes to UTF-8 and never fails: BOMs win, then valid UTF-8,
 /// then the declared charset, else lossy UTF-8. Says when the result is lossy.
-pub fn decode_with_warning(b: [u8]) -> Decoded {
+pub fn decode_with_warning(b: [u8]) -> Decoded { decode_as(b, "") }
+
+/// The same, but `given`, an encoding named outside the page as an HTTP header does, wins over
+/// all but a BOM.
+priv fn decode_as(b: [u8], given: str) -> Decoded {
     let n = b.len()
     if n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
         return utf8(b[3..n])
     }
     if n >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
-        let text = decode_utf16(b, b[0] == 0xFE)
-        let warning = if text.contains("\u{FFFD}") { "UTF-16 input has invalid or replacement characters" } else { "" }
-        return Decoded { text: text, warning: warning }
+        return wide(b, b[0] == 0xFE)
     }
-    let name = bleedability.charset_tables.canonical(declared_charset(b))
+    if given == "utf-16be" || given == "utf-16le" {
+        return wide(b, given == "utf-16be")
+    }
+    if !given.is_empty() {
+        return named(b, given)
+    }
+    let label = declared_charset(b, EARLY)
     // ISO-2022-JP is written in ASCII bytes only, so it always looks like valid UTF-8.
     let strict = try std.text.from_utf8_slice(b)
+    // A browser parses on and changes encoding at a later <meta>.
+    let plain = strict is .Ok(t) && !t.contains("\u{1B}")
+    if label.is_empty() && !plain { label = declared_charset(b, LATE) }
+    let name = bleedability.charset_tables.canonical(label)
     if name != "iso-2022-jp" && strict is .Ok(s) {
         return Decoded { text: s.clone() }
     }
+    if name.is_empty() { undeclared(b) } else { named(b, name) }
+}
+
+priv fn wide(b: [u8], big: bool) -> Decoded {
+    let text = decode_utf16(b, big)
+    let warning = if text.contains("\u{FFFD}") { "UTF-16 input has invalid or replacement characters" } else { "" }
+    Decoded { text: text, warning: warning }
+}
+
+priv fn named(b: [u8], name: str) -> Decoded {
     match name {
-        "" => undeclared(b),
         // What the HTML standard reads these two as when a <meta> names them.
         "utf-8" | "utf-16be" | "utf-16le" => utf8(b),
         "x-user-defined" => legacy(b, "windows-1252"),
@@ -562,10 +701,15 @@ priv fn utf8(b: [u8]) -> Decoded {
     Decoded { text: std.text.from_utf8_lossy(b), warning: "input is not valid UTF-8; invalid bytes were replaced" }
 }
 
-/// The lower-cased charset label of the first `<meta>` in the first 1024 bytes that names an
+/// How far a browser looks for a `<meta>` before it starts to parse.
+priv const EARLY: u64 = 1024
+/// How far to look when nothing is declared there.
+priv const LATE: u64 = 1048576
+
+/// The lower-cased charset label of the first `<meta>` in the first `reach` bytes that names an
 /// encoding, else the first label there, or "". Comments are skipped.
-priv fn declared_charset(b: [u8]) -> str {
-    let limit = std.num.min(b.len(), 1024)
+priv fn declared_charset(b: [u8], reach: u64) -> str {
+    let limit = std.num.min(b.len(), reach)
     let head = std.bytes.Bytes.new()
     for i in 0..limit {
         let x = b[i]
@@ -580,6 +724,10 @@ priv fn declared_charset(b: [u8]) -> str {
             i = past(s, i + 4, "-->")
         } else if at(s, i, "<script") {
             i = past(s, i + 7, "</script")
+        } else if reach > EARLY && at(s, i, "<style") {
+            i = past(s, i + 6, "</style")
+        } else if reach > EARLY && at(s, i, "<title") {
+            i = past(s, i + 6, "</title")
         } else if at(s, i, "<meta") && i + 5 < n && (s.byte(i + 5) <= 32 || s.byte(i + 5) == 47) {
             i += 5
             let direct = ""

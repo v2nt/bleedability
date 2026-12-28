@@ -58,6 +58,17 @@ const check = (name, ok, detail = "") => {
 try {
   put("a.html", page());
   check("extracts", run("a.html").status === 0);
+  {
+    const html = fs.readFileSync(path.join(tmp, "a.html"));
+    const alone = run("a.html", "--url", "https://example.com/").stdout;
+    const pdf = Buffer.from("%PDF-1.7\n");
+    const input = Buffer.concat([`${html.length} https://example.com/\n`, html, `${pdf.length}\n`, pdf, `${html.length} https://example.com/ utf-8\n`, html].map((x) => Buffer.from(x)));
+    const r = spawnSync(bin, ["--stream"], { input, timeout: 60000 });
+    const good = `ok ${Buffer.byteLength(alone)}\n${alone}`;
+    const out = r.stdout.toString();
+    check("--stream answers like single runs", r.status === 0 && out.startsWith(good + "error ") && out.endsWith(good) && out.includes("request 2 is"), out.slice(0, 300));
+    check("--stream reports a cut request", spawnSync(bin, ["--stream"], { input: "9\nabc", timeout: 60000 }).status === 1);
+  }
 
   put("in/a.html", page());
   const deep = `in/${"d/".repeat(65)}archived.html`;

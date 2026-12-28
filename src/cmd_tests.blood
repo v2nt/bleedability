@@ -198,3 +198,101 @@ test "text that names no charset is read as windows-1252 unless it is damaged UT
     let damaged = decode_with_warning([0xC3, 0xA9, 0xC3, 0xA9, 0xFF])
     assert damaged.text == "éé\u{FFFD}" && !damaged.warning.is_empty()
 }
+
+priv fn streamed(args: Vec<str>, input: str) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.feed(std.bytes.of_str(input))
+    let status = run(args)
+    (status, std.sys.Stdio.Capture.stdout_text()?)
+}
+
+test "stream answers each request in order and keeps going after a bad page" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        let link = "<p><a href=\"b\">Harbour</a> news</p>"
+        let one = "${link.len()} https://example.com/a/\n$link"
+        let (status, out) = streamed(["--stream", "--max-bytes", "40"], "${one}41\n${"x".repeat(41)}0\n${link.len()}\r\n$link")?
+        assert status == 0
+        let good = "[Harbour](https://example.com/a/b) news"
+        assert out.starts_with("ok ") && out.contains(good)
+        assert out.contains("error 32\nrequest 2 exceeds --max-bytes 40ok 0\nok ")
+        // The address of one request is not kept for the next.
+        assert out.ends_with("[Harbour](b) news\n") || out.ends_with("[Harbour](b) news")
+    }
+}
+
+test "stream falls back to --url and answers --check" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        let link = "<p><a href=\"b\">Harbour</a> news</p>"
+        let (_, out) = streamed(["--stream", "--url", "https://example.org/"], "${link.len()}\n$link")?
+        assert out.contains("(https://example.org/b)")
+        let (status, said) = streamed(["--stream", "--check"], "${link.len()}\n$link")?
+        assert status == 0 && said == "ok 6\nfalse\n"
+    }
+}
+
+test "stream ends with 1 when it loses its place" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        let inputs: Vec<str> = ["x\n", "\n", "-1\n", "5", "5\nabc", "99999999999999999999999\nabc", "18446744073709551615\nabc", "1".repeat(70000)]
+        for input in inputs {
+            let (status, out) = streamed(["--stream"], input)?
+            assert status == 1 && out.is_empty()
+        }
+        let (status, _) = streamed(["--stream", "--max-bytes", "2"], "5\nabc")?
+        assert status == 1
+        let (fine, _) = streamed(["--stream"], "")?
+        assert fine == 0
+        let refused: Vec<Vec<str>> = [["--stream", "a.html"], ["--stream", "-"], ["--stream", "--out", "o"], ["--stream", "--dir", "d", "--out", "o"]]
+        for args in refused {
+            assert run(args.clone()) == 2
+        }
+    }
+}
+
+priv fn bytes_of(parts: Vec<str>, last: Vec<u8>) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for p in parts { b.push_str(p) }
+    b.push_bytes(last.view_of())
+    std.bytes.Bytes.into_vec(b)
+}
+
+test "a charset declared after the first 1024 bytes counts" {
+    let far = " ".repeat(5000)
+    let cyrillic: Vec<u8> = [0xCF, 0xF0, 0xE8]
+    let late = decode_with_warning(bytes_of([far.clone(), "<meta charset=windows-1251>"], cyrillic.clone()).view_of())
+    assert late.text.ends_with("При") && late.warning.is_empty()
+    let hidden = ["<style>/*<meta charset=windows-1251>*/</style>", "<title><meta charset=windows-1251></title>", "<!-- <meta charset=windows-1251> -->", "<script>'<meta charset=windows-1251>'</script>"]
+    for h in hidden {
+        assert decode_with_warning(bytes_of([far.clone(), h.clone()], cyrillic.clone()).view_of()).text.ends_with("Ïðè")
+    }
+    // The first 1024 bytes win, and so does valid UTF-8.
+    assert decode_with_warning(bytes_of(["<meta charset=iso-8859-2>", far.clone(), "<meta charset=windows-1251>"], [0xB1]).view_of()).text.ends_with("ą")
+    assert decode_with_warning(bytes_of([far.clone(), "<meta charset=windows-1251>При"], []).view_of()).text.ends_with("При")
+    let japanese = decode_with_warning(bytes_of([far.clone(), "<meta charset=iso-2022-jp>\u{1B}$$B$$3\u{1B}(B"], []).view_of())
+    assert japanese.text.ends_with("こ")
+}
+
+test "charset names the encoding like an HTTP header" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        let page = bytes_of(["<meta charset=iso-8859-1><p>"], [0xCF, 0xF0, 0xE8])
+        std.sys.Fs.write("a.html", page.clone())?
+        assert run(["--charset", " Windows-1251 ", "a.html"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("При")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["--charset", "nonsense", "a.html"]) == 2
+        std.sys.Fs.write("b.html", [0x3C, 0x00, 0x70, 0x00, 0x3E, 0x00, 0x1F, 0x04])?
+        assert run(["--charset=utf-16le", "b.html"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("П")
+        // A byte order mark beats the header.
+        assert decode_as([0xEF, 0xBB, 0xBF, 0xC3, 0xA9], "windows-1251").text == "é"
+        std.sys.Stdio.Capture.clear_stdout()
+        let input = std.bytes.Bytes.new()
+        for line in ["${page.len()} - windows-1251\n", "${page.len()} https://example.com/ nonsense\n"] {
+            input.push_str(line)
+            input.push_bytes(page.view_of())
+        }
+        std.sys.Stdio.Capture.feed(input.view_of())
+        assert run(["--stream"]) == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("При") && out.contains("Ïðè")
+    }
+}

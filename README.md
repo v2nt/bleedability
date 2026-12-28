@@ -30,6 +30,8 @@ blood build bleedability.main -o dist/bleedability       # add .exe on Windows
 |---|---|
 | `[FILE]` | Input file; stdin when absent or `-` |
 | `--url <base>` | Base URL for relative links and images. Without it, links within the page become plain text in Markdown |
+| `--charset <label>` | The encoding from the page's HTTP header. Like a browser, it wins over everything but a byte order mark. Without it: byte order mark, valid UTF-8, the page's own `<meta>`, then windows-1252 |
+| `--stream` | Answer many pages in one process, see [Many pages](#many-pages) |
 | `--format <f>` | `md` (default), `html`, `text` or `json` |
 | `--out <path>` | Write to a file, or a directory with `--dir` |
 | `--dir <inDir>` | Convert every `.html`, `.htm` and `.xhtml` file below a directory. Links to such files are converted; linked directories are not entered |
@@ -62,6 +64,24 @@ Existing output files are replaced unless you pass `--no-clobber`. Warnings go t
 | `title`, `excerpt`, `byline`, `siteName`, `image` (lead image URL), `publishedTime`, `lang`, `dir` | string or null |
 | `length` | number, UTF-16 units of `textContent` |
 | `readingTimeMin` | number |
+
+## Many pages
+
+For a folder of files use `--dir`. To call it from another program, start it once with `--stream` and write one request after another to its stdin:
+
+```
+LENGTH [URL [CHARSET]]\n     length of the page in bytes; use - for no URL
+<LENGTH bytes of HTML>
+```
+
+It answers each request in order on stdout:
+
+```
+ok LENGTH\n                  or: error LENGTH\n
+<LENGTH bytes of output>       <LENGTH bytes saying why>
+```
+
+The other options apply to every page. A page that fails gets an `error` answer and the stream goes on. A request line it cannot read ends the process with exit code 1. Close stdin to finish. Read answers while you write: if both sides only write, the pipes fill up and both wait.
 
 ## Parity with Readability
 
