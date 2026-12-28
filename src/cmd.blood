@@ -1,7 +1,15 @@
 //! Command line: argument parsing, input decoding, output and `--dir` batch mode.
 namespace bleedability.cmd
 
-priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error, limit exceeded, skipped or colliding input, or no article with --strict, 2 invalid arguments.\n"
+priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the readable article from HTML. Reads stdin when FILE is absent or `-`.\n\nOptions:\n  --url <base>            Base URL for relative href/src links\n  --format <f>            md (default, alias markdown), html, text or json\n  --out <path>            Write to a file (a directory with --dir)\n  --dir <inDir>           Convert every .html/.htm/.xhtml file under inDir (needs --out)\n  --char-threshold <n>    Retry target for article length, not a minimum (default 500, also for 0)\n  --no-images             Omit images\n  --metadata-only         Print metadata JSON without the body\n  --strict                Exit 1 if no readable article is found or the output would be empty\n  --no-clobber            Fail instead of replacing an existing output file\n  --manifest <path>       With --dir, write JSON {written, failed, skipped}\n  --max-bytes <n>         Refuse larger inputs (default 0 = unlimited)\n  --max-nodes <n>         Refuse documents with more DOM nodes (default 0 = unlimited)\n  --max-elements <n>      Refuse documents with more elements (default 0 = unlimited)
+  --compat                Reproduce Mozilla Readability exactly, without the improvements
+  --top-candidates <n>    Candidates to compare when choosing the article (default 5)
+  --link-density-modifier <x>  Added to the link density limits when cleaning (default 0)
+  --keep-classes          Keep every class attribute
+  --keep-class <name>     Keep this class name (repeatable)
+  --video-host <host>     Also keep embeds from this host (repeatable)
+  --no-json-ld            Ignore JSON-LD metadata
+  --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error, limit exceeded, skipped or colliding input, or no article with --strict, 2 invalid arguments.\n"
 
 priv const MAX_DEPTH: u64 = 64
 
@@ -22,6 +30,8 @@ priv struct Config {
     manifest: str = ""
     max_bytes: u64 = 0
     max_nodes: u64 = 0
+    max_elements: u64 = 0
+    tune: bleedability.types.Tune = bleedability.types.Tune {}
 }
 
 /// Runs the tool on `args` (without the program name) and returns the exit status.
@@ -94,11 +104,17 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             value = arg[name.len() + 1..arg.len()].clone()
             inline = true
         }
-        if name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
+        if name == "--compat" || name == "--keep-classes" || name == "--no-json-ld" || name == "--no-images" || name == "--metadata-only" || name == "--strict" || name == "--no-clobber" || name == "--help" || name == "--version" {
             if inline {
                 return "$name takes no value"
             }
-            if name == "--no-images" {
+            if name == "--compat" {
+                c.tune.compat = true
+            } else if name == "--keep-classes" {
+                c.tune.keep_classes = true
+            } else if name == "--no-json-ld" {
+                c.tune.json_ld = false
+            } else if name == "--no-images" {
                 c.no_images = true
             } else if name == "--metadata-only" {
                 c.metadata_only = true
@@ -113,7 +129,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             }
             continue(i + 1)
         }
-        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" {
+        if name != "--url" && name != "--format" && name != "--out" && name != "--dir" && name != "--char-threshold" && name != "--manifest" && name != "--max-bytes" && name != "--max-nodes" && name != "--max-elements" && name != "--top-candidates" && name != "--keep-class" && name != "--video-host" && name != "--link-density-modifier" {
             return "unknown option '$name'"
         }
         let next = i + 1
@@ -133,6 +149,15 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             c.out = value
         } else if name == "--dir" {
             c.dir = value
+        } else if name == "--keep-class" {
+            c.tune.preserve_classes.push(value)
+        } else if name == "--video-host" {
+            c.tune.video_hosts.push(bleedability.heuristics.lower(value))
+        } else if name == "--link-density-modifier" {
+            let .Some(modifier) = decimal(value) else {
+                return "$name needs a decimal number, got '$value'"
+            }
+            c.tune.link_density_modifier = modifier
         } else if name == "--manifest" {
             c.manifest = value
         } else if name == "--format" {
@@ -156,6 +181,13 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
                 c.max_bytes = threshold
             } else if name == "--max-nodes" {
                 c.max_nodes = threshold
+            } else if name == "--max-elements" {
+                c.max_elements = threshold
+            } else if name == "--top-candidates" {
+                if threshold == 0 {
+                    return "$name needs at least 1"
+                }
+                c.tune.top_candidates = threshold
             } else {
                 c.char_threshold = threshold
             }
@@ -185,6 +217,32 @@ priv fn number(s: str) -> Option<u64> {
     }
 }
 
+/// A plain decimal such as `-0.1`, with up to 9 digits on each side of the point.
+priv fn decimal(s: str) -> Option<f64> {
+    let negative = s.starts_with("-")
+    let i: u64 = if negative { 1 } else { 0 }
+    let whole: f64 = 0.0
+    let unit: f64 = 1.0
+    let digits: u64 = 0
+    let point = false
+    if s.len() > i + 19 { return .None }
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '.' && !point {
+            point = true
+        } else if b >= '0' && b <= '9' {
+            digits += 1
+            whole = whole * 10.0 + (b - 48).to_f64()
+            if point { unit = unit * 10.0 }
+        } else {
+            return .None
+        }
+        i += 1
+    }
+    if digits == 0 { return .None }
+    .Some(if negative { 0.0 - whole / unit } else { whole / unit })
+}
+
 priv fn options(c: Config) -> bleedability.types.Options {
     bleedability.types.Options {
         url: c.url.clone(),
@@ -198,6 +256,8 @@ priv fn options(c: Config) -> bleedability.types.Options {
             .Json => bleedability.types.OUT_HTML | bleedability.types.OUT_MARKDOWN,
         },
         max_nodes: c.max_nodes,
+        max_elements: c.max_elements,
+        tune: c.tune.clone(),
     }
 }
 

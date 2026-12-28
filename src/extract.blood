@@ -23,6 +23,7 @@ priv fn restore_scores(mut d: bleedability.types.Doc, kept: Vec<(u32, f64)>) {
 /// Runs the whole pipeline with Readability's retry flags.
 pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types.Article {
     let d = bleedability.dom.parse_limited(src, opts.max_nodes)
+    d.tune = opts.tune.clone()
     if (d.limits & bleedability.types.LIMIT_NODES) != 0 {
         return bleedability.types.Article { limits: d.limits }
     }
@@ -78,6 +79,7 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         }
         // Every attempt starts from an unmodified prepared document.
         d = bleedability.dom.parse_limited(src, opts.max_nodes)
+        d.tune = opts.tune.clone()
         bleedability.clean.prep_document(mut d)
         restore_scores(mut d, kept)
         continue(attempt + 1)
