@@ -194,17 +194,14 @@ priv fn has_any_descendant(d: bleedability.types.Doc, root: u32, tags: str) -> b
 }
 
 /// The data-table verdict of _markDataTables for one table.
-priv fn is_data_table(d: bleedability.types.Doc, table: u32) -> bool {
+priv fn is_data_table(d: bleedability.types.Doc, t: Table) -> bool {
+    let table = t.node
     if bleedability.arena.attr(d, table, "role") == "presentation" { return false }
     if bleedability.arena.attr(d, table, "datatable") == "0" { return false }
     if bleedability.arena.attr(d, table, "summary") != "" { return true }
-    let n = bleedability.arena.next_in(d, table, table)
-    while n != bleedability.types.NONE && !bleedability.arena.is_tag(d, n, "caption") {
-        n = bleedability.arena.next_in(d, table, n)
-    }
-    if n != bleedability.types.NONE && bleedability.arena.first_child(d, n) != bleedability.types.NONE { return true }
-    if has_any_descendant(d, table, "|col|colgroup|tfoot|thead|th|") { return true }
-    if has_any_descendant(d, table, "|table|") { return false }
+    if t.caption != bleedability.types.NONE && bleedability.arena.first_child(d, t.caption) != bleedability.types.NONE { return true }
+    if t.has_parts { return true }
+    if t.has_table { return false }
     let size = bleedability.heuristics.row_column_count(d, table)
     if size.columns == 1 || size.rows == 1 { return false }
     if size.rows >= 10 || size.columns > 4 { return true }
@@ -212,10 +209,60 @@ priv fn is_data_table(d: bleedability.types.Doc, table: u32) -> bool {
 }
 
 /// Readability _markDataTables.
+priv struct Table {
+    node: u32
+    /// Index of the enclosing table; `NO_TABLE` without one.
+    up: u64
+    /// First caption inside in document order, and its place in that order.
+    caption: u32
+    caption_at: u64
+    has_parts: bool = false
+    has_table: bool = false
+}
+priv const NO_TABLE: u64 = 0xFFFFFFFFFFFFFFFF
+
 priv fn mark_data_tables(mut d: bleedability.types.Doc, root: u32) {
-    for table in elements(d, root, "|table|") {
-        let data = is_data_table(d, table)
-        d.nodes[table.to_u64()].data_table = data
+    // One walk notes what each table holds directly; nested tables then pass it outwards.
+    let tables: Vec<Table> = []
+    let near: Vec<u64> = []
+    for i in 0..d.nodes.len() { near.push(NO_TABLE) }
+    let at: u64 = 0
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        at += 1
+        let owner = near[bleedability.arena.parent(d, n).to_u64()]
+        near[n.to_u64()] = owner
+        if bleedability.arena.is_tag(d, n, "table") {
+            if owner != NO_TABLE { tables[owner].has_table = true }
+            near[n.to_u64()] = tables.len()
+            tables.push(Table { node: n, up: owner, caption: bleedability.types.NONE, caption_at: 0 })
+        } else if owner != NO_TABLE {
+            if bleedability.arena.is_tag(d, n, "caption") {
+                if tables[owner].caption == bleedability.types.NONE {
+                    tables[owner].caption = n
+                    tables[owner].caption_at = at
+                }
+            } else if bleedability.arena.is_any(d, n, "|col|colgroup|tfoot|thead|th|") {
+                tables[owner].has_parts = true
+            }
+        }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    let k = tables.len()
+    while k > 0 {
+        k -= 1
+        let up = tables[k].up
+        if up != NO_TABLE {
+            if tables[k].has_parts { tables[up].has_parts = true }
+            let caption = tables[k].caption
+            let place = tables[k].caption_at
+            if caption != bleedability.types.NONE && (tables[up].caption == bleedability.types.NONE || place < tables[up].caption_at) {
+                tables[up].caption = caption
+                tables[up].caption_at = place
+            }
+        }
+        let data = is_data_table(d, tables[k])
+        d.nodes[tables[k].node.to_u64()].data_table = data
     }
 }
 
@@ -1276,10 +1323,34 @@ priv fn simplify_nested(mut d: bleedability.types.Doc, article: u32) -> Vec<(str
     let lost: Vec<(str, u32)> = []
     // Where the ids lost in the wrapper chain being collapsed start.
     let chain: u64 = 0
+    // Per subtree: holds text, and how many `br` and `hr`. The loop only drops or unwraps nodes it
+    // has reached, which leaves the subtrees of all later nodes as they were.
+    let solid: Vec<bool> = []
+    let breaks: Vec<u64> = []
+    let zero: u64 = 0
+    for i in 0..d.nodes.len() {
+        solid.push(false)
+        breaks.push(zero)
+    }
+    let order: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        order.push(n)
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    let k = order.len()
+    while k > 0 {
+        k -= 1
+        let c = order[k].to_u64()
+        let up = bleedability.arena.parent(d, order[k]).to_u64()
+        if solid[c] || (bleedability.arena.is_text(d, order[k]) && !bleedability.heuristics.is_blank(d.nodes[c].text)) { solid[up] = true }
+        breaks[up] += breaks[c]
+        if bleedability.arena.is_tag(d, order[k], "br") || bleedability.arena.is_tag(d, order[k], "hr") { breaks[up] += 1 }
+    }
     let node = bleedability.arena.next_in(d, article, article)
     while node != bleedability.types.NONE {
         if (bleedability.arena.is_tag(d, node, "div") || bleedability.arena.is_tag(d, node, "section")) && !bleedability.arena.attr(d, node, "id").starts_with("readability") {
-            if bleedability.heuristics.is_empty_element(d, node) {
+            if !solid[node.to_u64()] && bleedability.arena.element_count(d, node) == breaks[node.to_u64()] {
                 let next = bleedability.arena.next_skip(d, article, node)
                 bleedability.arena.detach(mut d, node)
                 node = next
