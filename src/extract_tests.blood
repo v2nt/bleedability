@@ -840,3 +840,10 @@ test "the one article in main is kept whole when a section of it wins" {
     assert a.text.contains("Opening words")
     assert a.text.contains("Closing words")
 }
+
+test "html kept as a formula's annotation stays in its paragraph" {
+    let html = page_with("", "<p>Equation <math><mi><span>inline math</span></mi><annotation-xml encoding=\"text/html\"><p>Fallback math.</p></annotation-xml></math> ends here.</p>")
+    let a = run_compat(html)
+    assert a.content.contains("<annotation-xml encoding=\"text/html\"><p>Fallback math.</p></annotation-xml></math> ends here.</p>")
+    assert run(html).content.contains("ends here.</p>")
+}

@@ -81,7 +81,19 @@ priv fn barrier(t: str) -> bool {
 priv fn special_at(p: P, i: u64) -> bool {
     let t = name_of(p, p.open[i])
     if p.ns[i] == 0 { return special(t) }
-    match t { "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext" | "annotation-xml" => true, _ => false }
+    holds_html(t, p.ns[i])
+}
+
+/// The SVG and MathML elements that may hold HTML; all of them are special and bound the scopes.
+priv fn holds_html(t: str, ns: u32) -> bool {
+    if ns == 1 { return t == "foreignObject" || t == "desc" || t == "title" }
+    math_text(t) || t == "annotation-xml"
+}
+
+/// Whether the open element at stack index `i` ends the default scope.
+priv fn bounds_scope(p: P, i: u64) -> bool {
+    let t = name_of(p, p.open[i])
+    if p.ns[i] == 0 { barrier(t) } else { holds_html(t, p.ns[i]) }
 }
 
 /// Stack index of `t` in the given scope (0 default, 1 list item, 2 button, 3 table).
@@ -91,8 +103,8 @@ priv fn in_scope(p: P, t: str, kind: u32) -> Option<u64> {
         i -= 1
         let e = name_of(p, p.open[i])
         if e == t && p.ns[i] == 0 { return .Some(i) }
-        let stop = if kind == 3 { e == "html" || e == "table" || e == "template" } else {
-            barrier(e) || (kind == 1 && (e == "ol" || e == "ul")) || (kind == 2 && e == "button") || (p.ns[i] != 0 && (e == "foreignObject" || e == "desc" || e == "title" || e == "mi" || e == "mo" || e == "mn" || e == "ms" || e == "mtext"))
+        let stop = if kind == 3 { p.ns[i] == 0 && (e == "html" || e == "table" || e == "template") } else {
+            bounds_scope(p, i) || (kind == 1 && (e == "ol" || e == "ul")) || (kind == 2 && e == "button")
         }
         if stop { return .None }
     }
@@ -329,7 +341,8 @@ priv fn any_other_end(mut p: P, name: str) {
     while i > 0 {
         i -= 1
         let e = name_of(p, p.open[i])
-        if e == name && p.ns[i] == 0 {
+        // By name alone, as parse5: `</mi>` closes a MathML `mi` over open HTML.
+        if e == name {
             implied(mut p, name)
             pop_to(mut p, i)
             return
@@ -369,13 +382,10 @@ priv fn adopt(mut p: P, name: str) {
         }
         // Not in scope (a table, cell or caption opened since): the end tag is ignored.
         for j in si + 1..p.open.len() {
-            if p.ns[j] == 0 && barrier(name_of(p, p.open[j])) { return }
+            if bounds_scope(p, j) { return }
         }
         let k = si + 1
         while k < p.open.len() && !special_at(p, k) { k += 1 }
-        for j in si + 1..p.open.len() {
-            if barrier(name_of(p, p.open[j])) && j < k { return }
-        }
         if k >= p.open.len() {
             pop_to(mut p, si)
             fmt_remove(mut p, fi)
@@ -653,11 +663,11 @@ priv fn end_body(mut p: P, n: str) {
         while i > 0 {
             i -= 1
             let e = name_of(p, p.open[i])
-            if heading(e) {
+            if p.ns[i] == 0 && heading(e) {
                 pop_to(mut p, i)
                 return
             }
-            if barrier(e) { return }
+            if bounds_scope(p, i) { return }
         }
         return
     }
@@ -801,6 +811,8 @@ priv fn foreign_start(mut p: P, t: bleedability.tokenizer.Token, ns: u32) {
     let attrs = t.attrs.clone()
     if ns == 1 {
         for i in 0..attrs.len() { attrs[i].name = svg_attr(attrs[i].name) }
+    } else {
+        for i in 0..attrs.len() { if attrs[i].name == "definitionurl" { attrs[i].name = "definitionURL" } }
     }
     let _ = push(mut p, name, move attrs, ns)
     if t.closed { pop(mut p) }
@@ -822,14 +834,21 @@ priv fn math_text(t: str) -> bool {
 
 /// Where HTML may start again inside SVG or MathML.
 priv fn integration(p: P) -> bool {
-    match tag(p) {
-        "foreignObject" | "desc" | "title" => true,
-        "annotation-xml" => {
-            let encoding = bleedability.heuristics.lower(bleedability.arena.attr(p.d, cur(p), "encoding"))
-            encoding == "text/html" || encoding == "application/xhtml+xml"
-        },
-        _ => math_text(tag(p)),
+    let t = tag(p)
+    if t == "annotation-xml" && cur_ns(p) == 2 {
+        let encoding = bleedability.heuristics.lower(bleedability.arena.attr(p.d, cur(p), "encoding"))
+        return encoding == "text/html" || encoding == "application/xhtml+xml"
     }
+    holds_html(t, cur_ns(p))
+}
+
+/// `font` with one of these attributes is HTML, not the SVG element of that name.
+priv fn html_font(t: bleedability.tokenizer.Token) -> bool {
+    if t.name != "font" { return false }
+    for i in 0..t.attrs.len() {
+        if t.attrs[i].name == "color" || t.attrs[i].name == "face" || t.attrs[i].name == "size" { return true }
+    }
+    false
 }
 
 priv fn breakout(t: str) -> bool {
@@ -1206,9 +1225,9 @@ priv fn foreign(mut p: P, t: bleedability.tokenizer.Token) -> bool {
         return true
     }
     if t.kind == 2 {
-        let symbol = (t.name == "mglyph" || t.name == "malignmark") && math_text(tag(p))
-        if integration(p) && !symbol || t.name == "svg" && tag(p) == "annotation-xml" { return false }
-        if breakout(t.name) {
+        let symbol = (t.name == "mglyph" || t.name == "malignmark") && ns == 2 && math_text(tag(p))
+        if integration(p) && !symbol || t.name == "svg" && ns == 2 && tag(p) == "annotation-xml" { return false }
+        if breakout(t.name) || html_font(t) {
             while cur_ns(p) != 0 && !integration(p) { pop(mut p) }
             return false
         }

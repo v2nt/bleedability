@@ -128,3 +128,21 @@ test "HTML starts again inside MathML only where the standard says" {
     let glyph = bleedability.dom.parse_with("<math><mi><malignmark/><mglyph/>x</mi></math>", 0, true)
     assert bleedability.arena.text_content(glyph, bleedability.arena.by_tag(glyph, 0, "mi")[0]) == "x"
 }
+
+test "html inside an annotation stays there" {
+    for encoding in ["text/html", "TEXT/HTML", "application/xhtml+xml"] {
+        assert(dump("<p>a<math><mi>b</mi><annotation-xml encoding=\"${encoding}\"><p>c</p></annotation-xml></math>d") == "<html><head><body><p>'a'<math><mi>'b'<annotation-xml><p>'c''d'")
+    }
+    // Any other encoding is plain MathML, which a paragraph ends.
+    for encoding in ["", "application/mathml-content+xml", " text/html"] {
+        assert(dump("<p>a<math><annotation-xml encoding=\"${encoding}\"><p>c</p></annotation-xml></math>d") == "<html><head><body><p>'a'<math><annotation-xml><p>'c''d'")
+    }
+}
+
+test "svg and mathml elements that hold html bound the scopes" {
+    for name in ["foreignObject", "desc", "title"] {
+        assert(dump("<p>a<svg><${name}><p>b</p></${name}></svg>c") == "<html><head><body><p>'a'<svg><${name}><p>'b''c'")
+    }
+    assert(dump("<math><mi><b>x</mi></math>y") == "<html><head><body><math><mi><b>'x'<b>'y'")
+    assert(dump("<svg><font>x</font><font size=1>y") == "<html><head><body><svg><font>'x'<font>'y'")
+}
