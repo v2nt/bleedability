@@ -1229,3 +1229,23 @@ test "a section or article for screen readers only is left out" {
         assert a.text_content.contains("Next paragraph number 4")
     }
 }
+
+test "a short invitation to a newsletter inside the article is left out" {
+    let block = "<div class=\"box\"><h3>Harbour letters</h3><p>Get the harbour newsletter every Friday.</p><p>PROMISE of fresh news.</p></div>"
+    let text = "${prose("Main")}${prose("More")}$block${prose("Next")}"
+    let a = run("<html><head><title>The harbour at dawn</title></head><body><article>$text</article></body></html>")
+    assert !a.text_content.contains("PROMISE")
+    assert a.text_content.contains("Main paragraph number 4")
+    assert a.text_content.contains("Next paragraph number 0")
+    assert run_compat("<html><head><title>The harbour at dawn</title></head><body><article>$text</article></body></html>").text_content.contains("PROMISE")
+}
+
+test "text about newsletters is not an invitation" {
+    let block = "<div class=\"box\"><p>Get the harbour newsletter every Friday.</p><p>PROMISE of fresh news.</p></div>"
+    let titled = run("<html><head><title>How to write a newsletter people read</title></head><body><article>${prose("Main")}${prose("More")}$block${prose("Next")}</article></body></html>")
+    assert titled.text_content.contains("PROMISE")
+    for line in ["Get a newsletter going before the shop opens, because the first readers are the ones who will tell their friends.", "Join the mailing list?", "The harbour newsletter began in 1950."] {
+        let a = run("<html><head><title>The harbour at dawn</title></head><body><article>${prose("Main")}${prose("More")}<div><p>$line</p><p>KEPT with it.</p></div>${prose("Next")}</article></body></html>")
+        assert a.text_content.contains("KEPT with it")
+    }
+}
