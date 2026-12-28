@@ -1,7 +1,7 @@
 /// A WHATWG-style URL resolver covering what `new URL(href, base).href` does for web links.
 ///
-/// Gaps: non-ASCII hosts are left as written (no IDNA/punycode), percent escapes in a host are
-/// decoded only when they yield ASCII, and IPv4 and IPv6 literals are not canonicalised.
+/// `bleedability.idna` writes host names and IP addresses; a host over 512 bytes is refused. There is
+/// no limit on the length of a base here: `bleedability.clean` decides which page bases to use.
 namespace bleedability.url
 
 /// Resolves `href` against `base` like the WHATWG URL parser; returns `href` unchanged when it cannot.

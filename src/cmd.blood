@@ -603,7 +603,7 @@ priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sy
         }
         // A rename needs no permission on the file it replaces, so ask first.
         if st.kind is .File && !keep && !writable(target) {
-            return "cannot write $path: it is read-only"
+            return "cannot write $path: it is read-only or locked"
         }
     }
     try {
