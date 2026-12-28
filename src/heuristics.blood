@@ -25,11 +25,11 @@ pub fn lower(s: str) -> str {
 pub fn has_any(s: str, alts: str) -> bool {
     let t: [u8] = s
     let a: [u8] = alts
+    // A node without class and id, and a list without a space.
+    if t.len() == 1 && t[0] == ' ' && !a.is_empty() && !alts.contains(" ") { return false }
     // Which bytes occur in `s`, folded to six bits: most literals cannot start anywhere in it.
     let seen: u64 = 0
     for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
-    // A node without class and id: no literal is a lone space.
-    if t.len() == 1 && t[0] == ' ' && !alts.contains(" ") && !alts.is_empty() { return false }
     let from: u64 = 0
     while from <= a.len() {
         let to = from
@@ -57,12 +57,39 @@ priv fn holds(t: [u8], word: [u8]) -> bool {
 
 /// REGEXPS.unlikelyCandidates over class+id text.
 pub fn is_unlikely(s: str) -> bool {
-    has_any(lower(s), "-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote")
+    has_any_case(s, "-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote")
 }
+/// `has_any` on the lowercase form of `s`, which is copied only when it has a capital.
+pub fn has_any_case(s: str, alts: str) -> bool {
+    let t: [u8] = s
+    for i in 0..t.len() {
+        if t[i] >= 65 && t[i] <= 90 { return has_any(lower(s), alts) }
+    }
+    has_any(s, alts)
+}
+
+/// Whether the lowercase form of `s` contains `word`, which is lowercase and not empty.
+pub fn contains_any_case(s: str, word: str) -> bool {
+    if s.contains(word) { return true }
+    let t: [u8] = s
+    let w: [u8] = word
+    let i: u64 = 0
+    while i + w.len() <= t.len() {
+        if fold(t[i]) == w[0] {
+            let k: u64 = 1
+            while k < w.len() && fold(t[i + k]) == w[k] { k += 1 }
+            if k == w.len() { return true }
+        }
+        i += 1
+    }
+    false
+}
+priv fn fold(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
 /// REGEXPS.okMaybeItsACandidate.
-pub fn is_ok_maybe(s: str) -> bool { has_any(lower(s), "and|article|body|column|content|main|mathjax|shadow") }
+pub fn is_ok_maybe(s: str) -> bool { has_any_case(s, "and|article|body|column|content|main|mathjax|shadow") }
 /// REGEXPS.byline.
-pub fn is_byline(s: str) -> bool { has_any(lower(s), "byline|author|dateline|writtenby|p-author") }
+pub fn is_byline(s: str) -> bool { has_any_case(s, "byline|author|dateline|writtenby|p-author") }
 
 priv fn is_alnum(b: u8) -> bool { (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
 
@@ -536,6 +563,9 @@ priv fn has_text_beside_svg(d: bleedability.types.Doc, root: u32) -> bool {
 }
 
 pub fn is_blank(s: str) -> bool {
+    let t: [u8] = s
+    if t.is_empty() { return true }
+    if t[0] > 32 && t[0] < 128 { return false }
     for c in s.chars() {
         if !bleedability.arena.is_space(c) { return false }
     }

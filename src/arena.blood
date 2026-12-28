@@ -56,10 +56,10 @@ pub fn listed(tags: str, word: view str) -> bool {
     let n = w.len()
     let i: u64 = 0
     while i + n + 1 < t.len() {
-        if t[i] == '|' && t[i + n + 1] == '|' {
-            let k: u64 = 0
+        if t[i] == '|' && t[i + n + 1] == '|' && (n == 0 || t[i + 1] == w[0]) {
+            let k: u64 = 1
             while k < n && t[i + 1 + k] == w[k] { k += 1 }
-            if k == n { return true }
+            if k >= n { return true }
         }
         i += 1
     }
@@ -219,6 +219,12 @@ pub fn next_skip(d: bleedability.types.Doc, root: u32, n: u32) -> u32 {
 pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
     let out: Vec<u32> = []
     let all = tag == "*"
+    // Most tags looked up on the whole page are not in it, and the arena is quicker to scan than the tree.
+    if root == 0 && !all {
+        let i: u64 = 0
+        while i < d.nodes.len() && d.nodes[i].tag != tag { i += 1 }
+        if i == d.nodes.len() { return out }
+    }
     let n = next_in(d, root, root)
     while n != bleedability.types.NONE {
         if is_element(d, n) && (all || d.nodes[n.to_u64()].tag == tag) { out.push(n) }

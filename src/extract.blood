@@ -517,10 +517,12 @@ priv fn lead_source(d: bleedability.types.Doc, img: u32) -> str {
 
 /// A cheap test that spares most pages the walk `lead_candidates` does.
 priv fn may_have_lead(page: str) -> bool {
-    let src = bleedability.heuristics.lower(page)
-    if !src.contains("<img") || !src.contains("<h1") { return false }
+    if !bleedability.heuristics.contains_any_case(page, "<h1") || !bleedability.heuristics.contains_any_case(page, "<img") { return false }
     for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image", "<header", "entry-header"] {
-        if src.contains(mark) { return true }
+        if page.contains(mark) { return true }
+    }
+    for mark in ["<figure", "hero", "featured", "lead-", "entry-image", "post-thumbnail", "wp-post-image", "<header", "entry-header"] {
+        if bleedability.heuristics.contains_any_case(page, mark) { return true }
     }
     false
 }

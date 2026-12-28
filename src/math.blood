@@ -15,7 +15,7 @@ priv struct Found {
 }
 
 /// Whether the space-separated list `classes` holds `word`.
-pub fn has_word(classes: str, word: str) -> bool {
+pub fn has_word(classes: view str, word: str) -> bool {
     if !classes.contains(word) { return false }
     for w in classes.split_whitespace() {
         if w == word { return true }
@@ -148,13 +148,13 @@ priv fn rendered_from(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
-priv fn is_mathjax(class: str) -> bool { class.starts_with("MathJax") || class.starts_with("mjx-chtml") }
+priv fn is_mathjax(class: view str) -> bool { class.starts_with("MathJax") || class.starts_with("mjx-chtml") }
 
 /// The formula starting at `n`, if one does.
 priv fn formula(d: bleedability.types.Doc, n: u32, mut work: u64) -> Option<Found> {
     let none = bleedability.types.NONE
-    let tag = bleedability.arena.tag_of(d, n).to_owned()
-    let class = class_of(d, n)
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    let class: view str = bleedability.arena.attr(d, n, "class")
     if tag == "script" {
         let kind = bleedability.arena.attr(d, n, "type").to_owned()
         if !kind.starts_with("math/tex") { return .None }
@@ -222,7 +222,12 @@ pub fn mark(mut d: bleedability.types.Doc) {
             n = bleedability.arena.next_skip(d, 0, n)
             continue
         }
-        if is_mathjax(bleedability.arena.attr(d, n, "class").to_owned()) && rendered_from(d, n) {
+        // Without attributes only these two can be a formula.
+        if d.nodes[n.to_u64()].attrs.is_empty() && tag != "math" && tag != "mjx-container" {
+            n = bleedability.arena.next_in(d, 0, n)
+            continue
+        }
+        if is_mathjax(bleedability.arena.attr(d, n, "class")) && rendered_from(d, n) {
             copies.push(n)
             n = bleedability.arena.next_skip(d, 0, n)
             continue

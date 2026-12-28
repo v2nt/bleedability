@@ -129,22 +129,29 @@ priv fn is_caption(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 pub fn mark(mut d: bleedability.types.Doc) {
-    let ids: std.BTreeMap<str, u32> = std.BTreeMap.new()
     let links: Vec<u32> = []
     let page = ""
     for i in 0..d.nodes.len() {
         let n = i.to_u32()
-        if !bleedability.arena.is_element(d, n) { continue }
+        if !bleedability.arena.is_element(d, n) || d.nodes[i].attrs.is_empty() { continue }
         for name in [REF, DEF, BACK] {
             if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
         }
+        if bleedability.arena.is_tag(d, n, "a") {
+            if page.is_empty() { page = own_address(d, n) }
+            if ref_kind(d, n) > 0 && !is_back(d, n) { links.push(n) }
+        }
+    }
+    if links.is_empty() { return }
+    let ids: std.BTreeMap<str, u32> = std.BTreeMap.new()
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_element(d, n) || d.nodes[i].attrs.is_empty() { continue }
         let id = bleedability.arena.attr(d, n, "id").to_owned()
         if !id.is_empty() && !ids.contains(id) { ids.insert(id, n) }
         if bleedability.arena.is_tag(d, n, "a") {
             let name = bleedability.arena.attr(d, n, "name").to_owned()
             if !name.is_empty() && !ids.contains(name) { ids.insert(name, n) }
-            if page.is_empty() { page = own_address(d, n) }
-            if ref_kind(d, n) > 0 && !is_back(d, n) { links.push(n) }
         }
     }
     let captions: Vec<u32> = []
