@@ -346,6 +346,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             return false
         },
         "table" => {
+            if !d.tune.compat && page_header(d, n) { return false }
             flush_label(mut w)
             brk(mut w, 2)
             if w.table == bleedability.types.NONE && w.rowtable == bleedability.types.NONE && w.oneline == 0 {
@@ -2001,6 +2002,25 @@ priv fn head_rows(d: bleedability.types.Doc, first: Vec<Row>, rows: u64) -> u64 
         k += 1
     }
     if k > MAX_HEAD || k == rows { 1 } else { k }
+}
+
+/// Whether a table is the running header and footer of a printed page (RFCs): one plain row in
+/// `thead`, one in `tfoot` and nothing between them for these to head or sum up.
+priv fn page_header(d: bleedability.types.Doc, table: u32) -> bool {
+    let c = bleedability.arena.first_element(d, table)
+    for want in ["thead", "tfoot"] {
+        if c == bleedability.types.NONE || !bleedability.arena.is_tag(d, c, want) { return false }
+        let row = bleedability.arena.first_element(d, c)
+        if row == bleedability.types.NONE || !bleedability.arena.is_tag(d, row, "tr") || bleedability.arena.next_element(d, row) != bleedability.types.NONE { return false }
+        let cell = bleedability.arena.first_element(d, row)
+        // Header cells, or anything but text in a cell, make it a table of its own.
+        while cell != bleedability.types.NONE {
+            if !bleedability.arena.is_tag(d, cell, "td") || bleedability.arena.first_element(d, cell) != bleedability.types.NONE { return false }
+            cell = bleedability.arena.next_element(d, cell)
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+    c == bleedability.types.NONE
 }
 
 /// Stops at a nested table, so each is scanned once.

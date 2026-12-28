@@ -161,6 +161,13 @@ test "md bullets that say nothing are left out" {
     assert page(box, compat()).markdown.contains("- - Founded\n")
 }
 
+test "md a page's running header is not a table" {
+    let ears = "<table><thead><tr><td>RFC 9110</td><td>HTTP Semantics</td></tr></thead><tfoot><tr><td>Fielding</td><td>[Page]</td></tr></tfoot></table>"
+    assert !plain_page(ears).contains("RFC 9110")
+    assert page(ears, compat()).markdown.contains("| RFC 9110 | HTTP Semantics |")
+    assert plain_page(ears.replace("<tfoot>", "<tbody><tr><td>a</td><td>b</td></tr></tbody><tfoot>")).contains("| RFC 9110 | HTTP Semantics |")
+}
+
 test "md without links names an embed" {
     let src = "<p>Watch <iframe src=\"https://www.youtube.com/embed/abc\"></iframe> now.</p>"
     assert page(src, bleedability.types.Options { keep_links: false }).markdown.contains("Watch (iframe) now.")
