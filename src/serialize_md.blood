@@ -28,6 +28,9 @@ priv struct List {
     ordered: bool
     literal: bool
     next: i64
+    /// The number Markdown would give the next item; a list that `split`s starts anew at any other.
+    due: i64 = 0
+    split: bool = false
 }
 
 priv struct Writer {
@@ -306,16 +309,31 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
         },
         "ul" | "ol" | "menu" => {
             flush_label(mut w)
-            open_list(mut w, d, n, tag == "ol")
+            if !wraps_list(d, n) { open_list(mut w, d, n, tag == "ol") }
         },
         "li" => {
             brk(mut w, 1)
+            if wraps_list(d, bleedability.arena.parent(d, n)) { return true }
             if !w.lists.is_empty() {
                 let top = w.lists.len() - 1
                 let value = integer(bleedability.arena.attr(d, n, "value"))
                 if value is .Some(v) { w.lists[top].next = v }
+                if w.lists[top].split && w.oneline == 0 {
+                    if w.lists[top].next != w.lists[top].due {
+                        w.alts[top] = !w.alts[top]
+                        brk(mut w, 2)
+                    }
+                    w.lists[top].due = w.lists[top].next + 1
+                }
             }
-            if w.oneline == 0 { push_item(mut w) }
+            if w.oneline == 0 {
+                push_item(mut w)
+                if !w.plain && !d.tune.compat {
+                    let task = bleedability.arena.attr(d, n, bleedability.notes.TASK)
+                    if task == "done" { w.label = "${w.label}[x] " }
+                    if task == "open" { w.label = "${w.label}[ ] " }
+                }
+            }
         },
         "blockquote" => {
             flush_label(mut w)
@@ -328,6 +346,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             return false
         },
         "table" => {
+            if !d.tune.compat && page_header(d, n) { return false }
             flush_label(mut w)
             brk(mut w, 2)
             if w.table == bleedability.types.NONE && w.rowtable == bleedability.types.NONE && w.oneline == 0 {
@@ -370,7 +389,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
         },
         "td" | "th" => {
             if w.rowtable != bleedability.types.NONE {
-                open_cell(mut w)
+                open_cell(mut w, !d.tune.compat && (!holds_blocks(d, n) || alone_list(d, n)), !d.tune.compat && alone_list(d, n))
             } else if w.table == bleedability.types.NONE {
                 brk(mut w, 2)
             } else {
@@ -402,7 +421,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "a" => {
-            let url = address(w, bleedability.arena.attr(d, n, "href"))
+            let url = target(w, d, n)
             if url.len() > 0 && !w.plain {
                 let title = title_of(bleedability.arena.attr(d, n, "title"))
                 push_mark(mut w, 4, "[", "](${url}${title})", n)
@@ -447,10 +466,12 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         "dt" | "dd" | "center" | "form" | "fieldset" => brk(mut w, 1),
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
             w.oneline -= 1
+            keep_hashes(mut w)
             brk(mut w, 2)
             w.lead = ""
         },
         "ul" | "ol" | "menu" => {
+            if wraps_list(d, n) { return }
             let list = w.lists.pop() ?? List { ordered: false, literal: false, next: 0 }
             let _ = w.steps.pop() ?? 1
             let alt = w.alts.pop() ?? false
@@ -460,6 +481,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             brk(mut w, if w.lists.is_empty() || item_goes_on(d, n) { 2 } else { 1 })
         },
         "li" => {
+            if wraps_list(d, bleedability.arena.parent(d, n)) { return }
             flush_label(mut w)
             brk(mut w, 1)
             if w.oneline == 0 { pop_frame(mut w) }
@@ -667,6 +689,35 @@ priv fn head_line(mut w: Writer, d: bleedability.types.Doc, tr: u32) {
     w.skip = w.head - 1
 }
 
+/// A list of one item that holds nothing but another list: its bullet says nothing.
+priv fn wraps_list(d: bleedability.types.Doc, n: u32) -> bool {
+    if d.tune.compat || !is_list(d, n) { return false }
+    let li = only_child(d, n)
+    li != bleedability.types.NONE && bleedability.arena.is_tag(d, li, "li") && is_list(d, only_child(d, li))
+}
+
+priv fn is_list(d: bleedability.types.Doc, n: u32) -> bool {
+    n != bleedability.types.NONE && (bleedability.arena.is_tag(d, n, "ul") || bleedability.arena.is_tag(d, n, "ol") || bleedability.arena.is_tag(d, n, "menu"))
+}
+
+/// The one element in `n` when no text stands beside it, else none. Bounded, as it is asked again
+/// for each item.
+priv fn only_child(d: bleedability.types.Doc, n: u32) -> u32 {
+    let found = bleedability.types.NONE
+    let c = bleedability.arena.first_child(d, n)
+    for _ in 0..8 {
+        if c == bleedability.types.NONE { return found }
+        if bleedability.arena.is_element(d, c) {
+            if found != bleedability.types.NONE { return bleedability.types.NONE }
+            found = c
+        } else if bleedability.arena.is_text(d, c) && !d.nodes[c.to_u64()].text.trim().is_empty() {
+            return bleedability.types.NONE
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    bleedability.types.NONE
+}
+
 priv fn open_list(mut w: Writer, d: bleedability.types.Doc, n: u32, ordered: bool) {
     let nested = !w.lists.is_empty()
     let step: i64 = if ordered && bleedability.arena.has_attr(d, n, "reversed") { -1 } else { 1 }
@@ -681,22 +732,41 @@ priv fn open_list(mut w: Writer, d: bleedability.types.Doc, n: u32, ordered: boo
     let literal = false
     let next = start
     let expected = start
+    // A jump in the numbers can also be written as a new list with the other delimiter, which
+    // Markdown starts at any number. With a jump at most items (a countdown), one list of literal
+    // numbers reads better than a list per item.
+    let split = !d.tune.compat && !w.plain
+    let jumps: i64 = 0
+    let first = start
+    let seen = false
     c = bleedability.arena.first_element(d, n)
     while ordered && c != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, c, "li") {
             let number = integer(bleedability.arena.attr(d, c, "value")) ?? next
+            if number < 0 || number > 999999999 { split = false }
             if number != expected || number < 0 || number > 999999999 { literal = true }
+            if !seen {
+                first = number
+            } else if number != next - step + 1 {
+                jumps += 1
+            }
+            seen = true
             next = number + step
             expected += 1
         }
         c = bleedability.arena.next_element(d, c)
+    }
+    if !literal || jumps * 2 > items { split = false }
+    if split {
+        literal = false
+        start = first
     }
     // Only a list starting at 1 may interrupt the paragraph above it.
     brk(mut w, if !nested || (ordered && !literal && start != 1) { 2 } else { 1 })
     let key = w.lists.len() * 4 + (if ordered { 1 } else { 0 })
     let alt = w.ended > 0 && w.ended == w.out.len() && w.ended_key == key
     w.alts.push(alt && !w.plain)
-    w.lists.push(List { ordered: ordered, literal: literal && !w.plain, next: start })
+    w.lists.push(List { ordered: ordered, literal: literal && !w.plain, next: start, due: start, split: split })
     w.steps.push(step)
 }
 
@@ -809,6 +879,51 @@ priv fn escaped(s: str, table: bool, dollars: u64) -> str {
     e.to_str() ?? ""
 }
 
+/// Text from outside the body, such as the title, on one line without control characters.
+pub fn plain_line(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        // U+0080 to U+009F are controls as well.
+        if s.byte(i) == 194 && i + 1 < s.len() && s.byte(i + 1) < 160 {
+            out.push_byte(32)
+            i += 2
+        } else {
+            out.push_byte(s.byte(i))
+            i += 1
+        }
+    }
+    collapse(out.to_str() ?? "").trim()
+}
+
+/// `plain_line` as the text of a Markdown heading, with nothing in it read as Markdown or HTML.
+pub fn heading_text(s: str) -> str {
+    let line = plain_line(s)
+    let end = hashes_at(line)
+    "${escaped(line[0..end].clone(), false, 1)}${if end < line.len() { "\\" } else { "" }}${line[end..line.len()]}"
+}
+
+/// Escapes `#`s that end a heading's text (`Learn C #`), which Markdown would drop.
+priv fn keep_hashes(mut w: Writer) {
+    if w.plain { return }
+    flush_closers(mut w)
+    let text = w.out.view_of()
+    let k = text.len()
+    while k > 0 && text[k - 1] == 35 { k -= 1 }
+    let count = text.len() - k
+    if count == 0 || k == 0 || text[k - 1] != 32 { return }
+    w.out.truncate(k)
+    w.out.push_byte(92)
+    for _ in 0..count { w.out.push_byte(35) }
+}
+
+/// Where the `#`s start that would close a heading of this text; its length when there are none.
+priv fn hashes_at(s: str) -> u64 {
+    let k = s.len()
+    while k > 0 && s.byte(k - 1) == 35 { k -= 1 }
+    if k == 0 || s.byte(k - 1) == 32 { k } else { s.len() }
+}
+
 /// Text that starts a line, so its first word must not be read as block syntax.
 priv fn escaped_line(s: str, dollars: u64) -> str {
     let cut = s.find(" ") ?? s.len()
@@ -819,13 +934,38 @@ priv fn escaped_line(s: str, dollars: u64) -> str {
 }
 
 /// A cell of a row-per-item table: a nested item, led by its column header.
-priv fn open_cell(mut w: Writer) {
+/// Whether a cell holds a list or table, whose bullets would run into those of the next cells.
+priv fn holds_blocks(d: bleedability.types.Doc, cell: u32) -> bool {
+    let n = bleedability.arena.next_in(d, cell, cell)
+    while n != bleedability.types.NONE {
+        if is_list(d, n) || bleedability.arena.is_tag(d, n, "table") { return true }
+        n = bleedability.arena.next_in(d, cell, n)
+    }
+    false
+}
+
+/// Whether a cell holds only a list that no other cell's list or bullet can run into: it is the
+/// only cell of its row, or the second of two after one that is plain text.
+priv fn alone_list(d: bleedability.types.Doc, cell: u32) -> bool {
+    if bleedability.arena.next_element(d, cell) != bleedability.types.NONE || !is_list(d, only_child(d, cell)) { return false }
+    let name = bleedability.arena.prev_element(d, cell)
+    if name == bleedability.types.NONE { return true }
+    bleedability.arena.prev_element(d, name) == bleedability.types.NONE && !holds_blocks(d, name) && !bleedability.arena.text_content(d, name).trim().is_empty()
+}
+
+/// A cell of a row list: a bullet below the row's own, or, for the first cell with content when
+/// `lead` allows it, the text of the row's item. A `bare` cell's own list hangs below the row.
+priv fn open_cell(mut w: Writer, lead: bool, bare: bool) {
     while w.cell < w.spans.len() && w.spans[w.cell] > 0 {
         w.spans[w.cell] -= 1
         w.cell += 1
     }
     brk(mut w, 1)
-    push_bullet(mut w)
+    if lead && !w.frames.is_empty() && (!w.frames[w.frames.len() - 1].used || (bare && w.headers.is_empty())) {
+        w.frames.push(Frame { cont: "", marker: "" })
+    } else {
+        push_bullet(mut w)
+    }
     if !w.heading && w.cell < w.headers.len() && !w.headers[w.cell].is_empty() {
         let name: str = w.headers[w.cell].clone()
         let shown: str = if w.plain { name } else { escaped_line(name, w.dollars) }
@@ -871,6 +1011,45 @@ priv fn drawing(mut w: Writer, d: bleedability.types.Doc, root: u32) {
     }
 }
 
+/// The address of the link `a`. Outside `--compat` a heading's link into its own page, the
+/// permalink many sites put there, has none.
+priv fn target(w: Writer, d: bleedability.types.Doc, a: u32) -> str {
+    let href = bleedability.arena.attr(d, a, "href")
+    if !d.tune.compat && same_page(w.base, href) && about_heading(d, a) { return "" }
+    address(w, href)
+}
+
+priv fn same_page(base: str, href: str) -> bool {
+    let url = href.trim()
+    let hash = url.find("#") ?? url.len()
+    if hash == url.len() { return false }
+    if hash == 0 { return true }
+    url[0..hash] == base[0..base.find("#") ?? base.len()]
+}
+
+/// Whether the link lies in a heading or holds one. Bounded, so nested links stay linear.
+priv fn about_heading(d: bleedability.types.Doc, a: u32) -> bool {
+    let up = bleedability.arena.parent(d, a)
+    let down = bleedability.arena.first_element(d, a)
+    for _ in 0..8 {
+        if up != bleedability.types.NONE {
+            if is_heading(d, up) { return true }
+            up = bleedability.arena.parent(d, up)
+        }
+        if down != bleedability.types.NONE {
+            if is_heading(d, down) { return true }
+            down = bleedability.arena.first_element(d, down)
+        }
+    }
+    false
+}
+
+priv fn is_heading(d: bleedability.types.Doc, n: u32) -> bool {
+    let tag: view str = bleedability.arena.tag_of(d, n)
+    tag.len() == 2 && tag.byte(0) == 104 && tag.byte(1) >= 49 && tag.byte(1) <= 54
+}
+
+/// The address to write, none when the caller wants no links.
 priv fn address(w: Writer, href: str) -> str {
     if w.links { link_url(w.base, href) } else { "" }
 }
@@ -978,7 +1157,7 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "a") {
-            let url = address(w, bleedability.arena.attr(d, n, "href"))
+            let url = target(w, d, n)
             if !url.is_empty() && !seen.contains(url) {
                 let _ = seen.insert(url.clone(), ())
                 let name = short_text(d, n, true)
@@ -1028,7 +1207,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
     let some = false
     let n = bleedability.arena.next_in(d, root, root)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, n, "a") && !address(w, bleedability.arena.attr(d, n, "href")).is_empty() {
+        if bleedability.arena.is_tag(d, n, "a") && !target(w, d, n).is_empty() {
             let text = bleedability.arena.text_content(d, n)
             if !text.trim().is_empty() {
                 parts.push((text, n))
@@ -1056,7 +1235,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
             code_span(mut w, before)
         }
         if link == bleedability.types.NONE { continue }
-        let url = address(w, bleedability.arena.attr(d, link, "href"))
+        let url = target(w, d, link)
         let title = title_of(bleedability.arena.attr(d, link, "title"))
         push_mark(mut w, 4, "[", "](${url}${title})", link)
         code_span(mut w, text)
@@ -1069,7 +1248,7 @@ priv fn linked_code(mut w: Writer, d: bleedability.types.Doc, root: u32) -> bool
 priv fn code_element(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let link = sole_link(d, n)
     if link != bleedability.types.NONE {
-        let url = address(w, bleedability.arena.attr(d, link, "href"))
+        let url = target(w, d, link)
         if !url.is_empty() {
             let title = title_of(bleedability.arena.attr(d, link, "title"))
             push_mark(mut w, 4, "[", "](${url}${title})", n)
@@ -1592,6 +1771,7 @@ priv fn fenced(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         if !d.tune.compat {
             if lang.len() == 0 { lang = data_lang(bleedability.arena.attr(d, n, "data-lang")) }
             if lang.len() == 0 && code != bleedability.types.NONE { lang = data_lang(bleedability.arena.attr(d, code, "data-lang")) }
+            if lang.len() == 0 && code != bleedability.types.NONE { lang = data_lang(bleedability.arena.attr(d, code, "data-language")) }
         }
         w.hold = true
         raw(mut w, "${ticks}${lang}")
@@ -1716,14 +1896,18 @@ priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
 }
 
 priv fn media(mut w: Writer, d: bleedability.types.Doc, n: u32) {
-    let src = address(w, bleedability.arena.attr(d, n, "src"))
+    let src = link_url(w.base, bleedability.arena.attr(d, n, "src"))
     let c = bleedability.arena.first_element(d, n)
     while src.len() == 0 && c != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, c, "source") { src = address(w, bleedability.arena.attr(d, c, "src")) }
+        if bleedability.arena.is_tag(d, c, "source") { src = link_url(w.base, bleedability.arena.attr(d, c, "src")) }
         c = bleedability.arena.next_element(d, c)
     }
     if src.len() == 0 { return }
     let tag: view str = bleedability.arena.tag_of(d, n)
+    if !w.links {
+        words(mut w, " (${tag}) ")
+        return
+    }
     raw(mut w, "[${tag}](${src})")
 }
 
@@ -1818,6 +2002,25 @@ priv fn head_rows(d: bleedability.types.Doc, first: Vec<Row>, rows: u64) -> u64 
         k += 1
     }
     if k > MAX_HEAD || k == rows { 1 } else { k }
+}
+
+/// Whether a table is the running header and footer of a printed page (RFCs): one plain row in
+/// `thead`, one in `tfoot` and nothing between them for these to head or sum up.
+priv fn page_header(d: bleedability.types.Doc, table: u32) -> bool {
+    let c = bleedability.arena.first_element(d, table)
+    for want in ["thead", "tfoot"] {
+        if c == bleedability.types.NONE || !bleedability.arena.is_tag(d, c, want) { return false }
+        let row = bleedability.arena.first_element(d, c)
+        if row == bleedability.types.NONE || !bleedability.arena.is_tag(d, row, "tr") || bleedability.arena.next_element(d, row) != bleedability.types.NONE { return false }
+        let cell = bleedability.arena.first_element(d, row)
+        // Header cells, or anything but text in a cell, make it a table of its own.
+        while cell != bleedability.types.NONE {
+            if !bleedability.arena.is_tag(d, cell, "td") || bleedability.arena.first_element(d, cell) != bleedability.types.NONE { return false }
+            cell = bleedability.arena.next_element(d, cell)
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+    c == bleedability.types.NONE
 }
 
 /// Stops at a nested table, so each is scanned once.

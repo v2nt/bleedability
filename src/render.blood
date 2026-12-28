@@ -22,11 +22,11 @@ pub fn render(a: bleedability.types.Article, format: Format, metadata_only: bool
     match format {
         .Json => json(a, false),
         .Md => {
-            let full = titled(a, body(a.ok, a.markdown), "# ", shape)
+            let full = titled(a, body(a.ok, a.markdown), true, shape)
             cut(if shape.outline && a.ok { outline(a, full) } else { full }, shape.max_chars, true)
         },
         .Html => body(a.ok, a.content),
-        .Text => cut(titled(a, body(a.ok, a.text), "", shape), shape.max_chars, false),
+        .Text => cut(titled(a, body(a.ok, a.text), false, shape), shape.max_chars, false),
     }
 }
 
@@ -43,8 +43,10 @@ pub fn extension(format: Format, metadata_only: bool) -> str {
     }
 }
 
-priv fn titled(a: bleedability.types.Article, text: str, mark: str, shape: Shape) -> str {
-    if shape.title && a.ok && !a.title.is_empty() { "$mark${a.title}\n\n$text" } else { text.clone() }
+priv fn titled(a: bleedability.types.Article, text: str, md: bool, shape: Shape) -> str {
+    let title = if md { bleedability.serialize_md.heading_text(a.title) } else { bleedability.serialize_md.plain_line(a.title) }
+    if !shape.title || !a.ok || title.is_empty() { return text.clone() }
+    if md { "# $title\n\n$text" } else { "$title\n\n$text" }
 }
 
 priv fn body(ok: bool, s: str) -> str {
@@ -217,38 +219,337 @@ priv fn outline(a: bleedability.types.Article, full: str) -> str {
 }
 
 priv fn entry(mut out: std.bytes.Bytes, name: str, value: str) {
-    if !value.is_empty() { out.push_str("${name}: ${value.replace("\n", " ").replace("\r", " ")}\n") }
+    let line = bleedability.serialize_md.heading_text(value)
+    if !line.is_empty() { out.push_str("${name}: $line\n") }
 }
 
-/// At most `limit` characters, the closing note included. The cut is at a blank line, or at a line
-/// end when the first block alone is too long, and never inside a listing. Only a limit too small
-/// for the note itself is passed.
+/// At most `limit` characters, the closing note included. The cut is at a blank line outside a
+/// listing. When that would leave out more than half of what fits, as when the first paragraph alone
+/// is too long, the next block is cut between words, or a list or table between its lines. A note
+/// that would take more than half of the limit is left out, and when not even a word fits, the text
+/// is cut between characters. Of a listing at the very start only the note is left, if it fits.
 priv fn cut(s: str, limit: u64, md: bool) -> str {
     if limit == 0 || s.len() <= limit { return s.clone() }
     let total = chars(s, 0, s.len())
     if total <= limit { return s.clone() }
     // Sized for the longest count it can hold, so the note never takes the text past the limit.
-    let note = chars(note_of(total, total), 0, note_of(total, total).len()) + 1
-    let room = if limit > note { limit - note } else { 0 }
+    let longest = note_of(total, total)
+    let note = chars(longest, 0, longest.len()) + 1
+    let noted = note * 2 <= limit
+    let room = if noted { limit - note } else { limit }
     let block: u64 = 0
-    let line: u64 = 0
+    let shown: u64 = 0
     let at: u64 = 0
     let from: u64 = 0
     let open: u64 = 0
     while from < s.len() {
         let end = line_end(s, from)
         // A blank line outside a listing ends the block above it.
-        if end == from && open == 0 { block = from }
+        if end == from && open == 0 && at <= room {
+            block = from
+            shown = at
+        }
         at += chars(s, from, end) + 1
         if at > room { break }
         if md { open = fence_after(s, from, end, open) }
         from = std.num.min(end + 1, s.len())
-        if open == 0 { line = from }
     }
-    let keep = if block > 0 { block } else { line }
-    let head: view str = s[0..keep]
-    if keep == 0 { return note_of(0, total) }
-    "${head}\n${note_of(chars(s, 0, keep), total)}"
+    let head: str = s[0..block].clone()
+    let kept = shown
+    if shown * 2 < room {
+        let next = block
+        while next < s.len() && s.byte(next) == 10 { next += 1 }
+        let skipped = next - block
+        if room > shown + skipped {
+            let part = part_of(s, next, room - shown - skipped, md)
+            if part.end > next {
+                head = "${s[0..part.end]}${part.closers}\n"
+                kept = shown + skipped + chars(s, next, part.end)
+            }
+        }
+    }
+    if head.is_empty() {
+        let part = opening(s, if noted { room - 1 } else { room }, md)
+        kept = chars(s, 0, part.end)
+        head = if kept > 0 && (noted || chars(part.closers, 0, part.closers.len()) < room) { "${part.closers}\n" } else { part.closers }
+    }
+    if md { head = without_dangling(head) }
+    if kept == 0 { return if note <= limit { note_of(0, total) } else { "" } }
+    if !noted { return head }
+    "${head}\n${note_of(kept, total)}"
+}
+
+/// The first `room` characters of the first line with text, without its Markdown, as `closers`, and
+/// where they end. Nothing of a listing.
+priv fn opening(s: str, room: u64, md: bool) -> Part {
+    let out = std.bytes.Bytes.new()
+    let left = room
+    let brackets: u64 = 0
+    let row = false
+    let i: u64 = 0
+    let start = true
+    while i < s.len() {
+        let c = s.byte(i)
+        if start && md {
+            let end = line_end(s, i)
+            if fence_after(s, i, end, 0) > 0 { break }
+            i = heading_at(s, content_at(s, i, end, false), end)
+            row = i < end && s.byte(i) == 124
+            start = false
+            continue
+        }
+        if c == 10 {
+            if !out.is_empty() { break }
+            start = true
+            i += 1
+            continue
+        }
+        if md && (c == 42 || c == 126 || c == 96 || c == 91 || (c == 124 && row)) || (c == 33 && md && i + 1 < s.len() && s.byte(i + 1) == 91) {
+            if c == 91 { brackets += 1 }
+            i += 1
+            continue
+        }
+        if md && c == 93 && brackets > 0 {
+            brackets -= 1
+            i += 1
+            if i < s.len() && s.byte(i) == 40 { i = address_end(s, i) }
+            continue
+        }
+        let end = i + 1
+        while end < s.len() && s.byte(end) >= 128 && s.byte(end) < 192 { end += 1 }
+        let width: u64 = if md && c == 92 && end < s.len() && s.byte(end) < 128 { 2 } else { 1 }
+        if left < width { break }
+        if width == 2 { end += 1 }
+        if !out.is_empty() || c != 32 {
+            out.push_str(s[i..end])
+            left -= width
+        }
+        i = end
+    }
+    Part { end: if out.is_empty() { 0 } else { i }, closers: out.to_str() ?? "" }
+}
+
+/// After the `#`s of a heading that starts at `from`.
+priv fn heading_at(s: str, from: u64, end: u64) -> u64 {
+    let k = from
+    while k < end && s.byte(k) == 35 { k += 1 }
+    if k > from && k < end && s.byte(k) == 32 { k + 1 } else { from }
+}
+
+priv struct Part { end: u64, closers: str }
+
+/// How much of the block at `from` fits in `room` characters: whole words of a paragraph, whole
+/// lines of a list or table, nothing of a listing. Links, code and formulas are never split.
+priv fn part_of(s: str, from: u64, room: u64, md: bool) -> Part {
+    let none = Part { end: from, closers: "" }
+    let stop = from
+    let left = room
+    while stop < s.len() {
+        if s.byte(stop) < 128 || s.byte(stop) >= 192 {
+            if left == 0 { break }
+            left -= 1
+        }
+        stop += 1
+    }
+    let first = line_end(s, from)
+    let text = if md { heading_at(s, content_at(s, from, first, false), first) } else { from }
+    let table = md && text < first && s.byte(text) == 124
+    // A marker other than quote marks and indents: a list.
+    let list = md && text > from && content_at(s, from, first, true) < text
+    let lines: u64 = 0
+    let line = from
+    let word = from
+    let closers = ""
+    let marks = ""
+    let seen = Unclosed {}
+    // Characters before `counted`; a cut must leave room for its closing marks and a line end.
+    let used: u64 = 0
+    let counted = from
+    let i = text
+    while i < stop {
+        let c = s.byte(i)
+        if c == 10 {
+            let next = i + 1
+            if next >= s.len() || s.byte(next) == 10 { break }
+            lines += 1
+            used += chars(s, counted, i)
+            counted = i
+            if used + marks.len() * 2 + 1 <= room {
+                if marks.is_empty() && (!table || lines > 1) { line = i }
+                word = i
+                closers = closing(marks)
+            }
+            if md {
+                let end = line_end(s, next)
+                if fence_after(s, next, end, 0) > 0 { break }
+                next = content_at(s, next, end, false)
+            }
+            i = next
+            continue
+        }
+        if c == 32 {
+            used += chars(s, counted, i)
+            counted = i
+            if s.byte(i - 1) != 32 && used + marks.len() * 2 + 1 <= room {
+                word = i
+                closers = closing(marks)
+            }
+            i += 1
+            continue
+        }
+        if !md {
+            i += 1
+            continue
+        }
+        let end = span_at(s, i, true, mut seen)
+        if end > i {
+            i = end
+            continue
+        }
+        let run = i
+        while run < s.len() && s.byte(run) == c { run += 1 }
+        if c == 42 {
+            if run - i >= 2 { marks = toggled(marks, "b") }
+            if (run - i) % 2 == 1 { marks = toggled(marks, "i") }
+            i = run
+        } else if c == 126 && run - i == 2 {
+            marks = toggled(marks, "s")
+            i = run
+        } else {
+            i += 1
+        }
+    }
+    if table || (list && line > from) { return if line > from { Part { end: line, closers: "" } } else { none } }
+    if word <= text { return none }
+    Part { end: word, closers: closers }
+}
+
+/// The open emphasis, outermost first: `b`, `i` and `s`.
+priv fn toggled(marks: str, kind: str) -> str { if marks.contains(kind) { marks.replace(kind, "") } else { "$marks$kind" } }
+
+priv fn closing(marks: str) -> str {
+    let out = ""
+    for i in 0..marks.len() {
+        out = "${if marks.byte(i) == 98 { "**" } else if marks.byte(i) == 105 { "*" } else { "~~" }}$out"
+    }
+    out
+}
+
+/// Kinds of span with no end in the rest of the text, so each is looked for once.
+priv struct Unclosed {
+    code: bool = false
+    dollar: bool = false
+    link: bool = false
+}
+
+/// The end of the escape, code, formula or link that starts at `i`, or `i` when none does.
+priv fn span_at(s: str, i: u64, links: bool, mut seen: Unclosed) -> u64 {
+    let c = s.byte(i)
+    if c == 92 { return std.num.min(i + 2, s.len()) }
+    if (c == 96 && !seen.code) || (c == 36 && !seen.dollar) {
+        let run = i
+        while run < s.len() && s.byte(run) == c { run += 1 }
+        let width = run - i
+        if c == 36 && width == 1 && (run >= s.len() || s.byte(run) <= 32) { return i }
+        let k = run
+        while k < s.len() {
+            let from = k
+            while k < s.len() && s.byte(k) == c { k += 1 }
+            let digit = k < s.len() && s.byte(k) >= 48 && s.byte(k) <= 57
+            if k - from == width && (c == 96 || width > 1 || (s.byte(from - 1) > 32 && !digit)) { return k }
+            if k == from { k += if c == 36 && s.byte(k) == 92 { 2 } else { 1 } }
+        }
+        if c == 96 { seen.code = true } else { seen.dollar = true }
+        return run
+    }
+    if c != 91 || !links || seen.link { return i }
+    let depth: u64 = 0
+    let k = i
+    while k < s.len() {
+        let b = s.byte(k)
+        if b == 91 {
+            depth += 1
+            k += 1
+        } else if b == 93 {
+            depth -= 1
+            k += 1
+            if k < s.len() && s.byte(k) == 40 { k = address_end(s, k) }
+            if depth == 0 { return k }
+        } else {
+            let end = span_at(s, k, false, mut seen)
+            k = if end > k { end } else { k + 1 }
+        }
+    }
+    seen.link = true
+    i
+}
+
+/// After the `(address "title")` at `from`.
+priv fn address_end(s: str, from: u64) -> u64 {
+    let k = from + 1
+    let depth: u64 = 1
+    let quoted = false
+    while k < s.len() {
+        let b = s.byte(k)
+        if b == 92 { k += 1 }
+        if b == 34 { quoted = !quoted }
+        if b == 40 && !quoted { depth += 1 }
+        if b == 41 && !quoted {
+            depth -= 1
+            if depth == 0 { return k + 1 }
+        }
+        k += 1
+    }
+    s.len()
+}
+
+/// The name in a note marker `[^name]` at `i`, or "".
+priv fn note_name(s: str, i: u64) -> str {
+    if i + 2 >= s.len() || s.byte(i) != 91 || s.byte(i + 1) != 94 { return "" }
+    let k = i + 2
+    while k < s.len() && s.byte(k) > 32 && s.byte(k) != 93 && s.byte(k) != 91 { k += 1 }
+    if k < s.len() && s.byte(k) == 93 { s[i + 2..k].clone() } else { "" }
+}
+
+/// `s` without the note markers whose note was cut off.
+priv fn without_dangling(s: str) -> str {
+    let held: std.BTreeMap<str, ()> = std.BTreeMap.new()
+    let out = std.bytes.Bytes.new()
+    for pass in 0..2 {
+        let from: u64 = 0
+        let open: u64 = 0
+        while from < s.len() {
+            let end = std.num.min(line_end(s, from) + 1, s.len())
+            let last = line_end(s, from)
+            let fenced = open > 0
+            open = fence_after(s, from, last, open)
+            if !fenced && open == 0 {
+                let line: str = s[from..end].clone()
+                let k: u64 = 0
+                let start = content_at(line, 0, last - from, false)
+                let seen = Unclosed {}
+                while k < line.len() {
+                    let name = note_name(line, k)
+                    let after = k + name.len() + 3
+                    let skip = span_at(line, k, false, mut seen)
+                    if name.is_empty() {
+                        let to = if skip > k { skip } else { k + 1 }
+                        if pass == 1 { for b in k..to { out.push_byte(line.byte(b)) } }
+                        k = to
+                    } else {
+                        let def = k == start && after < line.len() && line.byte(after) == 58
+                        if def && pass == 0 { held.insert(name.clone(), ()) }
+                        if pass == 1 && (def || held.contains(name)) { out.push_str(line[k..after]) }
+                        k = after
+                    }
+                }
+            } else if pass == 1 {
+                out.push_str(s[from..end])
+            }
+            from = end
+        }
+    }
+    out.to_str() ?? ""
 }
 
 priv fn note_of(shown: u64, total: u64) -> str {

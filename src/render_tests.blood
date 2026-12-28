@@ -97,15 +97,169 @@ test "a character limit cuts between blocks and counts its note" {
     let full = render(a, .Md, false, Shape {})
     let total = chars(full, 0, full.len())
     assert render(a, .Md, false, Shape { max_chars: total }) == full
+    let note = note_of(total, total).len() + 1
     for n in 70..total {
         let out = render(a, .Md, false, Shape { max_chars: n })
         assert chars(out, 0, out.len()) <= n
-        assert out.contains("[Cut: the first ") && out.ends_with(" of $total characters are shown.]\n")
+        assert out.contains("[Cut: the first ") == (n >= note * 2)
         assert out.split("```").len() % 2 == 1
         let at = out.find("[Cut: ") ?? 0
-        if at > 0 { assert full.starts_with(out[0..at - 1]) && full[at - 1..full.len()].starts_with("\n") }
+        if at > 1 { assert full.starts_with(out[0..at - 2]) }
     }
-    assert render(a, .Md, false, Shape { max_chars: 5 }) == "[Cut: the first 0 of $total characters are shown.]\n"
+    assert render(a, .Md, false, Shape { max_chars: 5 }) == "The\n"
     let list = bleedability.types.Article { ok: true, markdown: "- one item\n".repeat(50) }
     assert render(list, .Md, false, Shape { max_chars: 100 }).starts_with("- one item\n- one item\n")
+}
+
+priv fn plain_page(body: str) -> str { page(body, bleedability.types.Options {}).markdown }
+
+test "md listing languages from wrappers, prefixes and known names" {
+    let got = plain_page("<div class=\"language-yaml\"><pre>a</pre></div><pre class=\"highlight-source-ts\">b</pre><pre data-language=\"bash\">c</pre><pre class=\"sp-cm sp-pristine sp-javascript\"><code>d</code></pre><pre class=\"rust item-decl\"><code>e</code></pre><pre><code class=\"hljs python\">f</code></pre><pre class=\"highlight ruby\"><code>g</code></pre><pre class=\"highlight go\">h</pre>")
+    for want in ["```yaml\na\n", "```ts\nb\n", "```bash\nc\n", "```javascript\nd\n", "```rust\ne\n", "```python\nf\n", "```ruby\ng\n", "```go\nh\n"] { assert got.contains("\n$want") }
+    let none = plain_page("<pre class=\"go c js text basic wide\">a</pre><pre data-lang=\"text\">b</pre><pre class=\"sp-cm\">c</pre>")
+    for want in ["```\na\n", "```\nb\n", "```\nc\n"] { assert none.contains("\n$want") }
+    assert page("<pre class=\"rust item-decl\">e</pre>", compat()).markdown.contains("\n```\ne\n")
+}
+
+test "md task lists keep their boxes" {
+    let src = "<ul><li><input type=\"checkbox\" checked>Done <b>now</b></li><li><label> <input type=\"CHECKBOX\"> Todo</label></li><li>Text <input type=\"checkbox\"></li></ul><p>mid</p><ol><li><p><input type=\"checkbox\"> loose</p><p>more</p></li><li><p>plain</p></li></ol>"
+    let a = plain_page(src)
+    assert a.contains("- [x] Done **now**\n- [ ] Todo\n- Text\n")
+    assert a.contains("1. [ ] loose\n\n   more\n\n2. plain\n")
+    let c = page(src, compat())
+    assert !c.markdown.contains("[x]") && !c.content.contains("data-task")
+}
+
+test "md headings drop links to themselves" {
+    let opts = bleedability.types.Options { url: "https://e.example/p?a=1" }
+    let src = "<h2><a href=\"#one\">One</a></h2><p>k</p><h2><a href=\"https://e.example/p?a=1#two\"><code>f()</code></a> <a href=\"https://e.example/p#two\">Else</a></h2><p>See <a href=\"#one\">one</a>.</p>"
+    let a = page(src, opts)
+    assert a.markdown.contains("\n## One\n")
+    assert a.markdown.contains("\n## `f()` [Else](https://e.example/p#two)\n")
+    assert a.markdown.contains("See [one](https://e.example/p?a=1#one).")
+    let c = bleedability.types.Options { url: "https://e.example/p?a=1", tune: bleedability.types.Tune { compat: true } }
+    assert page(src, c).markdown.contains("## [One](https://e.example/p?a=1#one)")
+}
+
+test "md headings keep a closing hash" {
+    assert plain_page("<h2>Learn C #</h2><p>k</p><h3>F#</h3>").contains("## Learn C \\#\n")
+    assert plain_page("<h3>F#</h3>").contains("### F#\n")
+}
+
+test "md list numbers jump by starting a new list" {
+    let src = "<ol><li>One</li><li value=\"10\">Ten</li><li>Eleven</li><li value=\"3\">Three</li></ol>"
+    assert plain_page(src).contains("1. One\n\n10) Ten\n11) Eleven\n\n3. Three\n")
+    assert page(src, compat()).markdown.contains("- 1\\. One\n- 10\\. Ten\n")
+    assert plain_page("<ol reversed><li>c</li><li>b</li><li>a</li></ol>").contains("- 3\\. c\n- 2\\. b\n- 1\\. a\n")
+}
+
+test "md bullets that say nothing are left out" {
+    assert plain_page("<ul><li><ul><li>a</li><li>b</li></ul></li></ul>").contains("\n- a\n- b\n")
+    assert page("<ul><li><ul><li>a</li><li>b</li></ul></li></ul>", compat()).markdown.contains("\n- - a\n  - b\n")
+    let box = "<table><tr><th>Industry</th><td><ul><li>Software</li><li>Web</li></ul></td></tr><tr><th>Founded</th><td>1998</td></tr></table>"
+    let a = plain_page(box)
+    assert a.contains("- Industry\n\n  - Software\n  - Web\n") && a.contains("\n- Founded\n  - 1998\n")
+    assert page(box, compat()).markdown.contains("- - Founded\n")
+}
+
+test "md a page's running header is not a table" {
+    let ears = "<table><thead><tr><td>RFC 9110</td><td>HTTP Semantics</td></tr></thead><tfoot><tr><td>Fielding</td><td>[Page]</td></tr></tfoot></table>"
+    assert !plain_page(ears).contains("RFC 9110")
+    assert page(ears, compat()).markdown.contains("| RFC 9110 | HTTP Semantics |")
+    assert plain_page(ears.replace("<tfoot>", "<tbody><tr><td>a</td><td>b</td></tr></tbody><tfoot>")).contains("| RFC 9110 | HTTP Semantics |")
+}
+
+test "md without links names an embed" {
+    let src = "<p>Watch <iframe src=\"https://www.youtube.com/embed/abc\"></iframe> now.</p>"
+    assert page(src, bleedability.types.Options { keep_links: false }).markdown.contains("Watch (iframe) now.")
+}
+
+test "a title is one line of text in both modes" {
+    let p = "<p>The river rose again in the night, and by morning, when the keeper came down, the lower field was gone, the fence with it, and the road.</p>".repeat(6)
+    let cases = [
+        ("[b](javascript:x)", "\\[b\\](javascript:x)", "[b](javascript:x)"),
+        ("&lt;img src=x onerror=y&gt; z", "\\<img src=x onerror=y> z", "<img src=x onerror=y> z"),
+        ("![a](http://t/p.png)", "!\\[a\\](http://t/p.png)", "![a](http://t/p.png)"),
+        ("Learn C #", "Learn C \\#", "Learn C #"),
+        ("One&#10;# two&#13;&#9;*x* `y`\u{85}\u{7f}z", "One # two \\*x\\* \\`y\\` z", "One # two *x* `y` z"),
+    ]
+    for i in 0..cases.len() {
+        let (title, md, plain) = cases[i].clone()
+        titled_as(p, title, md, plain, bleedability.types.Tune {})
+        titled_as(p, title, md, plain, bleedability.types.Tune { compat: true })
+    }
+}
+
+priv fn titled_as(p: str, title: str, md: str, plain: str, tune: bleedability.types.Tune) {
+    let a = bleedability.extract.extract("<html><head><meta property=\"og:title\" content=\"$title\"></head><body><article>$p</article></body></html>", bleedability.types.Options { tune: tune.clone() })
+    assert render(a, .Md, false, Shape { title: true }).starts_with("# $md\n\nThe river")
+    assert render(a, .Text, false, Shape { title: true }).starts_with("$plain\n\nThe river")
+    let out = render(a, .Md, false, Shape { title: true, outline: true })
+    assert out.starts_with("Title: $md\n") && out.contains("\n0: # $md\n")
+}
+
+test "a first paragraph over the limit is cut between words" {
+    let a = bleedability.types.Article { ok: true, title: "T", markdown: "One **two *three four five** six* [a link here](https://e.example/x \"t t\") `a b` seven eight nine ten eleven twelve thirteen fourteen\n\nEnd.\n" }
+    for n in 98..150 {
+        let out = render(a, .Md, false, Shape { title: true, max_chars: n })
+        assert chars(out, 0, out.len()) <= n
+        assert out.starts_with("# T\n\nOne")
+        assert out.contains("[a link") == out.contains("\"t t\")")
+        assert out.split("`").len() % 2 == 1
+    }
+    assert render(a, .Md, false, Shape { title: true, max_chars: 27 }) == "# T\n\nOne **two *three***\n"
+    let code = bleedability.types.Article { ok: true, markdown: "```\nlong listing here\nand more of it\n${"x\n".repeat(60)}```\n" }
+    assert render(code, .Md, false, Shape { max_chars: 100 }).starts_with("[Cut: the first 0 of ")
+    assert render(code, .Md, false, Shape { max_chars: 20 }) == ""
+    let marks = bleedability.types.Article { ok: true, markdown: "\\[[Docs](https://e.example/x)] ![pic](https://e.example/y) and more words\n" }
+    assert render(marks, .Md, false, Shape { max_chars: 14 }) == "\\[Docs] pic an"
+    let table = bleedability.types.Article { ok: true, markdown: "| Name | Size |\n| --- | --- |\n| a | b |\n" }
+    assert render(table, .Md, false, Shape { max_chars: 6 }).starts_with("Name")
+    let bar = bleedability.types.Article { ok: true, markdown: "a[|](https://e.example/z)pdf\n" }
+    assert render(bar, .Md, false, Shape { max_chars: 3 }) == "a|p"
+}
+
+test "a cut leaves no note marker without its note" {
+    let text = "Alpha[^1] beta[^b] and `[^1]` or \\[^1\\].\n\n```\n[^1]\n```\n\n${"Words go on. ".repeat(20)}\n\n[^1]: Note.\n\n[^b]: Other note.\n"
+    let a = bleedability.types.Article { ok: true, markdown: text.clone() }
+    assert render(a, .Md, false, Shape { max_chars: 200 }).starts_with("Alpha beta and `[^1]` or \\[^1\\].\n\n```\n[^1]\n```\n")
+    let most = render(a, .Md, false, Shape { max_chars: text.len() - 1 })
+    assert !most.contains("beta[^b]")
+    assert most.contains("[^1]: ") == most.contains("Alpha[^1]")
+}
+
+test "small limits still return text, never more than asked for" {
+    let bodies = ["<p>Überraschung früh: größere Äpfel für jeden, und dann ging es weiter, bis alle müde und satt waren und niemand mehr etwas sagen wollte.</p>", "<p>한국어 문서는 짧은 단어로 이루어져 있으며 이 문단은 제한보다 훨씬 길어서 중간에서 잘려야 합니다. 그래서 문장이 더 이어지고 또 이어집니다.</p>", "<p><a href=\"https://e.example/long\">日本語の長い見出しはここにあり、空白がないので文字の間で切るしかありません。それでも読めます。</a></p>"]
+    let firsts = ["Ü", "한", "日"]
+    for i in 0..bodies.len() {
+        let body = bodies[i].clone()
+        let a = bleedability.extract.extract("<html><body><article>${body.repeat(6)}</article></body></html>", bleedability.types.Options {})
+        for n in [1u64, 20, 48, 49, 60, 100, 300] {
+            for format in [Format.Md, Format.Text] {
+                let out = render(a, format, false, Shape { max_chars: n })
+                let size = chars(out, 0, out.len())
+                assert size <= n && size > 0
+                assert out.contains(firsts[i])
+                assert !out.starts_with("[Cut")
+            }
+        }
+        assert render(a, .Md, false, Shape { max_chars: 1 }) == firsts[i]
+        assert render(a, .Md, false, Shape { max_chars: 300 }).contains("[Cut: the first ")
+    }
+}
+
+test "a hostile page title stays text on one line" {
+    for compat in [false, true] {
+        for t in [("[click](javascript:alert(1)) *em* # hash", "[click](javascript:alert(1)) *em* # hash"), ("<script>alert(1)</script><img src=x onerror=alert(2)>", "<script>alert(1)</script><img src=x onerror=alert(2)>"), ("one&#10;two&#13;&#9;three&#7;&#27;[31m", "one two three")] {
+            let (title, plain) = t
+            let a = bleedability.extract.extract("<html><head><title>$title</title></head><body><article>${"<p>The river runs south, past the mill, and turns east again before the bridge near town.</p>".repeat(6)}</article></body></html>", bleedability.types.Options { tune: bleedability.types.Tune { compat } })
+            let text = render(a, .Text, false, Shape { title: true })
+            assert text.starts_with(plain)
+            let md = render(a, .Md, false, Shape { title: true })
+            let line = md[0..md.find("\n") ?? 0]
+            assert line.starts_with("# ") && md[line.len()..line.len() + 5] == "\n\nThe"
+            assert !line.contains(" <") && !line.contains("# <") && !line.contains("><") && !line.contains("# [") && !line.contains(" *")
+            for i in 0..line.len() { assert line.byte(i) >= 32 }
+        }
+    }
 }

@@ -311,7 +311,17 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Inlined pictures over 1024 bytes leave only their alt text in Markdown | default | `md large inlined pictures leave their alt text` |
 | `--no-links`: text and structure without addresses; an image, linked or not, is its alt text | option | `md without links keeps text and structure` |
 | `--outline`: metadata and headings with their character offsets | option | `an outline gives the place of each heading in the full output` |
-| `--max-chars`: cut between blocks, note included in the limit | option | `a character limit cuts between blocks and counts its note` |
+| `--max-chars`: cut between blocks, or between words when the next block is long; never more than the limit, and the note only when it takes at most half of it | option | `a character limit cuts between blocks and counts its note`, `a first paragraph over the limit is cut between words`, `small limits still return text, never more than asked for` |
+| `--max-chars`: a footnote marker goes when its note is cut off | option (Markdown) | `a cut leaves no note marker without its note` |
+| `--no-links`: a video or embed leaves its kind, `(video)` | option | `md without links names an embed` |
+| Listing language from `data-language`, a `language-*` box, `sp-*`, or a known name as a class (`highlight ruby`, `rust item-decl`) | default | `md listing languages from wrappers, prefixes and known names` |
+| Task list boxes as `[x]` and `[ ]`; `data-task` on those items in the HTML | default | `md task lists keep their boxes` |
+| No address on links from a heading to itself | default (Markdown only) | `md headings drop links to themselves` |
+| Trailing `#` of a heading stays text | both (Markdown only) | `md headings keep a closing hash` |
+| List numbers that jump start a new list instead of becoming bullets | default (Markdown only) | `md list numbers jump by starting a new list` |
+| No `- - ` for an item that holds only a list, or a row whose first cell has text | default (Markdown only) | `md bullets that say nothing are left out` |
+| A table with only one header row and one footer row (a page's running header) is left out | default (Markdown and text) | `md a page's running header is not a table` |
+| `--with-title` and `--outline` write titles and metadata as text on one line | option, both modes | `a title is one line of text in both modes`, `a hostile page title stays text on one line` |
 
 ## Already covered (301)
 

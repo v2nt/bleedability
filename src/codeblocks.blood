@@ -161,12 +161,37 @@ priv fn language_of(d: bleedability.types.Doc, pre: u32) -> str {
         for name in ["class", "data-lang", "data-language"] {
             let value = bleedability.arena.attr(d, c, name).to_owned()
             let lang = if name == "class" { language(value) } else { value }
+            if name != "class" && (lang.trim() == "text" || lang.trim() == "plain") { return "" }
             if !lang.is_empty() && !lang.contains(" ") { return lang }
         }
         // Hexo: `<figure class="highlight js">`.
         let class = bleedability.arena.attr(d, c, "class").to_owned()
         if up > 0 && bleedability.arena.is_tag(d, c, "figure") && class.starts_with("highlight ") { return class[10..class.len()].trim() }
         c = bleedability.arena.parent(d, c)
+    }
+    let lang = known_language(bleedability.arena.attr(d, pre, "class").to_owned())
+    let code = bleedability.arena.first_element(d, pre)
+    if lang.is_empty() && code != bleedability.types.NONE && bleedability.arena.is_tag(d, code, "code") { return known_language(bleedability.arena.attr(d, code, "class").to_owned()) }
+    lang
+}
+
+/// A language written as a class of its own (rustdoc `rust item-decl`, `hljs python`) or after
+/// `sp-` (Sandpack). Short names that also serve as ordinary classes, such as `c` and `go`, count
+/// only next to a class of a highlighter (`highlight ruby`); `text` and `basic` never do.
+priv fn known_language(classes: str) -> str {
+    let marked = false
+    for word in classes.split_whitespace() {
+        if word == "highlight" || word == "hljs" || word == "item-decl" { marked = true }
+    }
+    for word in classes.split_whitespace() {
+        let name = bleedability.heuristics.lower(if word.starts_with("sp-") { word[3..word.len()] } else { word[0..word.len()] })
+        match name[0..name.len()] {
+            "bash" | "clojure" | "cpp" | "csharp" | "css" | "dockerfile" | "elixir" | "erlang" | "fortran" | "golang" | "graphql" | "haskell" | "html" | "java" | "javascript" | "json" | "jsx" | "julia" | "kotlin" | "lua" | "makefile" | "matlab" | "objectivec" | "ocaml" | "perl" | "php" | "powershell" | "python" | "ruby" | "rust" | "scala" | "scss" | "sql" | "swift" | "toml" | "tsx" | "typescript" | "xml" | "yaml" => return name,
+            "c" | "go" | "js" | "ts" | "sh" | "shell" => {
+                if marked || word.starts_with("sp-") { return name }
+            },
+            _ => {},
+        }
     }
     ""
 }

@@ -344,7 +344,15 @@ const cited = (b) => [...b.querySelectorAll('.footnote-ref a')].map((a) => {
 });
 const katex = (t, shown) => `<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">${t}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">${shown}</span></span>`;
 const lines = (b) => [...b.querySelectorAll('tr')].map((r) => `${r.parentElement.localName} ${[...r.children].map((c) => c.textContent.trim()).join('|')}`);
+const lists = (b) => all(b, 'ol,ul').map((l) => `${l.localName}${l.start ?? ''}:${[...l.children].map((c) => flat(c.textContent)).join('|')}`);
+const heads = (b) => all(b, 'h2,h3').map((h) => h.textContent + (h.querySelector('a')?.href ?? ''));
 const STRUCTURE = {
+  'numbers that jump': ['<ol><li>One</li><li value="10">Ten</li><li>Eleven</li><li value="4">Four</li></ol>', lists, ['ol1:One', 'ol10:Ten|Eleven', 'ol4:Four']],
+  'nested numbers that jump': ['<ul><li>x<ol><li>a</li><li value="5">b</li><li>c</li></ol></li><li>y</li></ul>', (b) => lists(b).slice(1), ['ol1:a', 'ol5:b|c']],
+  'task list': ['<ul><li><input type="checkbox" checked>Done</li><li><label><input type="checkbox"> To do</label></li></ul>', lists, ['ul:[x] Done|[ ] To do']],
+  'one empty bullet': ['<ul><li><ul><li>a</li><li>b</li></ul></li></ul>', lists, ['ul:a|b']],
+  'row list named by its first cell': ['<table><tr><th>Kind</th><td><ul><li>a</li><li>b</li></ul></td></tr><tr><th>Year</th><td>1998</td></tr></table>', (b) => all(b, 'ul > li > ul').map((l) => [...l.children].map((c) => flat(c.textContent)).join('|')), ['a|b', '1998']],
+  'headings': ['<h2><a href="#a">Self</a></h2><p>k</p><h2>Learn C #</h2><p>k</p><h3><a href="https://e.org/x">Else</a></h3>', heads, ['Self', 'Learn C #', 'Elsehttps://e.org/x']],
   'table rowspan zero': ['<table><thead><tr><th>Station</th><th>Month</th><th>Depth</th></tr></thead><tbody><tr><td rowspan="0">London</td><td>May</td><td>2.0</td></tr><tr><td>June</td><td>1.5</td></tr></tbody><tfoot><tr><td>All</td><td>2</td><td>3.5</td></tr></tfoot></table>', lines, ['thead Station|Month|Depth', 'tbody London|May|2.0', 'tbody |June|1.5', 'tbody All|2|3.5']],
   'table rowspan ends with its group': ['<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td rowspan="9">c</td><td>d</td></tr></tbody><tbody><tr><td>e</td><td>f</td></tr></tbody></table>', lines, ['thead a|b', 'tbody c|d', 'tbody e|f']],
   'table long rowspan': [`<table><tr><th>a</th><th>b</th></tr><tr><td rowspan="80">c</td><td>0</td></tr>${Array.from({ length: 79 }, (_, i) => `<tr><td>${i + 1}</td></tr>`).join('')}</table>`, (b) => lines(b).slice(-2), ['tbody |78', 'tbody |79']],
@@ -391,6 +399,15 @@ async function structure() {
 }
 
 /** Every table, listing, link, image and code span in order, with the lists and quotes around it. */
+// Outside --compat a list of one item that holds only another list is written as that list.
+function withoutEmptyBullets(body) {
+  const only = (e) => (e.children.length === 1 && [...e.childNodes].every((c) => c.nodeType !== 3 || !c.data.trim()) ? e.firstElementChild : null);
+  for (const l of [...body.querySelectorAll('ul,ol,menu')].reverse()) {
+    const li = only(l), inner = li?.localName === 'li' ? only(li) : null;
+    if (/^(ul|ol|menu)$/.test(inner?.localName)) l.replaceWith(inner);
+  }
+  return body;
+}
 function outline(body) {
   const out = [];
   for (const e of body.querySelectorAll('table,pre,a,img,code')) {
@@ -419,7 +436,7 @@ async function generated(count, seed) {
       const r = await new Promise((done) => execFile(bin, [file, '--format', 'json', ...(compat ? ['--compat'] : [])], { timeout: 30000 }, (err, out) => {
         try { done(JSON.parse(out)); } catch { done({ markdown: '', content: '<pre>failed</pre>' }); }
       }));
-      const want = outline(parse(r.content)), got = outline(parse((compat ? PLAIN : EXTENDED).any.render(r.markdown)));
+      const want = outline(compat ? parse(r.content) : withoutEmptyBullets(parse(r.content))), got = outline(parse((compat ? PLAIN : EXTENDED).any.render(r.markdown)));
       seen += want.length;
       const bad = Math.max(want.length, got.length) && [...Array(Math.max(want.length, got.length)).keys()].find((j) => want[j] !== got[j]);
       if (want[bad] !== got[bad]) failed.push(`generated ${seed}/${i}${compat ? ' (compat)' : ''}: ${want[bad]}\n   != ${got[bad]}${process.argv.includes('--source') ? `\n   ${cases[i]}\n${r.markdown.split('\n').slice(2, -2).join('\n')}` : ''}`);
@@ -427,6 +444,54 @@ async function generated(count, seed) {
   }));
   rmSync(dir, { recursive: true, force: true });
   console.log(`generated blocks ${count} compared parts ${seen} failures ${failed.length}`);
+  return failed;
+}
+
+const output = (args) => new Promise((done) => execFile(bin, args, { timeout: 30000, maxBuffer: 1 << 28 }, (err, out) => done(out ?? '')));
+
+// A title is text in the heading --with-title writes and in the --outline: nothing in it is live.
+const TITLES = ['[b](javascript:x)', '<img src=x onerror=y>', '![a](http://t/p.png)', 'Learn C #', '##', 'One\n# two', '*a* _b_ `c` ~~d~~', '&lt;b&gt; &amp;copy;', '<!-- x', '[^1] $x$ $5', 'a\\', '- x', '[r]: http://t/', 'a <https://e.org/x>', '| a | b |'];
+async function titles() {
+  const failed = [], dir = mkdtempSync(join(tmpdir(), 'titles-')), file = join(dir, 'page.html');
+  const filler = '<p>The river rose again in the night, and by morning, when the keeper came down, the lower field was gone, the fence with it, and the road.</p>'.repeat(6);
+  for (const title of TITLES) for (const mode of [[], ['--compat']]) {
+    const page = parse('');
+    page.textContent = title;
+    writeFileSync(file, `<html><head><meta property="og:title" content="${page.innerHTML.replaceAll('"', '&quot;')}"></head><body><article>${filler}</article></body></html>`);
+    const { title: want } = JSON.parse(await output([file, '--format', 'json', ...mode]));
+    for (const any of [PLAIN.any, EXTENDED.any, EXTENDED.raw]) {
+      const h = parse(any.render(await output([file, '--with-title', ...mode]))).firstElementChild;
+      if (h?.localName !== 'h1' || h.children.length || flat(h.textContent) !== flat(want)) failed.push(`title ${mode} ${JSON.stringify(title)}: ${h?.outerHTML}`);
+      const p = parse(any.render(await output([file, '--outline', ...mode]))).firstElementChild;
+      if (p.querySelector('*') || !flat(p.textContent).startsWith(`Title: ${flat(want)}`)) failed.push(`outline ${mode} ${JSON.stringify(title)}: ${p.outerHTML}`);
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+  return failed;
+}
+
+// Cut output must read as the beginning of the full output: a split link, listing or emphasis
+// would leave its marks in the text.
+async function limits(names) {
+  const failed = [];
+  const read = (md) => {
+    const body = parse(EXTENDED.any.render(md));
+    for (const e of all(body, '.footnotes, .footnotes-sep, .footnote-ref')) e.remove();
+    for (const e of all(body, 'img')) e.replaceWith(e.getAttribute('alt') ?? '');
+    return body.textContent.replace(/\s+/g, '');
+  };
+  await Promise.all(names.map(async (name, k) => {
+    const file = join(pages, name, 'source.html'), full = await output([file]), whole = read(full);
+    for (const limit of [[1, 20, 48, 49, 60, 100, 300][k % 7], 150 + 37 * (k % 40), 1500 + 211 * (k % 9)]) {
+      const cut = await output([file, '--max-chars', String(limit)]);
+      if ([...full].length <= limit) { if (cut !== full) failed.push(`limit ${limit} ${name}: changed short output`); continue; }
+      // A small limit has no room for the note.
+      const at = cut.lastIndexOf('[Cut: ') < 0 && limit < 150 ? cut.length : cut.lastIndexOf('[Cut: ');
+      if (at < 0 || !cut.trim() || [...cut].length > limit) failed.push(`limit ${limit} ${name}: ${[...cut].length} characters`);
+      const got = read(cut.slice(0, at));
+      if (!whole.startsWith(got)) { let i = 0; while (got[i] === whole[i]) i++; failed.push(`limit ${limit} ${name}: ${got.slice(i - 20, i + 60)} != ${whole.slice(i - 20, i + 60)}`); }
+    }
+  }));
   return failed;
 }
 
@@ -447,7 +512,8 @@ await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, as
   while (next < names.length) results.push(await check(...names[next++]));
 }));
 const minText = +(arg('--min-text-f1') ?? 0);
-const failures = [...await structure(), ...await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1))];
+const picked = readdirSync(pages).filter((_, i) => i % 3 === 0);
+const failures = [...await structure(), ...await titles(), ...await limits(picked), ...await generated(+(arg('--count') ?? 400), +(arg('--seed') ?? 1))];
 for (const r of results.sort((a, b) => a.name.localeCompare(b.name))) {
   for (const e of r.errors) failures.push(`${r.name}: ${e}`);
   for (const [k, floor] of Object.entries(FLOORS)) {
