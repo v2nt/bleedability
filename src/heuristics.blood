@@ -648,9 +648,13 @@ pub fn has_single_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
         if bleedability.arena.is_text(d, c) {
             // REGEXPS.hasContent is /\S$/: only the last character counts.
             let t: view str = d.nodes[c.to_u64()].text
-            let last_space = true
-            for ch in t.chars() { last_space = bleedability.arena.is_space(ch) }
-            if !last_space { return false }
+            let b: [u8] = t
+            let last = b.len()
+            while last > 0 {
+                last -= 1
+                if b[last] < 0x80 || b[last] >= 0xc0 { break }
+            }
+            if !is_blank(t[last..]) { return false }
         }
         c = bleedability.arena.next_sibling(d, c)
     }

@@ -54,6 +54,8 @@ pub fn listed(tags: str, word: view str) -> bool {
     let t: [u8] = tags
     let w: [u8] = word
     let n = w.len()
+    // Most tags are not even part of the list, which a search for the bare name shows quickest.
+    if n > 1 && !tags.contains(word) { return false }
     let first: u8 = if n == 0 { '|' } else { w[0] }
     let i: u64 = 0
     while i + n + 1 < t.len() {
