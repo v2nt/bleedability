@@ -201,11 +201,11 @@ priv fn with_co_authors(mut d: bleedability.types.Doc, n: u32, first: str) -> st
     all
 }
 
-/// The first `itemprop=name` inside `n`, else its text without time and date elements; white space collapsed.
+/// The first `itemprop=name` or hCard `fn` inside `n`, else its text without time and date elements; white space collapsed.
 priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let next = bleedability.arena.next_in(d, n, n)
     while next != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, next) && bleedability.arena.attr(d, next, "itemprop").contains("name") {
+        if bleedability.arena.is_element(d, next) && (bleedability.arena.attr(d, next, "itemprop").contains("name") || is_full_name(bleedability.arena.attr(d, next, "class"))) {
             let name = one_line(bleedability.arena.text_content(d, next))
             if name.len() > 0 && bleedability.arena.js_len(name) < 100 { return name }
         }
@@ -238,6 +238,22 @@ priv fn is_byline_stub(text: str) -> bool {
         if word != "" && word != "by" && word != "on" && word != "at" && word != "published" && word != "posted" && word != "updated" && word != "|" && word != "-" && word != "," { return false }
     }
     true
+}
+
+/// Whether a class names the lines below a blog post.
+priv fn is_post_foot(class_name: view str) -> bool {
+    for t in bleedability.heuristics.lower(class_name).split(" ") {
+        if t == "post-footer" || t == "entry-footer" { return true }
+    }
+    false
+}
+
+/// Whether the class list has the hCard mark for a full name.
+priv fn is_full_name(class_name: view str) -> bool {
+    for t in class_name.to_owned().split(" ") {
+        if t == "fn" { return true }
+    }
+    false
 }
 
 priv fn is_date(d: bleedability.types.Doc, n: u32) -> bool {
@@ -419,6 +435,21 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
             node = remove_and_next(mut d, node)
             continue
+        }
+        if modern && take_byline && looks > 0 && is_post_foot(class_name) {
+            // Blogs sign a post below it, in a block that is dropped as a footer.
+            let inner = node
+            while inner != bleedability.types.NONE && looks > 0 {
+                looks -= 1
+                let text = byline_of(d, inner, bleedability.arena.attr(d, inner, "class").to_owned())
+                if inner != node && !text.is_empty() {
+                    byline = with_co_authors(mut d, inner, text)
+                    take_byline = false
+                    bleedability.arena.detach(mut d, inner)
+                    break
+                }
+                inner = bleedability.arena.next_in(d, node, inner)
+            }
         }
         if modern && f.strip_unlikely && is_chrome(d, node, bleedability.arena.tag_of(d, node).to_owned()) {
             node = remove_and_next(mut d, node)

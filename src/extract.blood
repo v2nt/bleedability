@@ -92,9 +92,11 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
     loop (attempt: u64 = 0) {
-        let g = bleedability.score.grab(mut d, flags, title, byline)
+        // Each attempt takes the signature out of the text, also when an earlier one read it.
+        let known = if d.tune.compat { byline.clone() } else { first_byline.clone() }
+        let g = bleedability.score.grab(mut d, flags, title, known)
         if g.article == bleedability.types.NONE { break }
-        byline = g.byline.clone()
+        if d.tune.compat || !g.byline.is_empty() { byline = g.byline.clone() }
         if g.widened && byline.is_empty() {
             // Readability would have retried this page without dropping unlikely blocks, and found it there.
             let again = load(src, opts, mode)
@@ -249,7 +251,7 @@ priv fn first_excerpt(d: bleedability.types.Doc, article: u32) -> str {
             let t = bleedability.score.js_trim(bleedability.arena.text_content(d, paragraphs[i]))
             let len = bleedability.arena.js_len(t)
             let sentence = t.ends_with(".") || t.ends_with("!") || t.ends_with("?") || t.ends_with(":") || t.contains(". ") || t.contains("。")
-            if (len >= 80 || (len >= 25 && sentence)) && reads_like_opening(t) { return t }
+            if (len >= 80 || (len >= 25 && sentence)) && reads_like_opening(t) && bleedability.heuristics.link_density(d, paragraphs[i]) < 0.7 { return t }
         }
     }
     bleedability.score.js_trim(bleedability.arena.text_content(d, paragraphs[0]))

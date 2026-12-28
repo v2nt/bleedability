@@ -696,3 +696,16 @@ test "a hidden comment between two line breaks does not stop them from ending a 
         assert a.content.contains("one end</p><p>two start")
     }
 }
+
+test "the signature below a blog post gives the byline" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let html = "<body><div class=post><p>$text</p><p>$text</p><div class=post-footer><div><span class=\"post-author vcard\"> Posted by <span class=fn>Chef John</span></span> at 10:00</div></div></div>"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).byline == "Chef John"
+}
+
+test "a paragraph of links is not the excerpt" {
+    let text = "Some real prose, with commas, that goes on for a good while. ".repeat(12)
+    let links = "<a href=/x>Protocol name</a> &middot; ".repeat(12)
+    let html = "<body><article><p>$links</p><p>$text</p><p>$text</p></article>"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).excerpt.starts_with("Some real prose")
+}
