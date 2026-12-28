@@ -1280,11 +1280,12 @@ priv fn folds_case(folder: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 /// A folder from `--out` down to the one being written to, held open so that a link put in its
 /// place cannot redirect a write.
-/// Linux: `raw` is the folder itself and `at` goes through it, so `at` keeps leading to that folder
-/// whatever happens to its name.
-/// Elsewhere `std.sys.Fs` cannot name a file relative to an open folder. `raw` is then an empty
+/// Linux and macOS: `raw` is the folder itself and `at` leads to it by handle or by number, so `at`
+/// keeps leading to that folder whatever happens to its name.
+/// Elsewhere, and on a macOS volume without such numbers, `std.sys.Fs` cannot name a file relative to an open folder. `raw` is then an empty
 /// file `guard` in the folder: Windows renames or removes no folder above an open file.
-/// `unmoved` covers the rest.
+/// `unmoved` covers the rest for finished pages. Only on Windows does it cover temporary files too:
+/// elsewhere one can stay behind in a folder that was swapped in at the moment it was made.
 priv struct Step {
     /// Below `--out`, "" for itself.
     rel: str
@@ -1354,12 +1355,21 @@ priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { s
     let id = file_identity(st)
     let opened = try std.sys.Fs.open(at, .ReadNonBlockNoFollow)
     if move opened is .Ok(fd) {
+        // Another one when the folder was replaced since `stat`.
+        let seen = try std.sys.Fs.stat_fd(fd)
+        let same = match seen {
+            .Ok(now) => !id.is_empty() && file_identity(now) == id,
+            .Err(_) => false,
+        }
         let raw = std.os.into_raw(move fd)
-        let through = "/proc/self/fd/$raw"
-        // Unequal without /proc, or when the folder was replaced since `stat`.
-        if !id.is_empty() && identity("$through/.") == id {
-            held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: through, raw: raw, guard: "" })
-            return ""
+        if same {
+            // Linux, then macOS: the open handle keeps the number from being given to another folder.
+            for through in ["/proc/self/fd/$raw", "/.vol/${st.dev}/${st.inode}"] {
+                if identity("$through/.") == id {
+                    held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: through.clone(), raw: raw, guard: "" })
+                    return ""
+                }
+            }
         }
         close_after_failure(std.os.from_raw(raw), path)
     }
