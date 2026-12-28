@@ -458,6 +458,11 @@ priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 /// `Fs.write` replaces atomically through an exclusively created sibling file. With `keep`,
 /// the target itself is created exclusively, so an existing one is never touched.
 priv fn save(path: str, text: str, keep: bool) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    // Replacing a FIFO or device would leave its reader, or everyone else, with a plain file.
+    let found = try std.sys.Fs.stat(real(path))
+    if found is .Ok(st) && st.kind is .Other {
+        return "not replacing $path: it is a FIFO or device"
+    }
     try {
         if keep {
             create(path, text)?
@@ -744,8 +749,22 @@ priv fn under(root: str, rel: str) -> str {
     if rel.is_empty() { root.clone() } else { std.path.join(root, rel) }
 }
 
-/// Identifies a directory across spellings and junctions; "" where inodes are absent.
+/// `path` with symbolic links followed, or unchanged when it cannot be resolved.
+priv fn real(path: str) -> str needs { std.sys.Fs } {
+    let resolved = try std.sys.Fs.resolve(path)
+    match resolved {
+        .Ok(p) => p.clone(),
+        .Err(_) => path.clone(),
+    }
+}
+
+/// Identifies what `path` leads to, across spellings, links and junctions; "" where inodes are absent.
 priv fn identity(path: str) -> str needs { std.sys.Fs } {
+    entry_identity(real(path))
+}
+
+/// Like `identity`, but a link in the last component stands for itself.
+priv fn entry_identity(path: str) -> str needs { std.sys.Fs } {
     let found = try std.sys.Fs.stat(path)
     let .Ok(st) = found else {
         return ""
@@ -823,12 +842,27 @@ priv struct Report {
     skipped: Vec<Problem> = []
 }
 
-/// Lists page files under `c.dir` (relative, sorted) without entering `c.out`.
+/// Why the link at `path` is not followed, or "" for a link to a file.
+priv fn link_problem(path: str) -> str needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat(real(path))
+    let .Ok(st) = found else {
+        return "broken symbolic link"
+    }
+    match st.kind {
+        .File => "",
+        .Dir => "symbolic link to a directory",
+        .Other => "symbolic link to a special file",
+        // A link that could not be resolved, such as one in a cycle.
+        .Symlink => "broken symbolic link",
+    }
+}
+
+/// Lists page files under `c.dir` (relative, sorted) without entering `c.out` or linked directories.
 priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
     let files: Vec<str> = []
     let seen: Set<str> = Set.new()
     let out_id = identity(c.out)
-    let out_norm = std.path.normalize(c.out)
+    let out_norm = std.path.normalize(real(c.out))
     let stack: Vec<Pending> = [Pending { rel: "", depth: 0 }]
     loop {
         let popped = try stack.pop()
@@ -856,7 +890,7 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
                 },
                 .Dir => {
                     let child = under(c.dir, rel)
-                    let is_out = std.path.normalize(child) == out_norm || (!out_id.is_empty() && identity(child) == out_id)
+                    let is_out = std.path.normalize(real(child)) == out_norm || (!out_id.is_empty() && identity(child) == out_id)
                     if is_out {
                         continue
                     }
@@ -865,6 +899,18 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
                     } else {
                         complain("skipped $child: deeper than $MAX_DEPTH directories")
                         report.skipped.push(Problem { path: child.clone(), reason: "too deep" })
+                    }
+                },
+                .Symlink => {
+                    let child = under(c.dir, rel)
+                    let reason = link_problem(child)
+                    if reason.is_empty() {
+                        if is_page(e.name) {
+                            files.push(rel)
+                        }
+                    } else if out_id.is_empty() || identity(child) != out_id {
+                        complain("skipped $child: $reason")
+                        report.skipped.push(Problem { path: child.clone(), reason: reason })
                     }
                 },
                 _ => {},
@@ -878,7 +924,7 @@ priv fn collect(c: Config, mut report: Report) -> Vec<str> needs { std.sys.Fs, s
 /// A name for `path` that every spelling of it shares: the identity of its nearest existing
 /// ancestor and the rest of the path.
 priv fn place(path: str) -> str needs { std.sys.Fs } {
-    let whole = std.path.normalize(path)
+    let whole = std.path.normalize(real(path))
     let at = whole.clone()
     loop {
         let id = identity(at)
@@ -900,7 +946,7 @@ priv fn place(path: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let root = try std.sys.Fs.stat(c.dir)
+    let root = try std.sys.Fs.stat(real(c.dir))
     let is_dir = match root {
         .Ok(st) => st.kind is .Dir,
         .Err(_) => false,
@@ -918,7 +964,7 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         },
     }
     let in_id = identity(c.dir)
-    let same = std.path.normalize(c.dir) == std.path.normalize(c.out) || (!in_id.is_empty() && identity(c.out) == in_id)
+    let same = std.path.normalize(real(c.dir)) == std.path.normalize(real(c.out)) || (!in_id.is_empty() && identity(c.out) == in_id)
     if same {
         complain("--out must differ from --dir")
         return 2
@@ -974,12 +1020,21 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         }
     }
 
+    // Outputs of this run by file identity: a file system may merge names that `lower` keeps apart.
+    let outputs: Set<str> = Set.new()
     for rel in files {
         let source = under(c.dir, rel)
         let target_rel = retarget(rel, ext)
         let target = under(c.out, target_rel)
         if shared.contains(std.text.lower(target_rel)) {
             let reason = "several inputs would produce $target as a file or a folder; none written"
+            complain("$source: $reason")
+            report.failed.push(Problem { path: source.clone(), reason: reason })
+            continue
+        }
+        let entry = entry_identity(target)
+        if !entry.is_empty() && outputs.contains(entry) {
+            let reason = "output $target was already written for another input; not replaced"
             complain("$source: $reason")
             report.failed.push(Problem { path: source.clone(), reason: reason })
             continue
@@ -1008,6 +1063,10 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         }
         if problem.is_empty() {
             report.written.push(target.clone())
+            let made = entry_identity(target)
+            if !made.is_empty() {
+                outputs.insert(made)
+            }
         } else {
             complain(problem)
             report.failed.push(Problem { path: source.clone(), reason: problem })
@@ -1015,7 +1074,7 @@ priv fn batch(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     let status: u8 = if report.failed.is_empty() && report.skipped.is_empty() { 0 } else { 1 }
     if !report.skipped.is_empty() {
-        complain("skipped ${report.skipped.len()} directories")
+        complain("skipped ${report.skipped.len()} paths")
     }
     if !c.manifest.is_empty() {
         // Outputs exist now, so any spelling or link that reaches one is caught.
