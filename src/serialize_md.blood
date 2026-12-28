@@ -70,8 +70,15 @@ priv struct Writer {
     cols: u64 = 0
     cell: u64 = 0
     rows: u64 = 0
-    /// Rows each column is still covered by a `rowspan` above.
+    /// Rows each column is still covered by a `rowspan` above, within the row group `group`.
     spans: Vec<u64> = []
+    group: u32 = 4294967295
+    /// Header rows of the table, whether a cell in them spans columns, and rows left to skip.
+    head: u64 = 0
+    wide: bool = false
+    skip: u64 = 0
+    /// Bytes of header text that may still be repeated for a cell over several columns.
+    copies: u64 = 262144
     /// Where the last list closed, to keep a following sibling list apart.
     ended: u64 = 0
     ended_key: u64 = 0
@@ -89,9 +96,17 @@ pub fn render(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Opt
 /// The shared block writer; `plain` drops all Markdown syntax except list markers.
 pub fn write_doc(d: bleedability.types.Doc, root: u32, opts: bleedability.types.Options, plain: bool) -> str {
     let w = Writer { plain: plain, out: std.bytes.Bytes.new(), base: opts.url.clone(), images: opts.keep_images, dollars: dollar_mode(d, root) }
+    walk(mut w, d, root)
+    brk(mut w, 2)
+    if w.out.len() > 0 { w.out.push_byte(10) }
+    finish(w)
+}
+
+/// Writes `root`'s children.
+priv fn walk(mut w: Writer, d: bleedability.types.Doc, root: u32) {
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
-        let descend = enter(mut w, d, n, opts.keep_images)
+        let descend = enter(mut w, d, n, w.images)
         if descend && bleedability.arena.first_child(d, n) != bleedability.types.NONE {
             n = bleedability.arena.first_child(d, n)
             continue
@@ -103,8 +118,10 @@ pub fn write_doc(d: bleedability.types.Doc, root: u32, opts: bleedability.types.
         }
         n = bleedability.arena.next_sibling(d, n)
     }
-    brk(mut w, 2)
-    if w.out.len() > 0 { w.out.push_byte(10) }
+}
+
+/// The text written so far, with the recorded markers put in order.
+priv fn finish(w: Writer) -> str {
     if w.fixes.is_empty() { return w.out.to_str() ?? "" }
     let all: str = w.out.to_str() ?? ""
     let out = std.bytes.Bytes.new()
@@ -267,8 +284,14 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             flush_label(mut w)
             brk(mut w, 2)
             if w.table == bleedability.types.NONE && w.rowtable == bleedability.types.NONE && w.oneline == 0 {
-                let (mode, cols) = table_shape(d, n)
+                let shape = table_shape(d, n)
+                let mode = shape.mode
+                let cols = shape.cols
                 if mode > 0 {
+                    w.head = shape.head
+                    w.wide = shape.wide
+                    w.skip = 0
+                    w.group = bleedability.types.NONE
                     if mode == 1 { w.table = n } else { w.rowtable = n }
                     w.cols = cols
                     w.rows = 0
@@ -279,10 +302,22 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "tr" => {
+            if w.skip > 0 {
+                w.skip -= 1
+                return false
+            }
             brk(mut w, 1)
             w.cell = 0
+            if w.table != bleedability.types.NONE || w.rowtable != bleedability.types.NONE {
+                new_group(mut w.spans, mut w.group, bleedability.arena.parent(d, n))
+            }
+            if w.table != bleedability.types.NONE && !w.plain && w.rows == 0 && w.head > 0 && (w.head > 1 || w.wide) {
+                head_line(mut w, d, n)
+                return false
+            }
             if w.rowtable != bleedability.types.NONE {
-                w.heading = w.rows == 0 && header_row(mut w, d, n)
+                w.heading = w.rows < w.head
+                if w.rows == 0 && w.head > 0 { w.headers = column_names(mut w, d, w.rowtable, n) }
                 push_bullet(mut w)
             }
         },
@@ -404,8 +439,11 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
                 brk(mut w, 1)
                 pop_frame(mut w)
                 w.rows += 1
+                uncover(mut w.spans, w.cell)
             }
-            if w.table != bleedability.types.NONE && !w.plain && w.cell > 0 { end_row(mut w) }
+            if w.table != bleedability.types.NONE && !w.plain {
+                if w.cell > 0 { end_row(mut w) } else { uncover(mut w.spans, 0) }
+            }
         },
         "td" | "th" => {
             if w.rowtable != bleedability.types.NONE {
@@ -418,7 +456,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
                 w.oneline -= 1
                 w.space = false
                 if !w.plain && w.cell > 0 {
-                    let down = span_of(bleedability.arena.attr(d, n, "rowspan")) - 1
+                    let down = rows_below(bleedability.arena.attr(d, n, "rowspan"))
                     let across = span_of(bleedability.arena.attr(d, n, "colspan"))
                     for k in 0..across {
                         if k > 0 {
@@ -428,7 +466,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
                             w.space = true
                             w.cell += 1
                         }
-                        if w.cell <= w.cols { w.spans[w.cell - 1] = down }
+                        if w.cell <= w.cols { cover(mut w.spans, w.cell - 1, down) }
                     }
                 }
             }
@@ -458,17 +496,133 @@ priv fn end_row(mut w: Writer) {
     }
     w.space = true
     raw(mut w, "|")
-    if w.rows == 0 {
-        brk(mut w, 1)
+    if w.rows == 0 { delimiter(mut w) }
+    w.rows += 1
+}
+
+/// The `| --- |` row under the header.
+priv fn delimiter(mut w: Writer) {
+    brk(mut w, 1)
+    raw(mut w, "|")
+    for _ in 0..w.cols {
+        w.space = true
+        raw(mut w, "---")
+        w.space = true
         raw(mut w, "|")
-        for _ in 0..w.cols {
+    }
+}
+
+/// A `rowspan` ends with its row group.
+priv fn new_group(mut spans: Vec<u64>, mut group: u32, now: u32) {
+    if group == now { return }
+    group = now
+    for k in 0..spans.len() { spans[k] = 0 }
+}
+
+/// Covers column `at` in the `down` rows below. Overlapping cells: the longer one counts.
+priv fn cover(mut spans: Vec<u64>, at: u64, down: u64) {
+    if at >= spans.len() { return }
+    let old = spans[at]
+    spans[at] = std.num.max(down, if old > 0 { old - 1 } else { 0 })
+}
+
+/// Ends a row whose cells stop before column `from`.
+priv fn uncover(mut spans: Vec<u64>, from: u64) {
+    for k in from..spans.len() {
+        if spans[k] > 0 { spans[k] -= 1 }
+    }
+}
+
+/// One cell's content as a line of Markdown, inside the markers open around the table.
+priv fn cell_line(w: Writer, d: bleedability.types.Doc, cell: u32) -> str {
+    let c = Writer { plain: false, out: std.bytes.Bytes.new(), base: w.base.clone(), images: w.images, dollars: w.dollars, table: w.table, oneline: 1, bol: false }
+    for k in 0..w.marks.len() {
+        if !w.marks[k].closing { c.marks.push(Mark { kind: w.marks[k].kind, head: w.marks[k].head.clone(), tail: w.marks[k].tail.clone(), node: w.marks[k].node }) }
+    }
+    // The cell's own border, taken off again below.
+    c.out.push_byte(124)
+    walk(mut c, d, cell)
+    flush_closers(mut c)
+    suspend(mut c)
+    let line = finish(c)
+    line[1..line.len()].trim().clone()
+}
+
+/// Per column, the header cells above it from top to bottom, for the header rows from `tr` on. A
+/// cell over some of the columns names each of them; one over all of them tells none apart, so a
+/// pipe table shows it once and a row list, which writes it as a row, not at all.
+/// Leaves in `w.spans` what the header still covers below it.
+priv fn column_names(mut w: Writer, d: bleedability.types.Doc, table: u32, tr: u32) -> Vec<str> {
+    let list = w.rowtable != bleedability.types.NONE
+    let cols = std.num.min(w.cols, MAX_COLS)
+    let names: Vec<str> = []
+    let spans: Vec<u64> = []
+    for _ in 0..cols {
+        names.push("")
+        spans.push(0)
+    }
+    let row = tr
+    let left = w.head
+    while left > 0 && row != bleedability.types.NONE {
+        if !bleedability.arena.is_tag(d, row, "tr") {
+            row = bleedability.arena.next_in(d, table, row)
+            continue
+        }
+        left -= 1
+        let at: u64 = 0
+        let c = bleedability.arena.first_element(d, row)
+        while c != bleedability.types.NONE {
+            if !bleedability.arena.is_tag(d, c, "td") && !bleedability.arena.is_tag(d, c, "th") {
+                c = bleedability.arena.next_element(d, c)
+                continue
+            }
+            while at < cols && spans[at] > 0 {
+                spans[at] -= 1
+                at += 1
+            }
+            if at >= cols { break }
+            let name = if list { short_text(d, c, false).trim().clone() } else { cell_line(w, d, c) }
+            let end = std.num.min(cols, at + span_of(bleedability.arena.attr(d, c, "colspan")))
+            let whole = at == 0 && end == cols && cols > 1
+            let down = rows_below(bleedability.arena.attr(d, c, "rowspan"))
+            for k in at..end {
+                cover(mut spans, k, down)
+                if name.is_empty() || (whole && (list || k > 0)) { continue }
+                if k > at {
+                    if w.copies < name.len() { continue }
+                    w.copies -= name.len()
+                }
+                names[k] = if names[k].is_empty() { name.clone() } else { "${names[k]} ${name}" }
+            }
+            at = end
+            c = bleedability.arena.next_element(d, c)
+        }
+        uncover(mut spans, at)
+        row = bleedability.arena.next_skip(d, table, row)
+    }
+    if !list { w.spans = spans }
+    names
+}
+
+/// The header of a pipe table, which has room for one row: all header rows, column by column.
+priv fn head_line(mut w: Writer, d: bleedability.types.Doc, tr: u32) {
+    let names = column_names(mut w, d, w.table, tr)
+    // The names carry their own markers.
+    w.hold = true
+    for name in names {
+        w.space = true
+        raw(mut w, "|")
+        w.space = true
+        if !name.is_empty() {
+            raw(mut w, name)
             w.space = true
-            raw(mut w, "---")
-            w.space = true
-            raw(mut w, "|")
         }
     }
-    w.rows += 1
+    raw(mut w, "|")
+    delimiter(mut w)
+    w.hold = false
+    w.rows = w.head
+    w.skip = w.head - 1
 }
 
 priv fn open_list(mut w: Writer, d: bleedability.types.Doc, n: u32, ordered: bool) {
@@ -613,22 +767,6 @@ priv fn escaped(s: str, table: bool, dollars: u64) -> str {
     e.to_str() ?? ""
 }
 
-priv fn header_row(mut w: Writer, d: bleedability.types.Doc, tr: u32) -> bool {
-    let c = bleedability.arena.first_element(d, tr)
-    if c == bleedability.types.NONE { return false }
-    while c != bleedability.types.NONE {
-        if !bleedability.arena.is_tag(d, c, "th") { return false }
-        c = bleedability.arena.next_element(d, c)
-    }
-    c = bleedability.arena.first_element(d, tr)
-    while c != bleedability.types.NONE && w.headers.len() < MAX_COLS {
-        let name = short_text(d, c, false)
-        for _ in 0..span_of(bleedability.arena.attr(d, c, "colspan")) { w.headers.push(name.clone()) }
-        c = bleedability.arena.next_element(d, c)
-    }
-    true
-}
-
 /// A cell of a row-per-item table: a nested item, led by its column header.
 priv fn open_cell(mut w: Writer) {
     while w.cell < w.spans.len() && w.spans[w.cell] > 0 {
@@ -648,9 +786,9 @@ priv fn close_cell(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     flush_label(mut w)
     brk(mut w, 1)
     pop_frame(mut w)
-    let down = span_of(bleedability.arena.attr(d, n, "rowspan")) - 1
+    let down = rows_below(bleedability.arena.attr(d, n, "rowspan"))
     for _ in 0..span_of(bleedability.arena.attr(d, n, "colspan")) {
-        if w.cell < w.spans.len() { w.spans[w.cell] = down }
+        cover(mut w.spans, w.cell, down)
         w.cell += 1
     }
 }
@@ -1504,19 +1642,19 @@ priv fn media(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     raw(mut w, "[${tag}](${src})")
 }
 
-priv fn start_of(s: str) -> u64 {
-    if s.len() == 0 || s.len() > 9 { return 1 }
-    let v: u64 = 0
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c < 48 || c > 57 { return 1 }
-        v = v * 10 + (c - 48).to_u64()
-    }
-    std.num.max(v, 1)
+/// A `colspan`, cut to one more than the widest pipe table.
+priv fn span_of(s: str) -> u64 {
+    let v = integer(s) ?? 1
+    if v < 1 { return 1 }
+    std.num.min(v.to_u64(), MAX_COLS + 1)
 }
 
-priv fn span_of(s: str) -> u64 {
-    std.num.min(start_of(s), MAX_COLS)
+/// How many rows below its own a cell covers. `rowspan="0"` means all the rest of the row group.
+priv fn rows_below(s: str) -> u64 {
+    let v = integer(s) ?? 1
+    if v < 0 { return 0 }
+    if v == 0 { return 4294967295 }
+    std.num.min(v.to_u64(), 65534) - 1
 }
 
 priv fn is_table_part(tag: str) -> bool {
@@ -1526,8 +1664,6 @@ priv fn is_table_part(tag: str) -> bool {
     }
 }
 
-/// How to write a table, with its width: 0 flattens a layout table, 1 is a pipe table,
-/// 2 writes one list item per row. Stops at a nested table, so each is scanned once.
 /// Whether a block in a table cell only wraps other blocks, so it adds no line of its own.
 priv fn only_wraps(d: bleedability.types.Doc, n: u32) -> bool {
     let c = bleedability.arena.first_child(d, n)
@@ -1553,17 +1689,68 @@ priv fn one_line(d: bleedability.types.Doc, n: u32) -> bool {
     item != bleedability.types.NONE && bleedability.arena.next_element(d, item) == bleedability.types.NONE
 }
 
-priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u8, u64) {
+/// How to write a table: mode 0 flattens a layout table, 1 is a pipe table, 2 writes one list item
+/// per row. `head` counts the header rows; `wide` tells whether a cell in them spans columns.
+@derive(Copy)
+priv struct Shape {
+    mode: u8
+    cols: u64 = 0
+    head: u64 = 0
+    wide: bool = false
+}
+
+/// One of the first rows of a table.
+@derive(Copy)
+priv struct Row {
+    group: u32
+    cells: u64 = 0
+    /// Column its last cell starts in.
+    last: u64 = 0
+    /// Whether every cell is a `th`.
+    named: bool = true
+    wide: bool = false
+}
+
+/// More header rows than this are data marked up as headers.
+priv const MAX_HEAD: u64 = 5
+
+/// How many rows are the header: those of a leading `thead`, else the leading rows of `th` cells, up
+/// to a row that is only one label at the left. `rows` counts the table's rows that have cells.
+priv fn head_rows(d: bleedability.types.Doc, first: Vec<Row>, rows: u64) -> u64 {
+    if first.is_empty() { return 0 }
+    if bleedability.arena.is_tag(d, first[0].group, "thead") {
+        let k: u64 = 0
+        let some: u64 = 0
+        while k < first.len() && first[k].group == first[0].group {
+            if first[k].cells > 0 { some += 1 }
+            k += 1
+        }
+        if k <= MAX_HEAD && some > 0 && some < rows { return k }
+    }
+    let k: u64 = 0
+    while k < first.len() && first[k].named && first[k].cells > 0 {
+        if k > 0 && first[k].cells == 1 && first[k].last == 0 { break }
+        k += 1
+    }
+    if k > MAX_HEAD || k == rows { 1 } else { k }
+}
+
+/// Stops at a nested table, so each is scanned once.
+priv fn table_shape(d: bleedability.types.Doc, table: u32) -> Shape {
+    let flat = Shape { mode: 0 }
     let role: view str = bleedability.arena.attr(d, table, "role")
-    if role == "presentation" || role == "none" { return (0, 0) }
+    if role == "presentation" || role == "none" { return flat }
     let cols: u64 = 0
     let row: u64 = 0
     let rows: u64 = 0
     let blocks: u64 = 0
     let wrapped = false
     let complex = false
-    // Rows still covered and width of each open `rowspan`.
-    let held: Vec<(u64, u64)> = []
+    let spans: Vec<u64> = []
+    for _ in 0..=MAX_COLS { spans.push(0) }
+    let group = bleedability.types.NONE
+    let first: Vec<Row> = []
+    let filled: u64 = 0
     let n = bleedability.arena.next_in(d, table, table)
     while n != bleedability.types.NONE {
         match bleedability.arena.tag_of(d, n) {
@@ -1583,35 +1770,50 @@ priv fn table_shape(d: bleedability.types.Doc, table: u32) -> (u8, u64) {
                 if row == 0 || blocks > 1 { complex = true }
             },
             "ul" | "ol" | "pre" | "blockquote" => complex = true,
-            "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" => return (0, 0),
+            "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" => return flat,
             "tr" => {
+                if rows > 0 { uncover(mut spans, row) }
                 row = 0
+                blocks = 0
                 rows += 1
-                for k in 0..held.len() {
-                    let (left, width) = held[k]
-                    if left > 0 {
-                        row += width
-                        held[k] = (left - 1, width)
-                    }
-                }
+                new_group(mut spans, mut group, bleedability.arena.parent(d, n))
+                if first.len() <= MAX_HEAD { first.push(Row { group: group }) }
             },
             "td" | "th" => {
                 blocks = 0
+                if row == 0 { filled += 1 }
+                while row < spans.len() && spans[row] > 0 {
+                    spans[row] -= 1
+                    row += 1
+                }
+                // Columns in which no cell starts take no room.
+                cols = std.num.max(cols, row + 1)
                 let width = span_of(bleedability.arena.attr(d, n, "colspan"))
-                let down = span_of(bleedability.arena.attr(d, n, "rowspan"))
-                if down > 1 && held.len() < MAX_COLS { held.push((down - 1, width)) }
+                if rows > 0 && rows == first.len() {
+                    let r = first[rows - 1]
+                    r.cells += 1
+                    r.last = row
+                    if width > 1 { r.wide = true }
+                    if !bleedability.arena.is_tag(d, n, "th") { r.named = false }
+                    first[rows - 1] = r
+                }
+                let down = rows_below(bleedability.arena.attr(d, n, "rowspan"))
+                for k in row..std.num.min(row + width, spans.len()) { cover(mut spans, k, down) }
                 row += width
-                cols = std.num.max(cols, row)
             },
             _ => {},
         }
         n = bleedability.arena.next_in(d, table, n)
     }
-    if cols < 2 {
-        if rows < 2 || wrapped || complex { return (0, 0) }
-        return (1, cols)
+    let head = head_rows(d, first, filled)
+    let wide = false
+    for k in 0..head {
+        if first[k].wide { wide = true }
     }
-    if rows < 2 && (wrapped || complex) { return (0, 0) }
-    if complex || cols > MAX_COLS { return (2, cols) }
-    (1, cols)
+    if cols < 2 {
+        if rows < 2 || wrapped || complex { return flat }
+        return Shape { mode: 1, cols: cols, head: head }
+    }
+    if rows < 2 && (wrapped || complex) { return flat }
+    Shape { mode: if complex || cols > MAX_COLS { 2 } else { 1 }, cols: cols, head: head, wide: wide }
 }
