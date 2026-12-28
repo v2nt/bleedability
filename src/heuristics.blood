@@ -2,18 +2,53 @@ namespace bleedability.heuristics
 
 /// ASCII-lowercased copy; other bytes are unchanged.
 pub fn lower(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 65 && b <= 90 { out.push_byte(b + 32) } else { out.push_byte(b) }
+    let t: [u8] = s
+    let i: u64 = 0
+    while i < t.len() && !(t[i] >= 65 && t[i] <= 90) { i += 1 }
+    if i == t.len() { return "${s}" }
+    let out = std.bytes.Bytes.with_capacity(t.len())
+    let from: u64 = 0
+    while i < t.len() {
+        let b = t[i]
+        if b >= 65 && b <= 90 {
+            out.push_bytes(t[from..i])
+            out.push_byte(b + 32)
+            from = i + 1
+        }
+        i += 1
     }
+    out.push_bytes(t[from..t.len()])
     out.to_str() ?? ""
 }
 
 /// Whether lowercased `s` contains any of the `|`-separated literals in `alts`.
 pub fn has_any(s: str, alts: str) -> bool {
-    for a in alts.split("|") {
-        if s.contains(a) { return true }
+    let t: [u8] = s
+    let a: [u8] = alts
+    // Which bytes occur in `s`, folded to six bits: most literals cannot start anywhere in it.
+    let seen: u64 = 0
+    for i in 0..t.len() { seen |= 1u64 << (t[i] & 63).to_u32() }
+    let from: u64 = 0
+    while from <= a.len() {
+        let to = from
+        while to < a.len() && a[to] != '|' { to += 1 }
+        if to == from { return true }
+        if (seen >> (a[from] & 63).to_u32()) & 1 == 1 && holds(t, a[from..to]) { return true }
+        from = to + 1
+    }
+    false
+}
+
+/// Whether the non-empty `word` occurs in `t`.
+priv fn holds(t: [u8], word: [u8]) -> bool {
+    let i: u64 = 0
+    while i + word.len() <= t.len() {
+        if t[i] == word[0] {
+            let k: u64 = 1
+            while k < word.len() && t[i + k] == word[k] { k += 1 }
+            if k == word.len() { return true }
+        }
+        i += 1
     }
     false
 }
@@ -148,28 +183,113 @@ pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Fla
     cw + name_weight(bleedability.arena.attr(d, n, "id"))
 }
 
+/// A running UTF-16 length of `_getInnerText`: `total` so far and whether white space is pending.
+@derive(Copy)
+priv struct Count {
+    total: u64 = 0
+    /// One more than `total` before the first character that is not white space, 0 before any.
+    first: u64 = 0
+    gap: bool = false
+}
+
+/// Adds one text. A run of white space collapses to one space; leading and trailing runs are trimmed.
+priv fn count_text(mut at: Count, s: str) {
+    let t: [u8] = s
+    let total = at.total
+    let gap = at.gap
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t[i]
+        let c = b.to_u32()
+        let wide: u64 = 1
+        if b < 0x80 {
+            i += 1
+            if c == 32 || (c >= 9 && c <= 13) {
+                gap = true
+                continue
+            }
+        } else {
+            if b < 0xe0 {
+                c = (c & 31) * 64 + (t[i + 1] & 63).to_u32()
+                i += 2
+            } else if b < 0xf0 {
+                c = (c & 15) * 4096 + (t[i + 1] & 63).to_u32() * 64 + (t[i + 2] & 63).to_u32()
+                i += 3
+            } else {
+                wide = 2
+                c = 0x10000
+                i += 4
+            }
+            if bleedability.arena.is_space(c) {
+                gap = true
+                continue
+            }
+        }
+        if gap && total > 0 { total += 1 }
+        gap = false
+        if at.first == 0 { at.first = total + 1 }
+        total += wide
+    }
+    at.total = total
+    at.gap = gap
+}
+
 /// The UTF-16 length of `_getInnerText(n)`, counted without building the string.
 pub fn inner_len(d: bleedability.types.Doc, root: u32) -> u64 {
-    let total: u64 = 0
-    let run: u64 = 0
+    let at = Count {}
+    let n = root
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) { count_text(mut at, d.nodes[n.to_u64()].text) }
+        n = bleedability.arena.next_in(d, root, n)
+    }
+    at.total
+}
+
+/// An open or finished element of `inner_parts`.
+@derive(Copy)
+priv struct Part {
+    node: u32
+    len: u64
+}
+
+/// `inner_len(root)` and that of each descendant whose tag is in `tags`, in document order. One walk, so
+/// nested matches cost nothing extra.
+priv fn inner_parts(d: bleedability.types.Doc, root: u32, tags: str, mut parts: Vec<Part>) -> u64 {
+    let at = Count {}
+    // Matches still open: index in `parts`, and the total before their first character (0: none yet).
+    let open: Vec<(u64, u64)> = []
+    let unset: u64 = 0
     let n = root
     while n != bleedability.types.NONE {
         if bleedability.arena.is_text(d, n) {
-            let t: view str = d.nodes[n.to_u64()].text
-            for c in t.chars() {
-                if bleedability.arena.is_space(c) {
-                    run += 1
-                } else {
-                    // A run of two or more collapses to one space; leading runs are trimmed.
-                    if run > 0 && total > 0 { total += 1 }
-                    run = 0
-                    total += if c >= 0x10000 { 2 } else { 1 }
+            at.first = 0
+            count_text(mut at, d.nodes[n.to_u64()].text)
+            if at.first != 0 {
+                while unset < open.len() {
+                    open[unset].1 = at.first
+                    unset += 1
                 }
             }
+        } else if n != root && bleedability.arena.is_any(d, n, tags) {
+            open.push((parts.len(), 0))
+            parts.push(Part { node: n, len: 0 })
         }
-        n = bleedability.arena.next_in(d, root, n)
+        let c = bleedability.arena.first_child(d, n)
+        while c == bleedability.types.NONE && n != root {
+            if !open.is_empty() {
+                let (k, from) = open[open.len() - 1]
+                if parts[k].node == n {
+                    if from != 0 { parts[k].len = at.total + 1 - from }
+                    open.truncate(open.len() - 1)
+                    unset = std.num.min(unset, open.len())
+                }
+            }
+            c = bleedability.arena.next_sibling(d, n)
+            if c == bleedability.types.NONE { n = bleedability.arena.parent(d, n) }
+        }
+        n = c
     }
-    total
+    at.total
 }
 
 /// Matches of REGEXPS.commas in `s`.
@@ -183,31 +303,25 @@ pub fn count_commas(s: str) -> u64 {
 
 /// Readability _getLinkDensity.
 pub fn link_density(d: bleedability.types.Doc, n: u32) -> f64 {
-    let total = inner_len(d, n)
+    let parts: Vec<Part> = []
+    let total = inner_parts(d, n, "|a|", mut parts)
     if total == 0 { return 0.0 }
     let links = 0.0
-    let c = bleedability.arena.next_in(d, n, n)
-    while c != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, c, "a") {
-            let href: view str = bleedability.arena.attr(d, c, "href")
-            let coefficient = if href.len() > 1 && href.byte(0) == '#' { 0.3 } else { 1.0 }
-            links += inner_len(d, c).to_f64() * coefficient
-        }
-        c = bleedability.arena.next_in(d, n, c)
+    for i in 0..parts.len() {
+        let href: view str = bleedability.arena.attr(d, parts[i].node, "href")
+        let coefficient = if href.len() > 1 && href.byte(0) == '#' { 0.3 } else { 1.0 }
+        links += parts[i].len.to_f64() * coefficient
     }
     links / total.to_f64()
 }
 
 /// Readability _getTextDensity; `tags` is `|`-delimited on both ends, e.g. `|h1|h2|`.
 pub fn text_density(d: bleedability.types.Doc, n: u32, tags: str) -> f64 {
-    let total = inner_len(d, n)
+    let parts: Vec<Part> = []
+    let total = inner_parts(d, n, tags, mut parts)
     if total == 0 { return 0.0 }
     let sum: u64 = 0
-    let c = bleedability.arena.next_in(d, n, n)
-    while c != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, c) && tags.contains("|${bleedability.arena.tag_of(d, c)}|") { sum += inner_len(d, c) }
-        c = bleedability.arena.next_in(d, n, c)
-    }
+    for i in 0..parts.len() { sum += parts[i].len }
     sum.to_f64() / total.to_f64()
 }
 
@@ -249,7 +363,7 @@ pub fn row_column_count(d: bleedability.types.Doc, table: u32) -> TableSize {
 
 // No "math": MathML names are lowercase in the DOM, so Readability's "MATH" entry never matches.
 priv fn is_phrasing_tag(tag: str) -> bool {
-    "|abbr|audio|b|bdo|br|button|cite|code|data|datalist|dfn|em|embed|i|img|input|kbd|label|mark|meter|noscript|object|output|progress|q|ruby|samp|script|select|small|span|strong|sub|sup|textarea|time|var|wbr|".contains("|${tag}|")
+    bleedability.arena.listed("|abbr|audio|b|bdo|br|button|cite|code|data|datalist|dfn|em|embed|i|img|input|kbd|label|mark|meter|noscript|object|output|progress|q|ruby|samp|script|select|small|span|strong|sub|sup|textarea|time|var|wbr|", tag)
 }
 
 /// Readability _isPhrasingContent.
@@ -337,7 +451,7 @@ pub fn has_single_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
 pub fn has_child_block(d: bleedability.types.Doc, n: u32) -> bool {
     let c = bleedability.arena.next_in(d, n, n)
     while c != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, c) && "|blockquote|dl|div|img|ol|p|pre|table|ul|".contains("|${bleedability.arena.tag_of(d, c)}|") { return true }
+        if bleedability.arena.is_any(d, c, "|blockquote|dl|div|img|ol|p|pre|table|ul|") { return true }
         c = bleedability.arena.next_in(d, n, c)
     }
     false

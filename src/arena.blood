@@ -49,6 +49,28 @@ pub fn is_tag(d: bleedability.types.Doc, n: u32, tag: str) -> bool {
     n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element && d.nodes[n.to_u64()].tag == tag
 }
 
+/// Whether `word` is in `tags`, a list delimited by `|` on both ends (`|a|b|`).
+pub fn listed(tags: str, word: view str) -> bool {
+    let t: [u8] = tags
+    let w: [u8] = word
+    let n = w.len()
+    let i: u64 = 0
+    while i + n + 1 < t.len() {
+        if t[i] == '|' && t[i + n + 1] == '|' {
+            let k: u64 = 0
+            while k < n && t[i + 1 + k] == w[k] { k += 1 }
+            if k == n { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+/// Whether `n` is an element whose tag is in `tags` (`|a|b|`).
+pub fn is_any(d: bleedability.types.Doc, n: u32, tags: str) -> bool {
+    n != bleedability.types.NONE && d.nodes[n.to_u64()].kind == .Element && listed(tags, d.nodes[n.to_u64()].tag)
+}
+
 pub fn tag_of(d: bleedability.types.Doc, n: u32) -> view str {
     d.nodes[n.to_u64()].tag
 }
@@ -266,8 +288,9 @@ pub fn inner_text(d: bleedability.types.Doc, root: u32) -> str { normalize(text_
 /// Length in UTF-16 code units, as JavaScript's `.length` counts.
 pub fn js_len(s: str) -> u64 {
     let k: u64 = 0
-    for i in 0..s.len() {
-        let b = s.byte(i)
+    let t: [u8] = s
+    for i in 0..t.len() {
+        let b = t[i]
         if b < 0x80 || b >= 0xc0 { k += 1 }
         if b >= 0xf0 { k += 1 }
     }
