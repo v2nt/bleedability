@@ -728,3 +728,9 @@ test "a name after by stays in the text that needs it" {
     assert a.byline == "Hannah Hayes"
     assert !a.text.contains("Posted by on")
 }
+
+test "an unclosed font in a list does not cut off the text before the list" {
+    let text = "Some real prose, with commas, that goes on for a good while. "
+    let html = "<table><td><a name=x>The start. $text<li><font size=2>${text.repeat(2)}<ul></a></ul>${text.repeat(5)}"
+    assert bleedability.extract.extract(html, bleedability.types.Options {}).text.contains("The start.")
+}

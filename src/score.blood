@@ -43,7 +43,10 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
             top = prefer_titled(mut d, f, top, titled)
             let narrow = top
             // A `<font>` turned into a `div` is styling, not a section of the page.
-            while is_styling(d, top) && below_body(d, bleedability.arena.parent(d, top)) { top = bleedability.arena.parent(d, top) }
+            let styled = is_styling(d, top) || (in_list(d, top) && (is_styling(d, bleedability.arena.parent(d, top)) || wraps_styling(d, top)))
+            while styled && (is_styling(d, top) || in_list(d, top)) && below_body(d, bleedability.arena.parent(d, top)) {
+                top = bleedability.arena.parent(d, top)
+            }
             if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
             top = widen(mut d, f, page, top)
             widened = top != narrow
@@ -667,9 +670,25 @@ priv fn below_body(d: bleedability.types.Doc, n: u32) -> bool {
     n != bleedability.types.NONE && bleedability.arena.is_element(d, n) && bleedability.arena.tag_of(d, n) != "body"
 }
 
-/// Whether `n` was a `<font>`: no `div` has these attributes.
+/// Whether `n` was a `<font>`: no `div` or `span` has these attributes.
 priv fn is_styling(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_tag(d, n, "div") && (bleedability.arena.has_attr(d, n, "face") || bleedability.arena.has_attr(d, n, "size"))
+    (bleedability.arena.is_tag(d, n, "div") || bleedability.arena.is_tag(d, n, "span")) && (bleedability.arena.has_attr(d, n, "face") || bleedability.arena.has_attr(d, n, "size"))
+}
+
+/// Whether `n` starts with the remains of a `<font>`.
+priv fn wraps_styling(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_element(d, n)
+    c != bleedability.types.NONE && is_styling(d, c)
+}
+
+/// Whether `n` is an item of a list, or a list inside an item or its styling: unclosed `font`
+/// tags in a list wrap the rest of the page into it.
+priv fn in_list(d: bleedability.types.Doc, n: u32) -> bool {
+    // A `span` is what a `<font>` without attributes leaves.
+    if bleedability.arena.is_tag(d, n, "li") || bleedability.arena.is_tag(d, n, "span") { return true }
+    if !bleedability.arena.is_tag(d, n, "ul") && !bleedability.arena.is_tag(d, n, "ol") { return false }
+    let up = bleedability.arena.parent(d, n)
+    bleedability.arena.is_tag(d, up, "li") || bleedability.arena.is_tag(d, up, "span") || is_styling(d, up)
 }
 
 /// Moves the top candidate up to a better ancestor.
