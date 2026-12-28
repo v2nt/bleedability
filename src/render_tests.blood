@@ -340,3 +340,18 @@ test "the cut note counts what is shown" {
     let shown = chars(out, 0, note) - 2
     assert out.contains("the first $shown of ")
 }
+
+test "a cut first row leaves no spaces for its pictures" {
+    let far = "https://e.example/${"long-".repeat(60)}"
+    let row = "| ![]($far) | King | ![]($far) | ![]($far) | of Spain |\n| --- | --- | --- | --- | --- |\n"
+    let shown = opening(row, 200, true)
+    assert shown.closers == "King of Spain"
+    assert opening("| ![]($far) | King | ![]($far) |\n", 200, true).closers == "King"
+}
+
+test "an icon at the start of a cell adds no space" {
+    let body = "<table><tr><th>Name</th><th><i></i>Size</th></tr><tr><td>a</td><td><i></i>2</td></tr><tr><td>b</td><td>3</td></tr></table>"
+    let a = page(body, bleedability.types.Options {})
+    assert a.text.contains("Name\tSize\na\t2\nb\t3")
+    assert a.markdown.contains("| Name | Size |")
+}

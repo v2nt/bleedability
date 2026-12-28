@@ -21,6 +21,22 @@ const md = (f) => C.checkMarkdown(f(s.md), s.text, root);
 const json = (f) => { const k = structuredClone(j); f(k); return C.checkJson(k, meta, s); };
 const quality = (f) => { const k = structuredClone(j); f(k); return C.checkQuality(k, c, doc, page.length).out; };
 const good = { json: json(() => {}), html: html(""), md: md((m) => m), outline: C.checkOutline(s.outline, s.md), max: C.checkMax(s.max, s.md, 700), nolinks: C.checkNoLinks(s.nolinks), words: C.checkWords(j, s.text, c, page, doc), quality: quality(() => {}), oracle: reference(page, url, c, check).out };
+// What the checks once took for faults. Each is right as it stands.
+const about = (m, t, h) => C.checkMarkdown(m, t, C.fragment(h)), long = "word ".repeat(60).trim();
+const cutAt = (shown, n, whole, limit) => C.checkMax(`${shown}\n\n[Cut: the first ${n} of 9999 characters are shown.]\n`, whole, limit);
+Object.assign(good, {
+  "raised heading": about("## The 1^er *day*[^1]\n\n[^1]: Note", "The 1er day[1]\n\n[1]: Note", "<h2>The 1<sup>er</sup> <i>day</i><sup>1</sup></h2>"),
+  "heading in a listing": about("```\nTitle\n```", "Title", "<pre><h3>Title</h3></pre>"),
+  "listing in a cell": about("| A | B |\n| --- | --- |\n| `x = 1` | y |", "A\tB\nx = 1\ty", "<table><tr><th>A</th><th>B</th></tr><tr><td><pre>x = 1</pre></td><td>y</td></tr></table>"),
+  "video fallback": about("[video](https://e.example/v.mp4)", "", "<video src='https://e.example/v.mp4'><a href='https://e.example/w'>Get it</a><img src='https://e.example/p.png'></video>"),
+  "drawn link": about("Text", "Text", "<p>Text<a href='https://e.example/w'><svg><text>iD</text></svg></a></p>"),
+  "list of lists": about("- one\n- two", "- one\n- two", `<ul>${"<li><ul><li>one</li><li>two</li></ul></li>".repeat(1)}${"<li><svg><text>x</text></svg></li>".repeat(5)}</ul>`),
+  "small data image": about(`![](data:image/png;base64,${"iVBOR".repeat(100)})`, "", "<p></p>"),
+  "escaped alt": about("![a \\* b](https://e.example/p.png)", "[image: a * b]", "<img src='https://e.example/p.png' alt='a * b'>"),
+  "closed emphasis": cutAt(`**${long}**`, long.length + 2, `**${long} more** end`, 400),
+  "long block": cutAt(`One\n\n${long}`, long.length + 5, `One\n\n${long} more words`, 400),
+  "written character": C.checkWords({ textContent: "a \uFFFD b" }, "a b 1^er", { content: "" }, "<p>a &#65533; b 1<sup>er</sup></p>", C.parse5.parse("<p>a b 1<sup>er</sup></p>")),
+});
 const words = (t) => C.checkWords({ ...j, textContent: t }, t, c, page, doc);
 const cat = "![A cat](https://example.org/a.png)";
 const broken = [

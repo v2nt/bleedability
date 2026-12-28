@@ -153,7 +153,8 @@ priv fn language(classes: str) -> str {
     ""
 }
 
-/// The language of a listing, from itself, its first element or a wrapper around it alone.
+/// The language of a listing, from itself, a wrapper around it, or the code of its first line
+/// (`<pre><ol><li><code class="lang-py">`).
 priv fn language_of(d: bleedability.types.Doc, pre: u32) -> str {
     let c = pre
     for up in 0..5 {
@@ -168,6 +169,15 @@ priv fn language_of(d: bleedability.types.Doc, pre: u32) -> str {
         let class = bleedability.arena.attr(d, c, "class").to_owned()
         if up > 0 && bleedability.arena.is_tag(d, c, "figure") && class.starts_with("highlight ") { return class[10..class.len()].trim() }
         c = bleedability.arena.parent(d, c)
+    }
+    let line = bleedability.arena.first_element(d, pre)
+    for _ in 0..4 {
+        if line == bleedability.types.NONE { break }
+        if bleedability.arena.is_tag(d, line, "code") {
+            let lang = language(bleedability.arena.attr(d, line, "class").to_owned())
+            if !lang.is_empty() { return lang }
+        }
+        line = bleedability.arena.first_element(d, line)
     }
     let lang = known_language(bleedability.arena.attr(d, pre, "class").to_owned())
     let code = bleedability.arena.first_element(d, pre)
