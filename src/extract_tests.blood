@@ -977,3 +977,62 @@ test "a comment known by its number and a very short one are kept" {
     assert form.text_content.contains("Main paragraph number 0")
     assert !form.text_content.contains("Write a remark")
 }
+
+test "labels for screen readers help to choose the article and are left out of it" {
+    let label = "<span class=\"sr-only\">Read this note, which only a screen reader speaks</span>"
+    let a = run("<html><body><article>$label${prose("Main")}</article></body></html>")
+    assert a.text_content.contains("Main paragraph number 0")
+    assert !a.text_content.contains("only a screen reader speaks")
+}
+
+test "a described event in a tooltip is content" {
+    let tip = "<div role=\"tooltip\"><h3>Evening walk</h3><p>We meet at the old bridge, walk along the river, and come back before dark.</p></div>"
+    let a = run("<html><body><main>${prose("Main")}$tip</main></body></html>")
+    assert a.text_content.contains("We meet at the old bridge")
+    let long = run("<html><body><main>${prose("Main")}<div role=\"tooltip\">${"We row over the lake, slowly, and talk. ".repeat(8)}</div></main></body></html>")
+    assert long.text_content.contains("We row over the lake")
+    let hint = run("<html><body><main>${prose("Main")}<div role=\"tooltip\">Opens in a new window</div></main></body></html>")
+    assert !hint.text_content.contains("Opens in a new window")
+}
+
+test "a contact form and common questions are not a discussion" {
+    let field = "<div class=\"message\"><label>Message</label><textarea name=\"m\"></textarea></div>"
+    let a = run("<html><body><main>${prose("Main")}</main><form>${field.repeat(3)}</form></body></html>")
+    assert a.text_content.contains("Main paragraph number 0")
+    let answer = "<div class=\"answer\"><p>Yes, we deliver on every working day, and on Saturdays too.</p></div>"
+    let b = run("<html><body><main>${prose("Main")}<section class=\"faq\">${answer.repeat(4)}</section></main></body></html>")
+    assert b.text_content.contains("Main paragraph number 0")
+}
+
+test "a list split over several tables keeps every row" {
+    let row = "<tr><td>A pass over the northern hills</td><td>Open from May to October</td><td>1200 m</td></tr>"
+    let table = "<table class=\"list\">${row.repeat(10)}</table>"
+    let a = run("<html><body><h1>Passes</h1>$table<p>More</p>$table<p>More</p>$table</body></html>")
+    assert a.text_content.replace("northern hills", "").len() == a.text_content.len() - 30 * "northern hills".len()
+}
+
+test "text slotted into a closed panel is kept, but not into a dialog" {
+    let shadow = "<template shadowrootmode=\"open\"><button>Open</button><div PANEL><slot></slot></div></template>"
+    let host = "<x-item>$shadow<p>The answer stands here, in one full sentence, for everybody to read.</p></x-item>"
+    let page = "<html><body><main>${prose("Main")}$host</main></body></html>"
+    assert run(page.replace("PANEL", "hidden")).text_content.contains("The answer stands here")
+    assert !run(page.replace("PANEL", "hidden role=\"dialog\"")).text_content.contains("The answer stands here")
+}
+
+test "compat: an author without a name is removed, as in Readability" {
+    let author = "<div class=\"author\" itemprop=\"author\">Posted by<span itemprop=\"name\"></span></div>"
+    let a = run_compat("<html><body><article>$author${prose("Main")}</article></body></html>")
+    assert !a.text_content.contains("Posted by")
+}
+
+test "compat: param is closed inside svg only" {
+    let a = run_compat("<html><body><article>${prose("Main")}<p>Shape <svg><param name=\"a\"></svg> here<param name=\"b\"></p></article></body></html>")
+    assert a.content.contains("<param name=\"a\"></param>")
+    assert !a.content.contains("<param name=\"b\"></param>")
+}
+
+test "compat: a table in a paragraph ends it when the page is read again" {
+    let a = run_compat("<TABLE><TD><P><TABLE><TD><TABLE><TD><P>Number of cases:<TR><TD><P>Number of pictures: 12</TABLE></TR><A HREF=\"n.php\">add a new case</A>")
+    assert a.text_content.contains("Number of pictures: 12")
+    assert a.excerpt == "add a new case"
+}

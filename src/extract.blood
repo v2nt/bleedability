@@ -86,6 +86,27 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
     d
 }
 
+/// Before another attempt Readability reads the body again from its own HTML, and jsdom does that by the rules for
+/// a page with a doctype: a table then ends the paragraph it stands in, and what follows it is outside too.
+priv fn reread_tables(mut d: bleedability.types.Doc) {
+    let tables = bleedability.arena.by_tag(d, 0, "table")
+    for table in tables {
+        let p = bleedability.arena.parent(d, table)
+        if p == bleedability.types.NONE || !bleedability.arena.is_tag(d, p, "p") { continue }
+        let holder = bleedability.arena.parent(d, p)
+        if holder == bleedability.types.NONE { continue }
+        let after = bleedability.arena.next_sibling(d, p)
+        let c = table
+        while c != bleedability.types.NONE {
+            let next = bleedability.arena.next_sibling(d, c)
+            bleedability.arena.insert_before(mut d, holder, c, after)
+            c = next
+        }
+        // The end tag that is left over makes an empty paragraph.
+        bleedability.arena.insert_before(mut d, holder, bleedability.arena.new_element(mut d, "p"), after)
+    }
+}
+
 priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
     bleedability.clean.prep_document(mut d)
     if mode == UNLABELED { bleedability.score.drop_labels(mut d) }
@@ -147,6 +168,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // Every attempt starts from an unmodified prepared document.
         d = load(src, opts, mode)
         prepare(mut d, mode)
+        if opts.tune.compat { reread_tables(mut d) }
         if !opts.tune.compat && attempt == 0 && len >= SHORT {
             // Looser rules let menus and comments into a short post that is complete already.
             let post = bleedability.score.post_len(d)
@@ -463,7 +485,9 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
         }
         for slot in slots {
             let name = bleedability.arena.attr(d, slot, "name").to_owned()
-            let p = bleedability.arena.parent(d, slot)
+            let panel = closed_panel(d, shadow, slot)
+            let at = if panel == bleedability.types.NONE { slot } else { panel }
+            let p = bleedability.arena.parent(d, at)
             let filled = false
             for j in 0..light.len() {
                 let n = light[j]
@@ -473,7 +497,7 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
                 if wanted != name { continue }
                 if element || !bleedability.score.js_trim(bleedability.arena.text_content(d, n)).is_empty() { filled = true }
                 bleedability.arena.detach(mut d, n)
-                bleedability.arena.insert_before(mut d, p, n, slot)
+                bleedability.arena.insert_before(mut d, p, n, at)
             }
             if filled { bleedability.arena.detach(mut d, slot) }
         }
@@ -490,6 +514,22 @@ priv fn flatten_shadow(mut d: bleedability.types.Doc) {
         }
         bleedability.arena.detach(mut d, roots[i])
     }
+}
+
+/// The outermost block of `shadow` around `slot` that is hidden until the reader opens it, or NONE. What the page
+/// puts in it is the text of a closed answer or tab and must not go with the block; dialogs and menus may.
+priv fn closed_panel(d: bleedability.types.Doc, shadow: u32, slot: u32) -> u32 {
+    let panel = bleedability.types.NONE
+    let a = slot
+    // A page can nest blocks without end, and no real panel is this deep.
+    for _ in 0..64 {
+        if a == shadow || a == bleedability.types.NONE { return panel }
+        let role = bleedability.arena.attr(d, a, "role")
+        if bleedability.arena.is_tag(d, a, "dialog") || role == "dialog" || role == "alertdialog" || role == "menu" || role == "tooltip" { return bleedability.types.NONE }
+        if !bleedability.heuristics.is_visible(d, a) { panel = a }
+        a = bleedability.arena.parent(d, a)
+    }
+    bleedability.types.NONE
 }
 
 priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
