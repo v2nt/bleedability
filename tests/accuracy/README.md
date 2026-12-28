@@ -63,10 +63,10 @@ Development, 1,497 pages. These scores are not evidence for unseen pages: the ne
 | documentation | 91 | 0.909 | 0.926 | 0.928 | 0.913 | 0.939 | 0.931 |
 | service | 165 | 0.722 | 0.745 | 0.762 | 0.740 | 0.825 | 0.749 |
 | forum | 113 | 0.478 | 0.705 | 0.732 | 0.486 | 0.760 | 0.652 |
-| collection | 117 | 0.473 | 0.510 | 0.571 | 0.511 | 0.672 | 0.584 |
+| collection | 117 | 0.473 | 0.510 | 0.572 | 0.511 | 0.672 | 0.584 |
 | listing | 99 | 0.521 | 0.529 | 0.615 | 0.535 | 0.669 | 0.571 |
-| product | 119 | 0.464 | 0.519 | 0.577 | 0.493 | 0.635 | 0.616 |
+| product | 119 | 0.464 | 0.519 | 0.576 | 0.493 | 0.635 | 0.616 |
 | precision |  | 0.809 | 0.818 | 0.824 | 0.832 | 0.853 | 0.837 |
-| recall |  | 0.805 | 0.852 | 0.885 | 0.804 | 0.896 | 0.854 |
+| recall |  | 0.805 | 0.852 | 0.884 | 0.804 | 0.896 | 0.854 |
 
 rs-trafilatura leads on all pages together in both parts. On held-out pages default leads it on service pages (0.847 to 0.832) and is level with it on articles. On held-out pages, default and Defuddle are close on all pages together (0.872 and 0.864): default leads on articles, service pages, forums and listings, Defuddle on documentation, collections and products.
