@@ -230,3 +230,7 @@ test "md column labels are not block syntax" {
     assert out.contains("- \\> 5 m: ")
     assert out.contains("- \\# h: b")
 }
+
+test "md a star moved out of emphasis stays text" {
+    assert md("<p>w67<i>* |w68</i>w69</p>") == "w67\\* *|w68*w69\n"
+}
