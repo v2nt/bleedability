@@ -109,19 +109,49 @@ priv fn push_escaped(mut out: std.bytes.Bytes, s: str, quoted: bool) {
     out.push_str(s[from..s.len()])
 }
 
+/// The rules inside an element: those of HTML, SVG or MathML, and in MathML those of an element that holds text
+/// or of an annotation.
+priv const HTML: u32 = 0
+priv const SVG: u32 = 1
+priv const MATH: u32 = 2
+priv const MATH_TEXT: u32 = 3
+priv const ANNOTATION: u32 = 4
+
+/// The namespace (`HTML`, `SVG` or `MATH`) of element `n`, whose parent has the rules `inside`.
+priv fn space_of(d: bleedability.types.Doc, n: u32, inside: u32) -> u32 {
+    if inside == SVG { return SVG }
+    if bleedability.arena.is_tag(d, n, "svg") && inside != MATH { return SVG }
+    if bleedability.arena.is_tag(d, n, "math") || inside == MATH || inside == ANNOTATION { return MATH }
+    if inside == MATH_TEXT && bleedability.arena.is_any(d, n, "|mglyph|malignmark|") { return MATH }
+    HTML
+}
+
+/// The rules for the children of element `n` in the namespace `space`.
+priv fn rules_in(d: bleedability.types.Doc, n: u32, space: u32) -> u32 {
+    if space == SVG && bleedability.arena.is_any(d, n, "|foreignObject|desc|title|") { return HTML }
+    if space != MATH { return space }
+    if bleedability.arena.is_any(d, n, "|mi|mo|mn|ms|mtext|") { return MATH_TEXT }
+    if !bleedability.arena.is_tag(d, n, "annotation-xml") { return MATH }
+    let encoding = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "encoding"))
+    if encoding == "text/html" || encoding == "application/xhtml+xml" { HTML } else { ANNOTATION }
+}
+
 /// The `innerHTML` of `root`; of a comment only whether it says something is known.
 priv fn inner_html(d: bleedability.types.Doc, root: u32) -> str {
     let out = std.bytes.Bytes.new()
-    // The outermost `svg` or `math` that is open; void elements have an end tag in there.
-    let drawing = bleedability.types.NONE
+    // The namespaces of the open elements. SVG and MathML have no literal text and no void elements.
+    let open: Vec<u32> = []
+    // The rules inside each of them.
+    let rules: Vec<u32> = [HTML]
     let n = bleedability.arena.first_child(d, root)
     while n != bleedability.types.NONE {
         let i = n.to_u64()
         let down = bleedability.types.NONE
+        let space = HTML
         if bleedability.arena.is_comment(d, n) {
             out.push_str(if bleedability.arena.is_remark(d, n) { "<!--.-->" } else { "<!---->" })
         } else if bleedability.arena.is_text(d, n) {
-            if bleedability.arena.is_any(d, bleedability.arena.parent(d, n), LITERAL) { out.push_str(d.nodes[i].text) } else { push_escaped(mut out, d.nodes[i].text, false) }
+            if !open.is_empty() && open[open.len() - 1] == HTML && bleedability.arena.is_any(d, bleedability.arena.parent(d, n), LITERAL) { out.push_str(d.nodes[i].text) } else { push_escaped(mut out, d.nodes[i].text, false) }
         } else {
             out.push_byte(60)
             out.push_str(d.nodes[i].tag)
@@ -133,26 +163,29 @@ priv fn inner_html(d: bleedability.types.Doc, root: u32) -> str {
                 out.push_byte(34)
             }
             out.push_byte(62)
-            if drawing == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|svg|math|") { drawing = n }
+            space = space_of(d, n, rules[rules.len() - 1])
             down = bleedability.arena.first_child(d, n)
         }
         if down != bleedability.types.NONE {
+            open.push(space)
+            rules.push(rules_in(d, n, space))
             n = down
             continue
         }
         while n != root {
-            if bleedability.arena.is_element(d, n) && (drawing != bleedability.types.NONE || !bleedability.arena.is_any(d, n, VOID)) {
+            if bleedability.arena.is_element(d, n) && (space != HTML || !bleedability.arena.is_any(d, n, VOID)) {
                 out.push_str("</")
                 out.push_str(d.nodes[n.to_u64()].tag)
                 out.push_byte(62)
             }
-            if n == drawing { drawing = bleedability.types.NONE }
             let next = bleedability.arena.next_sibling(d, n)
             if next != bleedability.types.NONE {
                 n = next
                 break
             }
             n = bleedability.arena.parent(d, n)
+            space = open.pop() ?? HTML
+            let _ = rules.pop() ?? HTML
         }
         if n == root { break }
     }
@@ -170,8 +203,9 @@ priv fn reread(mut d: bleedability.types.Doc, max_nodes: u64) {
     if c != bleedability.types.NONE && bleedability.arena.is_any(d, c, "|frame|frameset|") { return }
     let again = bleedability.dom.parse_limited("<!DOCTYPE html><body>${inner_html(d, body)}", max_nodes)
     let from = bleedability.score.body_of(again)
-    if from == bleedability.types.NONE || (again.limits & bleedability.types.LIMIT_NODES) != 0 { return }
     d.limits |= again.limits
+    // A body that was cut short is worse than the one not read again.
+    if from == bleedability.types.NONE || (again.limits & bleedability.types.LIMIT_NODES) != 0 { return }
     let shift = d.nodes.len().to_u32()
     let first = again.nodes[from.to_u64()].first
     let last = again.nodes[from.to_u64()].last
