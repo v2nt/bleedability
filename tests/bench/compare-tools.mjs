@@ -2,7 +2,8 @@
 //   node tests/bench/compare-tools.mjs --bin dist/bleedability.exe [--runs 7] [--slow-runs 3] [--pages DIR] [--out FILE.md]
 // Setup: npm ci --prefix tests/bench/node; cargo build --release --locked --manifest-path tests/bench/rust/Cargo.toml --target-dir dist/bench-target
 // Table 1: one process, all pages in one stream on stdin, every article to stdout.
-// Table 2: one process, one input file and one output file per page. bleedability replaces files atomically unless --no-clobber is given; the others write in place.
+// Table 2: one process, one input file and one output file per page. bleedability publishes each file in one step
+// (a temporary file, then a rename); the others write in place, so a crash can leave them with half a file.
 // Every tool runs with its default threading; user and kernel CPU time are not separated from waiting.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -45,8 +46,6 @@ const tools = {
   bleedability: { stdout: [bin, "--stream", "--format", "html"], files: [bin, "--dir", input, "--out", output, "--format", "html", "--url", "https://example.com/a/"] },
   "bleedability --compat": { stdout: [bin, "--stream", "--compat", "--format", "html"], files: [bin, "--dir", input, "--out", output, "--compat", "--format", "html", "--url", "https://example.com/a/"] },
 };
-// Writes each new file in place, as the other tools do, instead of through a sibling file and a rename.
-tools["bleedability --no-clobber"] = { files: [...tools.bleedability.files, "--no-clobber"] };
 for (const name of ["dom_smoothie", "rs-trafilatura"]) tools[name] = { stdout: [rust, name, "stdout"], files: [rust, name, "files", input, output] };
 for (const name of ["defuddle", "readability+linkedom", "readability+jsdom"]) tools[name] = { slow: true, stdout: [process.execPath, node, name, "stdout"], files: [process.execPath, node, name, "files", input, output] };
 
@@ -70,7 +69,7 @@ function once(name, mode, keep) {
 // Interleaved, so a busy moment on the machine does not hit one tool only. Run 0 warms the disk cache.
 for (let run = 0; run <= runs; run++) {
   for (const mode of ["stdout", "files"]) {
-    for (const name of Object.keys(tools)) if (tools[name][mode] && (!tools[name].slow || run <= slowRuns)) once(name, mode, run > 0);
+    for (const name of Object.keys(tools)) if (!tools[name].slow || run <= slowRuns) once(name, mode, run > 0);
   }
 }
 fs.rmSync(work, { recursive: true, force: true });

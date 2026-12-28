@@ -57,6 +57,30 @@ for (const t of ["div", "b", "a", "p", "blockquote", "span", "font", "svg", "x-u
 stress("deep-ul-li", () => deep("<ul><li>", "</li></ul>"));
 stress("long-title-headings", () => "<title>" + "w ".repeat(120000) + "</title>" + "<h2>q</h2>".repeat(120000));
 stress("deep-table", () => deep("<table><tr><td>", "</td></tr></table>"));
+// Nested candidates: whatever is measured per block must not walk all blocks inside it again.
+stress("deep-table-captions", () => deep("<table><caption></caption><tr><td>", "</td></tr></table>"));
+stress("deep-table-fragment-links", () => deep("<table><tr><td><a href=#x>ab</a>", "</td></tr></table>"));
+stress("deep-section-images", () => deep("<section><p><img src=a.png></p>", "</section>"));
+stress("deep-fieldset-inputs", () => deep("<section><fieldset><input>x, y", "</fieldset></section>"));
+stress("deep-list-wide-end", () => doc("<table><tr><td>".repeat(3000) + "<ul><li>a</li></ul>".repeat(20000) + "</td></tr></table>".repeat(3000)));
+stress("deep-div-blank", () => doc("<div>".repeat(N) + "</div>".repeat(N)));
+// Runs after the others, with the machine to itself.
+const alone = { name: "deep-table-cost", fn: async () => {
+  // Compared with as many tables side by side, so the limit does not depend on the machine.
+  const best = async (page) => {
+    const times = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await run(["--format", "html"], page);
+      status(r);
+      times.push(r.ms);
+    }
+    return Math.min(...times);
+  };
+  const nested = await best(doc("<table><tr><td>".repeat(N) + "deep, text" + "</td></tr></table>".repeat(N)));
+  const flat = await best(doc("<table><tr><td>a, b</td></tr></table>".repeat(N)));
+  check(nested < flat * 3, `nested ${nested}ms, side by side ${flat}ms`);
+  return nested;
+} };
 stress("unknown-100k", () => doc("<zz>".repeat(100000) + "text"));
 for (const f of ["md", "html", "text"]) stress(`deep-div-${f}`, () => deep("<div>", "</div>"), f);
 stress("attrs-100k", () => doc(`<div ${Array.from({ length: 1e5 }, (_, i) => `a${i}=1`).join(" ")}>x</div>`));
@@ -235,16 +259,17 @@ cli("cli-budgets-charset", async () => {
 
 const t0 = Date.now(), failed = [], times = [];
 let next = 0;
+async function runCase(c) {
+  const t = Date.now();
+  try { const ms = await c.fn(); times.push([ms ?? Date.now() - t, c.name]); }
+  catch (e) { failed.push(`FAIL ${c.name}: ${e.message.replace(/\s+/g, " ").slice(0, 170)}`); times.push([Date.now() - t, c.name]); }
+}
 await Promise.all(Array.from({ length: 4 }, async () => {
-  while (next < cases.length) {
-    const c = cases[next++];
-    const t = Date.now();
-    try { const ms = await c.fn(); times.push([ms ?? Date.now() - t, c.name]); }
-    catch (e) { failed.push(`FAIL ${c.name}: ${e.message.replace(/\s+/g, " ").slice(0, 170)}`); times.push([Date.now() - t, c.name]); }
-  }
+  while (next < cases.length) await runCase(cases[next++]);
 }));
+await runCase(alone);
 fs.rmSync(TMP, { recursive: true, force: true });
 for (const f of failed.sort()) console.log(f);
 console.log("slowest: " + times.sort((a, b) => b[0] - a[0]).slice(0, 5).map(([m, n]) => `${n} ${m}ms`).join(", "));
-console.log(`hostile: ${cases.length - failed.length}/${cases.length} passed in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+console.log(`hostile: ${cases.length + 1 - failed.length}/${cases.length + 1} passed in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 process.exit(failed.length ? 1 : 0);

@@ -606,3 +606,45 @@ test "a player whose class says its controls are enabled is not a control" {
     let a = page("<div class=\"video-js vjs-controls-enabled\"><video poster=\"https://site.test/p.jpg\" src=\"blob:https://site.test/1\"></video><div class=\"vjs-control-bar\"><span class=\"vjs-control-text\">Play Video</span></div></div>")
     assert a.content.contains("p.jpg") && !a.content.contains("Play Video")
 }
+
+test "data table marks look through nested tables" {
+    let d = bleedability.arena.new_doc()
+    let body = el(mut d, 0, "body")
+    // outer > (inner with a filled caption): the caption counts for both.
+    let outer = el(mut d, body, "table")
+    let inner = el(mut d, el(mut d, el(mut d, outer, "tr"), "td"), "table")
+    let caption = el(mut d, inner, "caption")
+    let _ = tx(mut d, caption, "c")
+    // The first caption decides: an empty one hides the filled one behind it.
+    let hollow = el(mut d, body, "table")
+    let _ = el(mut d, hollow, "caption")
+    let filled = el(mut d, el(mut d, el(mut d, hollow, "tr"), "td"), "table")
+    let _ = tx(mut d, el(mut d, filled, "caption"), "c")
+    // A header cell inside a nested table counts for the outer one too; a plain nested table does not.
+    let heads = el(mut d, body, "table")
+    let _ = el(mut d, el(mut d, el(mut d, heads, "div"), "table"), "th")
+    let layout = el(mut d, body, "table")
+    let _ = el(mut d, el(mut d, layout, "td"), "table")
+    mark_data_tables(mut d, body)
+    assert d.nodes[outer.to_u64()].data_table && d.nodes[inner.to_u64()].data_table
+    assert !d.nodes[hollow.to_u64()].data_table && d.nodes[filled.to_u64()].data_table
+    assert d.nodes[heads.to_u64()].data_table && !d.nodes[layout.to_u64()].data_table
+}
+
+test "nested blocks unwrap and empty ones go" {
+    let d = bleedability.arena.new_doc()
+    let root = el(mut d, 0, "article")
+    let deep = el(mut d, el(mut d, el(mut d, root, "div"), "section"), "div")
+    let _ = tx(mut d, el(mut d, deep, "p"), "text")
+    // Only breaks inside: empty. A break below a child is no longer one break per child.
+    let breaks = el(mut d, root, "div")
+    let _ = el(mut d, breaks, "br")
+    let _ = el(mut d, breaks, "hr")
+    let mixed = el(mut d, root, "section")
+    let _ = el(mut d, mixed, "br")
+    let _ = el(mut d, mixed, "img")
+    let _ = simplify_nested(mut d, root)
+    assert bleedability.arena.parent(d, deep) == root && count(d, "div") == 1
+    assert bleedability.arena.parent(d, breaks) == bleedability.types.NONE
+    assert bleedability.arena.parent(d, mixed) == root && count(d, "section") == 1
+}
