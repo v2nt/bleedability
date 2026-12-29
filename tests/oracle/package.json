@@ -9,6 +9,6 @@
   },
   "dependencies": {
     "@mozilla/readability": "https://codeload.github.com/mozilla/readability/tar.gz/ab4027a8b37669745016869a37a504727992b2ba",
-    "jsdom": "^26.1.0"
+    "jsdom": "^31.3.0"
   }
 }
