@@ -1707,7 +1707,7 @@ priv fn holds_stories(d: bleedability.types.Doc, n: u32) -> bool {
 /// `plain`, all its unlinked text. Page furniture and code count as nothing, except what `inner` lies in: it was chosen from there. One pass down and one up, so nesting cannot make it quadratic.
 priv fn measure_prose(d: bleedability.types.Doc, f: bleedability.types.Flags, page: u32, inner: u32) -> Prose {
     let order: Vec<u32> = []
-    let wraps: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    let wraps: Vec<bool> = Vec.filled(if inner == bleedability.types.NONE { 0 } else { d.nodes.len() }, false)
     let a = inner
     while a != bleedability.types.NONE {
         wraps[a.to_u64()] = true
@@ -1715,7 +1715,7 @@ priv fn measure_prose(d: bleedability.types.Doc, f: bleedability.types.Flags, pa
     }
     let n = bleedability.arena.next_in(d, page, page)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && !wraps[n.to_u64()] && is_furniture(d, f, n) {
+        if bleedability.arena.is_element(d, n) && (wraps.is_empty() || !wraps[n.to_u64()]) && is_furniture(d, f, n) {
             n = bleedability.arena.next_skip(d, page, n)
             continue
         }
@@ -1723,27 +1723,25 @@ priv fn measure_prose(d: bleedability.types.Doc, f: bleedability.types.Flags, pa
         n = bleedability.arena.next_in(d, page, n)
     }
     let text: Vec<u64> = Vec.filled(d.nodes.len(), 0)
-    let linked: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let plain: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let prose: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     for k in 0..order.len() {
         let c = order[order.len() - 1 - k]
         let at = c.to_u64()
         if bleedability.arena.is_text(d, c) {
             text[at] = words_len(d.nodes[at].text)
+            plain[at] = text[at]
         } else if bleedability.arena.is_element(d, c) {
             let tag: view str = bleedability.arena.tag_of(d, c)
-            if tag == "a" { linked[at] = text[at] }
+            // Count unlinked text on the way up. A link contributes none to its parent.
+            if tag == "a" { plain[at] = 0 }
             let block = tag == "p" || tag == "li" || tag == "blockquote"
-            if block && prose[at] == 0 && text[at] >= 100 && linked[at] * 4 < text[at] { prose[at] = text[at] }
+            if block && prose[at] == 0 && text[at] >= 100 && (text[at] - plain[at]) * 4 < text[at] { prose[at] = text[at] }
         }
         let up = bleedability.arena.parent(d, c).to_u64()
         text[up] = text[up] + text[at]
-        linked[up] = linked[up] + linked[at]
+        plain[up] = plain[up] + plain[at]
         prose[up] = prose[up] + prose[at]
-    }
-    let plain: Vec<u64> = []
-    for i in 0..text.len() {
-        plain.push(text[i] - linked[i])
     }
     Prose { long: prose, plain, text }
 }
