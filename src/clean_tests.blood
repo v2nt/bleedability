@@ -556,6 +556,14 @@ test "a mark, a number's ending and a drop capital stay with the element they to
         ("“<a name=\"n\"></a><a href=\"/k\">Link</a>”", "“Link”"),
         ("<time>1990</time>s", "1990s"),
         ("<time>1990</time>х годах", "1990х годах"),
+        ("<b><time>1990</time></b>s", "1990s"),
+        ("<time>12</time><sup>th</sup>", "12th"),
+        ("<time>5월 12일</time>에", "5월 12일에"),
+        ("ב<time>יום שני</time>", "ביום שני"),
+        ("<span>XIX</span><small>e</small>", "XIXe"),
+        ("<b>10</b><small>TH</small>", "10TH"),
+        ("<b>“T</b><small>he</small>", "“The"),
+        ("<b>N</b><a name=\"q\"></a><small>ATO</small>", "NATO"),
         ("<b>N</b><small>ATO</small>", "NATO"),
         ("<span>O</span><small>nce upon</small>", "Once upon"),
         ("เมื่อ<time>วันจันทร์</time>ที่", "เมื่อวันจันทร์ที่"),
@@ -571,6 +579,8 @@ test "a mark, a number's ending and a drop capital stay with the element they to
 test "emphasis before a link in emphasis is kept on both" {
     let got = page("<p>x <strong><em>a</em></strong><em><strong><a href=\"/z\">b</a></strong></em>c</p>").markdown
     assert got.contains("***a***[***b***](https://site.test/z)c")
+    let apart = page("<p>x <strong><em>a</em></strong><em><strong> <a href=\"/z\">b</a></strong></em>c</p>").markdown
+    assert apart.contains("***a*** [***b***](https://site.test/z)c")
 }
 
 test "a double break before a font in a paragraph starts a new one" {

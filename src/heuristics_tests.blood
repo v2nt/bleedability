@@ -196,5 +196,7 @@ test "names of main columns lose the furniture names inside them" {
     assert bleedability.heuristics.whole_words("node node-promoted node--promoted node_promoted") == "node node node node"
     assert bleedability.heuristics.whole_words("promoted-content") == "promoted-content"
     assert bleedability.heuristics.whole_words("node node-promoted-content") == "node node-promoted-content"
+    assert bleedability.heuristics.whole_words("node--promoted node--view-mode-card") == "node--promoted node--view-mode-card"
+    assert bleedability.heuristics.whole_words("node--promoted node--view-mode-full") == "node node--view-mode-full"
     assert bleedability.heuristics.whole_words("pager") == "pager"
 }

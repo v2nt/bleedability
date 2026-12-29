@@ -501,10 +501,12 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
         },
         // A date is a word of its own; small print beside another element is a note to it, but a single letter
         // before it starts its word.
-        "time" if !d.tune.compat => w.pictured = true,
+        "time" if !d.tune.compat => w.pictured = !after_prefix(d, n),
         "small" if !d.tune.compat => {
             let prev = bleedability.arena.prev_sibling(d, n)
-            if prev != bleedability.types.NONE && bleedability.arena.is_element(d, prev) && !is_ordinal(short_text(d, n, true)) && !is_letter(short_text(d, prev, true)) { w.pictured = true }
+            // The target of a link inside the word.
+            if prev != bleedability.types.NONE && bleedability.arena.is_tag(d, prev, "a") && bleedability.arena.first_child(d, prev) == bleedability.types.NONE { prev = bleedability.arena.prev_sibling(d, prev) }
+            if prev != bleedability.types.NONE && bleedability.arena.is_element(d, prev) && !is_ending(short_text(d, n, true)) && !is_letter(short_text(d, prev, true)) { w.pictured = true }
         },
         "img" => {
             let before = w.out.len()
@@ -581,7 +583,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             if w.oneline == 0 { pop_frame(mut w) }
         },
         "code" => w.coded = true,
-        "time" if !d.tune.compat => w.pictured = !w.numbered || !ends_number(d, n),
+        "time" if !d.tune.compat => w.pictured = !has_ending(d, n, w.numbered),
         _ if is_part(d, n, tag, false) => w.pictured = true,
         "rt" => {
             if !bleedability.arena.text_content(d, n).is_empty() {
@@ -1131,6 +1133,12 @@ priv fn script_mark(mut w: Writer, d: bleedability.types.Doc, n: u32, mark: str)
 
 /// The ending of an English ordinal number.
 priv fn is_ordinal(t: str) -> bool { t == "st" || t == "nd" || t == "rd" || t == "th" }
+
+/// The ending of an English or French ordinal number, in small print or small capitals.
+priv fn is_ending(t: str) -> bool {
+    let low = bleedability.heuristics.lower(t)
+    is_ordinal(low) || low == "e" || low == "er" || low == "re" || low == "ème" || low == "ère"
+}
 
 /// The words of an SVG's `text` and `title` elements.
 priv fn drawing(mut w: Writer, d: bleedability.types.Doc, root: u32) {
@@ -1968,19 +1976,48 @@ priv fn last_char(s: str) -> u32 {
     first_char(s[i..s.len()])
 }
 
-/// One letter or digit and nothing else.
+/// One letter or digit and nothing else, but for a quotation mark before it.
 priv fn is_letter(s: str) -> bool {
     let t: view str = s.trim()
+    for mark in ["“", "‘", "«", "„", "\"", "'"] {
+        if t.starts_with(mark) {
+            t = t[mark.len()..t.len()]
+            break
+        }
+    }
     let c = first_char(t)
     t.len() <= 4 && bleedability.clean.in_word(c) && last_char(t) == c && t.char_count() == 1
 }
 
-/// Whether small letters touch the end of `n`, as in `<time>1990</time>s`.
-priv fn ends_number(d: bleedability.types.Doc, n: u32) -> bool {
-    let next = bleedability.arena.next_sibling(d, n)
-    if next == bleedability.types.NONE || !bleedability.arena.is_text(d, next) { return false }
+/// Whether the word that ends `n` goes on after it: small letters after a number, as in `<time>1990</time>s`,
+/// or Korean, which joins its particles to any word.
+priv fn has_ending(d: bleedability.types.Doc, n: u32, numbered: bool) -> bool {
+    let c = n
+    let next = bleedability.types.NONE
+    for _ in 0..8 {
+        next = bleedability.arena.next_sibling(d, c)
+        if next != bleedability.types.NONE { break }
+        c = bleedability.arena.parent(d, c)
+        if c == bleedability.types.NONE || !bleedability.heuristics.is_phrasing(d, c) { return false }
+    }
+    if next == bleedability.types.NONE { return false }
+    if !bleedability.arena.is_text(d, next) {
+        return numbered && bleedability.arena.is_any(d, next, "|sup|small|") && is_ending(short_text(d, next, true))
+    }
     let t: view str = d.nodes[next.to_u64()].text
-    bleedability.clean.is_small(first_char(t))
+    let first = first_char(t)
+    (numbered && bleedability.clean.is_small(first)) || (first >= 0xac00 && first <= 0xd7a3)
+}
+
+/// Whether a lone Hebrew or Arabic letter touches the start of `n`: these scripts write short words such as
+/// "in" and "and" as one letter joined to the next word.
+priv fn after_prefix(d: bleedability.types.Doc, n: u32) -> bool {
+    let prev = before_part(d, n)
+    if prev == bleedability.types.NONE || !bleedability.arena.is_text(d, prev) { return false }
+    let t: view str = d.nodes[prev.to_u64()].text
+    let c = last_char(t)
+    // Each of these letters takes two bytes.
+    c >= 0x5d0 && c <= 0x64a && (t.len() == 2 || t.byte(t.len() - 3) <= 32)
 }
 
 /// What stands before `n` on its line: before the inline elements it opens, too.
@@ -1999,6 +2036,7 @@ priv fn before_part(d: bleedability.types.Doc, n: u32) -> u32 {
 priv fn starts_linked(d: bleedability.types.Doc, n: u32) -> bool {
     let c = bleedability.arena.first_child(d, n)
     for _ in 0..8 {
+        if c != bleedability.types.NONE && bleedability.arena.is_text(d, c) && d.nodes[c.to_u64()].text.trim().is_empty() { c = bleedability.arena.next_sibling(d, c) }
         if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { return false }
         if bleedability.arena.is_tag(d, c, "a") { return true }
         c = bleedability.arena.first_child(d, c)

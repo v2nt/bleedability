@@ -940,7 +940,7 @@ priv fn author_name(author: std.json.Value, publisher: str, strict: bool) -> Opt
     let low = bleedability.heuristics.lower(name)
     if name.contains("://") || name.contains("<") || name.contains("@") || low.starts_with("mailto:") || low.starts_with("www.") { return .None }
     if name.starts_with("/") || name.starts_with("#") || low == bleedability.heuristics.lower(publisher) { return .None }
-    for filler in ["", "null", "undefined", "none", "n/a", "unknown", "admin", "administrator"] {
+    for filler in ["", "-", "staff", "null", "undefined", "none", "n/a", "unknown", "admin", "administrator"] {
         if low == filler { return .None }
     }
     .Some(name)
@@ -967,8 +967,9 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
     if !authors.is_empty() && (!d.tune.compat || string(field(authors[0], "name")).is_some()) {
         let names = std.bytes.Bytes.new()
         let found = false
+        let house = string(publisher) ?? trimmed(field(publisher, "name"))
         for i in 0..authors.len() {
-            let one = author_name(authors[i], trimmed(field(publisher, "name")), strict)
+            let one = author_name(authors[i], js_trim(house), strict)
             if one.is_some() {
                 if found { names.push_str(", ") }
                 found = true

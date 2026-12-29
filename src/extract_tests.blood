@@ -1377,6 +1377,14 @@ test "a part of the text that Drupal marks as promoted is no promotion" {
     }
 }
 
+test "cards of posts that Drupal marks as promoted stay out of the article" {
+    let cards = ""
+    for i in 0..3 { cards = "$cards<article class=\"node node--type-article node--promoted node--view-mode-card\"><h2><a href=\"/n$i\">CARD $i about a boat</a></h2><p>The harbour office keeps a written record of every boat. It files them, one by one.</p></article>" }
+    let a = run("<html><head><title>Boats</title></head><body><main><article class=\"node node--promoted node--view-mode-full\">${boat_notes(6)}</article>$cards</main></body></html>")
+    assert a.text_content.contains("NOTE")
+    assert !a.text_content.contains("CARD")
+}
+
 /// `count` short cards, each with a linked title, in a grid.
 priv fn short_cards(count: u64) -> str {
     let cards = ""

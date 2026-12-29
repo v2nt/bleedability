@@ -352,7 +352,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
 | A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
 | A main column marked for automatic paging (`autopagerize_page_element`) is not taken for a pager | default | `a main column marked for automatic paging is not taken for a pager` |
-| A post that Drupal marks `node-promoted` is not taken for a promotion, unless it is a teaser | default | `a part of the text that Drupal marks as promoted is no promotion` |
+| A post that Drupal marks `node-promoted` is not taken for a promotion, unless it is a teaser or a card | default | `a part of the text that Drupal marks as promoted is no promotion` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |
