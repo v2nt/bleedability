@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +24,21 @@ test('versions agree', () => {
   const wanted = version('../../package.blood', /version: "([^"]+)"/);
   assert.equal(version('../package.json', /"version": "([^"]+)"/), wanted);
   assert.equal(version('../wasm/package.blood', /version: "([^"]+)"/), wanted);
+});
+
+test('a failed build leaves no older module behind', () => {
+  const work = mkdtempSync(join(tmpdir(), 'bleedability-stale-'));
+  try {
+    const out = join(work, 'old.wasm');
+    writeFileSync(out, 'old');
+    // Without PATH there is no Blood to run.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH'));
+    const { status } = spawnSync(process.execPath, [join(here, 'scripts/build-wasm.mjs'), '--out', out], { env: { ...env, PATH: work } });
+    assert.notEqual(status, 0);
+    assert.equal(existsSync(out), false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test('the package has no dependencies', () => {

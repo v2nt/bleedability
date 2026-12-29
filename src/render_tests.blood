@@ -93,6 +93,12 @@ test "an outline gives the place of each heading in the full output" {
     assert found == 2
 }
 
+test "a character limit never shows a thematic break alone" {
+    let a = bleedability.types.Article { ok: true, markdown: "---\n\n${"word ".repeat(50).trim()}\n" }
+    assert render(a, .Md, false, Shape { max_chars: 5 }) == "word\n"
+    assert render(a, .Md, false, Shape { max_chars: 14 }).starts_with("---\n\nword")
+}
+
 test "a character limit cuts between blocks and counts its note" {
     let a = page("<h2>Été</h2><pre>é1\n\né2\n\né3</pre><table><tr><th>é</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>", bleedability.types.Options {})
     let full = render(a, .Md, false, Shape {})

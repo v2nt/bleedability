@@ -39,6 +39,15 @@ test "md links, images and media" {
     assert md("<video><source src=/v.mp4></video>") == "[video](/v.mp4)\n"
 }
 
+test "md a link around a listing is written below it" {
+    assert md("<a href=/u title=t><pre>a [b]</pre></a><p>z</p>") == "```\na [b]\n```\n\nLinks: [a \\[b\\]](/u \"t\")\n\nz\n"
+    assert md("<a href=/u><div><pre>a</pre></div><pre>b</pre></a>") == "```\na\n```\n\n```\nb\n```\n\nLinks: [a](/u)\n"
+    // Text of the link beside the listing already carries the address.
+    assert md("<a href=/u><pre>a</pre>c</a>") == "```\na\n```\n\n[c](/u)\n"
+    assert md("<a href=/u>c</a><a href=/u><pre>a</pre></a>") == "[c](/u)\n\n```\na\n```\n"
+    assert md("<a href=/u><pre></pre></a><p>z</p>") == "z\n"
+}
+
 test "md escaping" {
     assert md("<p># h</p><p>&gt; q</p><p>- i</p><p>+ j</p><p>12. k</p>") == "\\# h\n\n\\> q\n\n\\- i\n\n\\+ j\n\n12\\. k\n"
     assert md("<p>&lt;script&gt; *a* a_b _c_ [d] \\ `</p>") == "\\<script> \\*a\\* a_b \\_c\\_ \\[d] \\\\ \\`\n"

@@ -37,6 +37,10 @@ Object.assign(good, {
   "long block": cutAt(`One\n\n${long}`, long.length + 5, `One\n\n${long} more words`, 400),
   "written character": C.checkWords({ textContent: "a \uFFFD b" }, "a b 1^er", { content: "" }, "<p>a &#65533; b 1<sup>er</sup></p>", C.parse5.parse("<p>a b 1<sup>er</sup></p>")),
 });
+// A page of names with underscores, raised and lowered text: [output, page].
+const marked = (t, h) => C.checkWords({ textContent: t }, t, { content: "" }, h, C.parse5.parse(h));
+const names = "<p>period_id __init__ m<sup>2</sup> H<sub>2</sub>O x<sub>max</sub> a<img alt='shot_one_2.png'></p>";
+good["underscores and marks"] = marked("period_id __init__ m^2 H_2O x_max a [image: shot_one_2.png]", names);
 const words = (t) => C.checkWords({ ...j, textContent: t }, t, c, page, doc);
 const cat = "![A cat](https://example.org/a.png)";
 const broken = [
@@ -50,7 +54,8 @@ const broken = [
   ["md:list items lost", C.checkMarkdown("one\n\ntwo", "one two", C.fragment(`<ul>${"<li>one</li>".repeat(6)}</ul>`))], ["md:large data image", md((m) => `${m}![](data:image/png;base64,${"iVBOR".repeat(300)})`)], ["md:long unbroken token", md((m) => `${m}${"iVBOR".repeat(100)}`)],
   ["outline:offset", C.checkOutline(s.outline.replace(/^(\d+): ##/m, (_, n) => `${+n + 1}: ##`), s.md)], ["outline:heading count", C.checkOutline(s.outline.replace(/^\d+: - ?.*|\d+: ###.*\n/m, ""), s.md)],
   ["max:too long", C.checkMax(s.max, s.md, 300)], ["max:not a prefix", C.checkMax(`X${s.max}`, s.md, 800)], ["max:cut inside", C.checkMax(s.max.replace(/.{5}\n\n\[Cut/s, "\n\n[Cut"), s.md, 800)], ["max:fence", C.checkMax(`${s.md.slice(0, s.md.indexOf("let b"))}\n\n[Cut: the first 9 of 99 characters are shown.]`, s.md, 9000)],
-  ["nolinks:", C.checkNoLinks(s.md)], ["nolinks:", C.checkNoLinks(cat)], ["text:words not in", words(s.text.replace("ordinary paragraph", "ordinaryparagraph"))], ["text:decoding", words(`${s.text}\uFFFD`)],
+  ["nolinks:", C.checkNoLinks(s.md)], ["nolinks:", C.checkNoLinks(cat)], ["text:words not in", words(s.text.replace("ordinary paragraph", "ordinaryparagraph"))], ["text:words not in", marked("periodid", names)], ["text:words not in", marked("a [image: shotone2.png]", names)],
+  ["text:words not in", marked("period_idinit", names)], ["text:words not in", marked("alpha_betagamma", "<p>alpha_beta<i>/</i>gamma</p>")], ["text:decoding", words(`${s.text}\uFFFD`)],
   ["guard:default shorter", quality((k) => (k.textContent = "This ordinary"))], ["guard:default longer", quality((k) => (k.textContent += " menu".repeat(40)))], ["suspect:no title", quality((k) => (k.title = null))], ["suspect:mostly links", quality((k) => (k.content = `<p>${"<a href=x>one two</a> ".repeat(80)}</p>`))],
   ["suspect:code language", quality((k) => (k.markdown = k.markdown.replace("```js", "```")))],
   ["compat:textContent", reference(page, url, { ...c, textContent: `${c.textContent}x` }, check).out], ["compat:html", reference(page, url, { ...c, content: c.content.replace("<h2>", "<h3>") }, check).out], ["compat:check", reference(page, url, c, check === "true\n" ? "false" : "true").out], ["compat:presence", reference(page, url, { ...c, ok: false }, check).out],
