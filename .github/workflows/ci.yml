@@ -33,9 +33,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+      # Blood needs Clang 16. Ubuntu 22.04, kept for its older glibc, stops at 15, so this comes from LLVM.
       - name: Install clang (Linux)
         if: runner.os == 'Linux'
         run: |
+          key="$RUNNER_TEMP/llvm.asc"
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o "$key"
+          found="$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "pub" { p = 1 } $1 == "fpr" && p { print $10; p = 0 }')"
+          test "$found" = 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+          sudo install -D -m 644 "$key" /etc/apt/keyrings/llvm-16.asc
+          echo "deb [signed-by=/etc/apt/keyrings/llvm-16.asc] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-16 main" | sudo tee /etc/apt/sources.list.d/llvm-16.list
           sudo apt-get update
           sudo apt-get install -y clang-16 lld-16
           echo "BLOOD_CC=clang-16" >> "$GITHUB_ENV"

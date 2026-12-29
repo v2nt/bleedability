@@ -19,6 +19,9 @@ const { values } = parseArgs({
     test: { type: 'boolean', default: false },
   },
 });
+const out = resolve(values.out);
+// A build that fails must not leave an older module for npm pack to pick up.
+rmSync(out, { force: true });
 const stage = join(root, 'dist/wasm-stage');
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(join(stage, 'core'), { recursive: true });
@@ -42,7 +45,6 @@ if (values.test) {
   blood('test', 'bleedability_wasm');
   writeFileSync(manifest, text);
 }
-const out = resolve(values.out);
 mkdirSync(dirname(out), { recursive: true });
 blood('build', 'bleedability_wasm', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '--opt', values.opt, '--lto', values.lto, '-o', out);
 console.log(`${out}: ${statSync(out).size} bytes, ${gzipSync(readFileSync(out), { level: 9 }).length} gzipped (--opt ${values.opt} --lto ${values.lto})`);
