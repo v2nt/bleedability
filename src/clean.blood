@@ -14,13 +14,7 @@ priv fn own(s: str) -> str { "${s}" }
 
 /// Descendant elements of `root` whose tag is listed in `tags` (`|a|b|`), in document order.
 priv fn elements(d: bleedability.types.Doc, root: u32, tags: str) -> Vec<u32> {
-    let out: Vec<u32> = []
-    let n = bleedability.arena.next_in(d, root, root)
-    while n != bleedability.types.NONE {
-        if bleedability.arena.is_any(d, n, tags) { out.push(n) }
-        n = bleedability.arena.next_in(d, root, n)
-    }
-    out
+    bleedability.arena.by_tags(d, root, tags)
 }
 
 priv fn remove_all(mut d: bleedability.types.Doc, root: u32, tags: str) {
@@ -552,6 +546,22 @@ priv fn is_allowed_embed(d: bleedability.types.Doc, n: u32) -> bool {
         c = bleedability.arena.next_in(d, n, c)
     }
     false
+}
+
+/// `clean_tag` for each of `tags` (`|a|b|`) in turn. One walk finds which of them occur: most articles have none.
+/// Cleaning one of them never makes an element of another.
+priv fn clean_tags(mut d: bleedability.types.Doc, root: u32, tags: str) {
+    let there = elements(d, root, tags)
+    if there.is_empty() { return }
+    for tag in tags.split("|") {
+        if tag.is_empty() { continue }
+        let found = for n in there {
+            if bleedability.arena.is_tag(d, n, tag) { break true }
+        } else {
+            false
+        }
+        if found { clean_tag(mut d, root, tag) }
+    }
 }
 
 /// Readability _clean.
@@ -1405,21 +1415,13 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
     }
     clean_conditionally(mut d, article, "form", f)
     clean_conditionally(mut d, article, "fieldset", f)
-    clean_tag(mut d, article, "object")
-    clean_tag(mut d, article, "embed")
-    clean_tag(mut d, article, "footer")
-    clean_tag(mut d, article, "link")
-    clean_tag(mut d, article, "aside")
+    clean_tags(mut d, article, "|object|embed|footer|link|aside|")
     let top = bleedability.arena.first_element(d, article)
     while top != bleedability.types.NONE {
         clean_share(mut d, top)
         top = bleedability.arena.next_element(d, top)
     }
-    clean_tag(mut d, article, "iframe")
-    clean_tag(mut d, article, "input")
-    clean_tag(mut d, article, "textarea")
-    clean_tag(mut d, article, "select")
-    clean_tag(mut d, article, "button")
+    clean_tags(mut d, article, "|iframe|input|textarea|select|button|")
     for h in elements(d, article, "|h1|h2|") {
         if bleedability.heuristics.class_weight(d, h, f) < 0.0 && (d.tune.compat || !keeps_heading(d, h)) { bleedability.arena.detach(mut d, h) }
     }

@@ -84,3 +84,15 @@ test "the arena is reserved for the nodes a page makes, not for its tags" {
     // Each step adds enough that the copies stay few.
     assert room_for(1000000, 1000000, 0, 1000000) >= 1250000
 }
+
+test "by_tags finds the listed tags below the root in document order" {
+    let d = bleedability.dom.parse_limited("<div id=r><p>a<b>b</b></p><i>c</i><pre>d</pre><section><p>e</p></section></div><p>after</p>", 0)
+    let root = bleedability.arena.by_tag(d, 0, "div")[0]
+    let seen = ""
+    for n in bleedability.arena.by_tags(d, root, "|p|i|div|") { seen = "$seen ${bleedability.arena.tag_of(d, n)}:${bleedability.arena.text_content(d, n)}" }
+    // Not the root, nothing after it, and no tag that only begins like a listed one.
+    assert seen == " p:ab i:c p:e"
+    assert bleedability.arena.by_tags(d, root, "|table|").is_empty()
+    let leaf = bleedability.arena.by_tag(d, root, "b")[0]
+    assert bleedability.arena.by_tags(d, leaf, "|p|b|").is_empty()
+}

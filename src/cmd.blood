@@ -896,7 +896,8 @@ pub fn decode_with_warning(b: [u8]) -> Decoded { decode_as(b, "") }
 /// Whether `decode_as` returns `b` unchanged and without a warning, provided that it is valid UTF-8.
 priv fn reads_as_utf8(b: [u8], given: str) -> bool {
     // From 0xEF on, the first byte may begin a BOM.
-    if !given.is_empty() || b.len() < 3 || b[0] >= 0xEF { return false }
+    if b.len() < 3 || b[0] >= 0xEF { return false }
+    if !given.is_empty() { return given == "utf-8" }
     let label = declared_charset(b, EARLY)
     // Only without a known label and with an escape does `decode_as` look for a later one.
     if bleedability.charset_tables.canonical(label).is_empty() { return std.bytes.find_byte_opt(b, 0x1B) is .None }
