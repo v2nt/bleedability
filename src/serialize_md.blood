@@ -441,10 +441,14 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
                 w.oneline += 1
             }
         },
-        "strong" | "b" => push_mark(mut w, 1, "**", "**", n),
+        "strong" | "b" => {
+            if !goes_on(mut w, d, n, 1, 2) { push_mark(mut w, 1, "**", "**", n) }
+        },
         // An empty one is an icon.
         "em" | "i" if !d.tune.compat && bleedability.arena.first_child(d, n) == bleedability.types.NONE => w.pictured = true,
-        "em" | "i" => push_mark(mut w, 2, "*", "*", n),
+        "em" | "i" => {
+            if !goes_on(mut w, d, n, 2, 1) { push_mark(mut w, 2, "*", "*", n) }
+        },
         "del" | "s" | "strike" => {
             if w.plain { push_mark(mut w, 3, "[deleted: ", "]", n) } else { push_mark(mut w, 3, "~~", "~~", n) }
         },
@@ -468,6 +472,11 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "code" | "kbd" | "samp" | "tt" => {
+            // Keys side by side are drawn apart; `<kbd>F</kbd>ile` is one word.
+            if tag == "kbd" && !d.tune.compat {
+                let prev = bleedability.arena.prev_sibling(d, n)
+                if prev == bleedability.types.NONE || bleedability.arena.is_element(d, prev) { w.pictured = true }
+            }
             if !w.plain && has_text(d, n) {
                 // An element never closed holds whole sections, which one line of code would glue.
                 if holds_sections(d, n) { return true }
@@ -1496,6 +1505,23 @@ priv fn flush_closers(mut w: Writer) {
         }
         let _ = w.marks.pop() ?? Mark { kind: 0, head: "", tail: "", node: 0 }
     }
+}
+
+/// Whether `n` takes up the emphasis that just ended although its two marks are nested the other way
+/// round: `</em></strong><em><strong>` would write six stars in a row, which no reader takes apart.
+priv fn goes_on(mut w: Writer, d: bleedability.types.Doc, n: u32, kind: u8, other: u8) -> bool {
+    if d.tune.compat || w.plain || w.marks.len() < 2 { return false }
+    let top = w.marks.len() - 1
+    if w.marks[top].kind != kind || w.marks[top - 1].kind != other || !w.marks[top].closing || !w.marks[top - 1].closing { return false }
+    for j in 0..top - 1 {
+        if w.marks[j].closing { return false }
+    }
+    let inner = only_child(d, n)
+    if inner == bleedability.types.NONE || !bleedability.arena.is_any(d, inner, if other == 1 { "|strong|b|" } else { "|em|i|" }) { return false }
+    w.marks[top].closing = false
+    w.marks[top].node = n
+    w.marks[top].written = w.marks[top].open
+    true
 }
 
 /// Opens a marker; one of each kind at most, and an identical neighbour is merged.

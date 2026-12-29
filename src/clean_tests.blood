@@ -810,3 +810,14 @@ test "a mark that divides one word leaves no space, and a separator does" {
     }
     assert page("<p>Go Home<span aria-hidden=\"true\">·</span>About us.</p>").text_content.contains("Go Home About us.")
 }
+
+test "emphasis that goes on nested the other way round stays one run" {
+    let md = page("<h3><strong>Name. <em>«</em></strong><em><strong>Word goes on»</strong></em></h3>").markdown
+    assert md.contains("### **Name. *«Word goes on»***")
+    assert page("<p>A <i>b <b>c</b></i><b><i>d</i></b> f</p>").markdown.contains("A *b **cd*** f")
+}
+
+test "keys side by side are separate words" {
+    let keys = page("<p>Go <span>last</span><span><kbd>home</kbd><kbd>end</kbd></span> or <kbd>F</kbd>ile, e<kbd>x</kbd>it.</p>")
+    assert keys.text.contains("Go last home end or File, exit.")
+}
