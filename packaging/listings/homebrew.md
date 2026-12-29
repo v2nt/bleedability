@@ -2,7 +2,7 @@
 
 1. Create the repository `v2nt/homebrew-tap`.
 2. Copy `bleedability.rb` from the GitHub release to `Formula/bleedability.rb`.
-3. Run `brew audit --strict --formula v2nt/tap/bleedability` and `brew test v2nt/tap/bleedability`. The formula has not been run through brew yet.
+3. Run `brew trust --formula v2nt/tap/bleedability`, `brew audit --strict --formula v2nt/tap/bleedability`, `brew install v2nt/tap/bleedability` and `brew test v2nt/tap/bleedability`. All of these passed on macOS arm64 with a local archive; the real download addresses and Linux have not been tried.
 
 Text for the tap's README:
 

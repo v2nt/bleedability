@@ -43,6 +43,6 @@ Scripts, event handlers and `javascript:` addresses are removed, but this is not
 
 Node 20 or newer, Bun, browsers and Cloudflare Workers, each through its own entry file. The module needs WebAssembly SIMD. To load it in another way, compile `bleedability/bleedability.wasm` yourself and pass the module to `createExtractor` from `bleedability/core`.
 
-Tested in Node 24 on Windows and Node 22 on Linux, and briefly in Microsoft Edge. The Bun and Workers entries have not been run.
+Tested in Node 24 on Windows and Node 22 on Linux, and briefly in Microsoft Edge. Bun 1.5.0 and the local Workers runtime (Miniflare 4) gave the same results as Node on all 130 test pages; it has not been tried in a deployed Worker.
 
 This package has no glibc requirement of its own, only that of your Node or Bun. The separate command-line programs for Linux (x64 and arm64) need glibc 2.34 or newer: Ubuntu 22.04, Debian 12, RHEL 9 or later.

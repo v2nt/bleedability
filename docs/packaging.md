@@ -82,6 +82,6 @@ Both accept a version and download the archive and `SHA256SUMS.txt` from the Git
 ## Not tested yet
 
 - The full workflows have yet to run on GitHub. Local tests covered staged archives, checksums and installation of the real binary on Windows x64 and Ubuntu 22.04 x64.
-- The Homebrew formula and the Scoop manifest have not been used with `brew` or `scoop`.
+- The Homebrew formula and the Scoop manifest were tried with local archives, not with the real download addresses. On macOS arm64 the formula passed `brew audit --strict` and `brew style`, and a copy pointing at the local archive installed and passed `brew test`. On Windows x64 the manifest installed, ran and uninstalled in a separate copy of Scoop. The Linux parts of the formula have not been run.
 - `install.ps1` ran in Windows PowerShell 5.1, not in PowerShell 7. `install.sh` ran on Ubuntu 22.04 only.
-- The npm package was tested in Node 24 and 26 on Windows, Node 20 and 22 on Linux, and briefly in headless Microsoft Edge. The entries for Bun and Cloudflare Workers have not been run.
+- The npm package was tested in Node 24 and 26 on Windows, Node 20 and 22 on Linux, and briefly in headless Microsoft Edge. In Node 26 on macOS arm64 its tests passed with the WASM file built on Windows. The entries for Bun (1.5.0) and Cloudflare Workers (the local `workerd` runtime through Miniflare 4, not a deployed Worker) gave the same results as Node on all 130 test pages, in both modes.
