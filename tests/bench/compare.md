@@ -18,28 +18,28 @@ Every tool reads the same pages and writes article HTML from one process. Runs o
 
 | Tool | Median ms | Min–max ms | Runs |
 |---|---:|---:|---:|
-| bleedability --compat | 282 | 275–292 | 9 |
-| bleedability | 398 | 388–414 | 9 |
-| dom_smoothie | 426 | 418–436 | 9 |
-| rs-trafilatura | 1999 | 1973–2038 | 9 |
-| readability+linkedom | 2292 | 2226–2367 | 3 |
-| readability+jsdom | 10333 | 10221–10548 | 3 |
-| defuddle | 10340 | 9976–10419 | 3 |
+| bleedability --compat | 255 | 249–268 | 9 |
+| bleedability | 370 | 357–386 | 9 |
+| dom_smoothie | 427 | 407–493 | 9 |
+| rs-trafilatura | 1994 | 1911–2559 | 9 |
+| readability+linkedom | 2171 | 2132–2240 | 3 |
+| defuddle | 9630 | 9588–9941 | 3 |
+| readability+jsdom | 9790 | 9650–9986 | 3 |
 
 ### One process, one input and one output file per page
 
 | Tool | Median ms | Min–max ms | Runs |
 |---|---:|---:|---:|
-| bleedability --compat | 278 | 270–292 | 9 |
-| bleedability | 324 | 320–330 | 9 |
-| dom_smoothie | 497 | 492–518 | 9 |
-| rs-trafilatura | 2117 | 2063–2211 | 9 |
-| readability+linkedom | 2426 | 2414–2543 | 3 |
-| defuddle | 10182 | 10178–10685 | 3 |
-| readability+jsdom | 10450 | 10364–10450 | 3 |
+| bleedability --compat | 238 | 230–248 | 9 |
+| bleedability | 294 | 284–10410 | 9 |
+| dom_smoothie | 495 | 476–618 | 9 |
+| rs-trafilatura | 2072 | 2008–2720 | 9 |
+| readability+linkedom | 2310 | 2288–2828 | 3 |
+| readability+jsdom | 9516 | 9504–10311 | 3 |
+| defuddle | 9845 | 9703–10305 | 3 |
 
-- With one stream, both modes are faster than dom_smoothie: the default mode by about 7%, `--compat` by about a third. The default mode runs rules that Readability and dom_smoothie do not have.
-- With one file per page, both modes are faster than dom_smoothie. bleedability converts up to four pages at once there; the other tools ran as they come. It also writes a temporary file and renames it, so a stopped run leaves no half-written page. The other tools write in place.
+- With one stream, both modes are faster than dom_smoothie: the default mode takes about 13% less time, `--compat` about 40% less. The default mode runs rules that Readability and dom_smoothie do not have.
+- With one file per page, both modes are faster than dom_smoothie. The 10,410 ms run is the first one over the newly written files. On this PC, bleedability and dom_smoothie are slow to open each new file the first time, about 10 s for the 130 pages, and whichever runs first pays for both. Node reads the same new files in under 0.1 s. The likely cause is antivirus scanning, which we have not confirmed. bleedability converts up to four pages at once there; the other tools ran as they come. It also writes a temporary file and renames it, so a stopped run leaves no half-written page. The other tools write in place.
 - The tools do not extract the same text, so this says nothing about quality.
 
 ## Mixed pages
@@ -61,17 +61,17 @@ Result for this build, medians of 7 runs in ms (range), and pages with an empty 
 
 | Type | Pages | MB | bleedability | dom_smoothie |
 |---|---:|---:|---:|---:|
-| article | 793 | 141.3 | 2718 (2594–2756) | 2777 (2644–2871) |
-| collection | 117 | 69.9 | 1666 (1604–2629) | 1705 (1515–2122) |
-| documentation | 91 | 18.3 | 634 (627–669) | 567 (545–650) |
-| forum | 113 | 26.5 | 742 (730–782) | 686 (683–782) |
-| listing | 99 | 32.5 | 813 (801–917) | 711 (688–722) |
-| product | 119 | 84.9 | 1164 (1154–1195) | 1012 (1004–1083) |
-| service | 165 | 43.0 | 1002 (974–1051) | 924 (884–950) |
-| **all** | 1497 | 416.5 | 8756 (8666–9691) | 8314 (8182–8846) |
-| empty answers | 1497 |  | 11 | 28 |
+| article | 793 | 141.3 | 2226 (2192–2233) | 2528 (2505–2546) |
+| collection | 117 | 69.9 | 1312 (1302–1321) | 1417 (1413–1427) |
+| documentation | 91 | 18.3 | 529 (524–535) | 505 (503–514) |
+| forum | 113 | 26.5 | 631 (626–637) | 653 (651–658) |
+| listing | 99 | 32.5 | 690 (688–698) | 666 (665–680) |
+| product | 119 | 84.9 | 968 (964–971) | 963 (960–966) |
+| service | 165 | 43.0 | 771 (769–774) | 854 (851–857) |
+| **all** | 1497 | 416.5 | 7123 (7101–7143) | 7589 (7564–7613) |
+| empty answers | 1497 |  | 10 | 28 |
 
-dom_smoothie is about 5% faster on all pages together. bleedability is ahead by a little on articles and collections, within the spread of the runs, and behind on the other types. It writes about 10% more HTML (39.2 against 35.5 MB) and leaves fewer pages empty.
+bleedability takes about 6% less time on all pages together. It is ahead on articles, collections, forums and service pages. dom_smoothie is ahead by about 5% on documentation, 4% on listings and under 1% on products. bleedability writes about 10% more HTML (39.3 against 35.5 MB) and leaves fewer pages empty.
 
 ## Peak memory
 
@@ -82,26 +82,26 @@ Peak working set of one process on Windows, one generated page per run. The rows
 | Tiny page | under 1 KB | 5.5 |
 | Largest test page | 1.56 MB | 14.6 |
 | Paragraphs of text | 1 MB | 13.7 |
-| Paragraphs of text * | 10 MiB | 69 |
+| Paragraphs of text * | 10 MiB | 66 |
 | Paragraphs of text | 50 MB | 421 |
 | One long text | 10 MB | 75 |
 | Many attributes | 10 MB | 435 |
 | Only tiny tags | 1 MB | 61 |
 | Only tiny tags | 10 MB | 461 |
 | Unclosed `<p>` | 10 MB | 485 |
-| Nested tables * | 10 MiB | 472 |
-| Empty `<b></b>` * | 10 MiB | 483 |
-| Unclosed `<p>` with one letter each * | 10 MiB | 805 |
-| The same with `--max-nodes 100000`, which rejects it * | 10 MiB | 26 |
-| Empty unclosed `<p>` * | 10 MiB | 1108 |
+| Nested tables * | 10 MiB | 395 |
+| Empty `<b></b>` * | 10 MiB | 209 |
+| Unclosed `<p>` with one letter each * | 10 MiB | 768 |
+| The same with `--max-nodes 100000`, which rejects it * | 10 MiB | 25 |
+| Empty unclosed `<p>` * | 10 MiB | 556 |
 
-Memory grows in proportion to the input. Ordinary pages need about 8 to 10 times their size, plus about 5 MB. The worst inputs found, pages made only of tiny tags, need about 50 to 110 times their size. These are measurements, not a proven limit.
+Memory grows in proportion to the input. Ordinary pages need about 8 to 10 times their size, plus about 5 MB. The worst inputs found, pages made only of tiny tags, need about 20 to 80 times their size. These are measurements, not a proven limit.
 
 `--max-nodes` lowers the peak for pages made of tags: the 10 MB page of tiny tags takes 55 MB with `--max-nodes 100000` and 149 MB with `--max-nodes 1000000`. It does not limit attributes: 10 MB of them still takes 435 MB. To cap memory for untrusted input, limit the input size as well.
 
 ### Folders
 
-`--dir` converts up to four pages at once, so it needs more memory than one page at a time. `BLOOD_THREADS=1` turns this off.
+`--dir` converts up to four pages at once, so it needs more memory than one page at a time. `BLOOD_THREADS=1` turns this off. This table was measured on an earlier 0.1.0 build.
 
 | Folder | Default | `BLOOD_THREADS=1` |
 |---|---:|---:|

@@ -8,7 +8,7 @@
 
 <p align="center">
   Extracts the readable article from an HTML page as Markdown, HTML, text, or JSON.<br>
-  A 2.2 MiB native binary with no Node and no browser DOM.
+  A 2.3 MiB native binary with no Node and no browser DOM.
 </p>
 
 <p align="center">
@@ -209,20 +209,20 @@ Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 26.15.1. Both s
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 18.7 ms | 805 ms | 43x |
-| 15 KB article, new process | 7.2 ms | 557 ms | 77x |
-| 756 B article, new process | 6.8 ms | 549 ms | 80x |
-| 15 KB article, both already running | 0.37 ms | 6.6 ms | 18x |
-| 756 B article, both already running | 0.07 ms | 2.6 ms | about 37x |
-| 130 pages, one process | 0.31 s | 11.3 s | 37x |
-| Peak memory, 244 KB page | 7.5 MiB | 152 MiB | 20x |
-| Peak memory, 130 pages | 28 MiB | 1,256 MiB | 45x |
+| 244 KB page, new process | 17.1 ms | 735 ms | 43x |
+| 15 KB article, new process | 6.5 ms | 518 ms | 79x |
+| 756 B article, new process | 6.1 ms | 499 ms | 81x |
+| 15 KB article, both already running | 0.37 ms | 6.4 ms | 17x |
+| 756 B article, both already running | 0.07 ms | 2.3 ms | about 33x |
+| 130 pages, one process | 0.26 s | 9.6 s | 36x |
+| Peak memory, 244 KB page | 7.4 MiB | 152 MiB | 20x |
+| Peak memory, 130 pages | 27 MiB | 1,267 MiB | 48x |
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node. The 130-page rows use `--dir`, which converts up to four pages at once; with `BLOOD_THREADS=1` that batch took 0.57 s and 20 MiB.
 
-The first batch run over newly written files took 11.8 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The Windows binary is 2.2 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
+The first batch run over 130 newly written files took 10.1 s, no faster than Readability (9.6 s). On this PC, bleedability and dom_smoothie are slow to open each new file the first time, but Node is not. The likely cause is antivirus scanning, which we have not confirmed. Later runs over the same files take the time in the table. The Windows binary is 2.3 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
 
-Against other fast extractors: writing the 130 test pages as HTML takes 398 ms in default mode, 282 ms with `--compat` and 426 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages dom_smoothie is about 5% faster (8.3 s against 8.8 s). See [compare.md](tests/bench/compare.md).
+Against other fast extractors: writing the 130 test pages as HTML takes 370 ms in default mode, 255 ms with `--compat` and 427 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages bleedability takes 7.1 s and dom_smoothie 7.6 s, but dom_smoothie is a little faster on documentation, listing and product pages. See [compare.md](tests/bench/compare.md).
 
 Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 

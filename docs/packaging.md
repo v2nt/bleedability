@@ -34,21 +34,21 @@ Blood refuses a release build for WebAssembly without LTO. The size also depends
 
 ### Compared with Readability in Node
 
-`node npm/scripts/bench.mjs --linkedom DIR`, on the same Windows 11 PC with Node 24. Memory is the peak of the process.
+`node npm/scripts/bench.mjs --linkedom DIR`, on the same Windows 11 PC with Node 26. Memory is the peak of the process.
 
 | Page | Program | First page | Later pages | Memory |
 |---|---|---:|---:|---:|
-| 12.5 KB | bleedability | 44 ms | 3.0 ms | 73 MiB |
-| | Readability, linkedom | 230 ms | 3.1 ms | 348 MiB |
-| | Readability, jsdom | 1,377 ms | 15.3 ms | 407 MiB |
-| 244 KB | bleedability | 113 ms | 26.3 ms | 78 MiB |
-| | Readability, linkedom | 285 ms | 65.2 ms | 375 MiB |
-| | Readability, jsdom | 1,061 ms | 194.6 ms | 470 MiB |
-| All 130 pages, one pass | bleedability | | 1,255 ms | 169 MiB |
-| | Readability, linkedom | | 2,290 ms | 375 MiB |
-| | Readability, jsdom | | 11,904 ms | 1,216 MiB |
+| 12.5 KB | bleedability | 53 ms | 0.8 ms | 69 MiB |
+| | Readability, linkedom | 404 ms | 2.0 ms | 278 MiB |
+| | Readability, jsdom | 719 ms | 8.0 ms | 576 MiB |
+| 244 KB | bleedability | 82 ms | 14.8 ms | 78 MiB |
+| | Readability, linkedom | 228 ms | 43.9 ms | 298 MiB |
+| | Readability, jsdom | 728 ms | 135.8 ms | 485 MiB |
+| All 130 pages, one pass | bleedability | | 603 ms | 158 MiB |
+| | Readability, linkedom | | 1,801 ms | 336 MiB |
+| | Readability, jsdom | | 9,183 ms | 1,311 MiB |
 
-The time for the small page varies: another run gave 1.5 ms for bleedability and 2.5 ms for linkedom.
+The time for the small page varies: earlier runs with Node 24 gave 1.5 and 3.0 ms for bleedability, and 2.5 and 3.1 ms for linkedom.
 
 ## Release
 
