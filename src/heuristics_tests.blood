@@ -195,5 +195,6 @@ test "names of main columns lose the furniture names inside them" {
     assert bleedability.heuristics.whole_words("AutoPagerize") == "words"
     assert bleedability.heuristics.whole_words("node node-promoted node--promoted node_promoted") == "node node node node"
     assert bleedability.heuristics.whole_words("promoted-content") == "promoted-content"
+    assert bleedability.heuristics.whole_words("node node-promoted-content") == "node node-promoted-content"
     assert bleedability.heuristics.whole_words("pager") == "pager"
 }
