@@ -105,6 +105,114 @@ priv fn drop_menus(mut d: bleedability.types.Doc, article: u32, main: u32) {
     }
 }
 
+/// Same tag and first class, with a tag that entries of a list have. Without a class only list items,
+/// articles and table rows are alike.
+priv fn is_alike(d: bleedability.types.Doc, a: u32, b: u32) -> bool {
+    if bleedability.arena.tag_of(d, a) != bleedability.arena.tag_of(d, b) { return false }
+    let class = first_class(d, a)
+    class == first_class(d, b) && (!class.is_empty() || bleedability.arena.is_any(d, a, "|li|article|tr|"))
+}
+
+/// The text of the children of `n` that are entries of one list, such as the cards of a shop or a directory:
+/// alike, five or more, at most `most` bytes long on average, and most of what `n` says. 0 without them.
+priv fn row_text(d: bleedability.types.Doc, text: Vec<u64>, plain: Vec<u64>, n: u32, most: u64) -> u64 {
+    // The kind that most children have, found in one pass by letting unlike ones cancel out.
+    let kind = bleedability.types.NONE
+    let votes: u64 = 0
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if text[c.to_u64()] >= 12 && bleedability.arena.is_any(d, c, "|li|article|tr|div|section|a|") {
+            if votes == 0 {
+                kind = c
+                votes = 1
+            } else if is_alike(d, kind, c) {
+                votes += 1
+            } else {
+                votes -= 1
+            }
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+    if kind == bleedability.types.NONE { return 0 }
+    let count: u64 = 0
+    let held: u64 = 0
+    let said: u64 = 0
+    let tied: u64 = 0
+    c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if text[c.to_u64()] >= 12 && is_alike(d, kind, c) {
+            count += 1
+            if plain[c.to_u64()] >= 3 { said += 1 }
+            if text[c.to_u64()] >= plain[c.to_u64()] + 3 { tied += 1 }
+            held += text[c.to_u64()]
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+    // Entries link to what they list. Without links these are the sections of one text.
+    if tied * 2 < count { return 0 }
+    // Entries of nothing but a few linked words are a menu.
+    if said * 2 < count && held < count * 40 { return 0 }
+    if count >= 5 && held <= count * most && held * 10 >= text[n.to_u64()] * 7 { held } else { 0 }
+}
+
+/// Whether one block with at least half of the text of `article` is marked as a post.
+priv fn in_post(d: bleedability.types.Doc, text: Vec<u64>, article: u32) -> bool {
+    let c = bleedability.arena.first_element(d, article)
+    while c != bleedability.types.NONE {
+        if text[c.to_u64()] * 2 < text[article.to_u64()] {
+            c = bleedability.arena.next_element(d, c)
+            continue
+        }
+        if is_story(d, c) || !body_name(d, c).is_empty() { return true }
+        c = bleedability.arena.first_element(d, c)
+    }
+    false
+}
+
+/// On a page that is a list, cleaning takes the entries for menus: they are short and full of links. When rows
+/// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
+/// that is mostly prose has no such rows, only related posts.
+priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32) {
+    let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
+    let all = text[article.to_u64()]
+    if all < 300 { return }
+    let post = in_post(d, text, article)
+    if post && long[article.to_u64()] * 2 >= all { return }
+    let most: u64 = if post { 600 } else { 1000 }
+    let rows: Vec<u32> = []
+    let held: u64 = 0
+    let beside = long[article.to_u64()]
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        let mine = if bleedability.arena.is_element(d, n) && text[n.to_u64()] >= 60 { row_text(d, text, plain, n, most) } else { 0 }
+        if mine > 0 {
+            rows.push(n)
+            held += mine
+            beside -= long[n.to_u64()]
+        }
+        n = if mine > 0 || text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
+    }
+    if held * 2 < all || beside * 4 >= held { return }
+    for i in 0..rows.len() {
+        let a = bleedability.arena.parent(d, rows[i])
+        while a != article && !bleedability.heuristics.is_thread(d, a) {
+            mark_kept(mut d, a)
+            a = bleedability.arena.parent(d, a)
+        }
+        n = rows[i]
+        while n != bleedability.types.NONE {
+            if text[n.to_u64()] > 0 && bleedability.arena.is_any(d, n, "|div|ul|table|section|li|") { mark_kept(mut d, n) }
+            n = if text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, rows[i], n) } else { bleedability.arena.next_in(d, rows[i], n) }
+        }
+    }
+}
+
+/// Protects `n` from conditional cleaning, as the replies of a thread are.
+priv fn mark_kept(mut d: bleedability.types.Doc, n: u32) {
+    let name = "readability-thread ${bleedability.arena.attr(d, n, "class")}"
+    bleedability.arena.set_attr(mut d, n, "class", name)
+}
+
 /// What sites call the replies of a thread.
 priv const REPLIES: str = "comment|commtext|reply|replies|answer|message"
 
@@ -347,8 +455,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         let c = order[i]
         // Who wrote a reply is told in a block of its own, which gets no protection.
         if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
-            let name = "readability-thread ${bleedability.arena.attr(d, c, "class")}"
-            bleedability.arena.set_attr(mut d, c, "class", name)
+            mark_kept(mut d, c)
             // Comments that were asked for are no aside, which cleaning removes.
             if d.tune.keep_comments && bleedability.arena.is_tag(d, c, "aside") { bleedability.arena.set_tag(mut d, c, "section") }
         }
@@ -472,6 +579,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
+    if !d.tune.compat && thread == bleedability.types.NONE { keep_rows(mut d, f, article) }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)

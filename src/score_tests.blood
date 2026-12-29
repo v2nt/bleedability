@@ -424,3 +424,51 @@ test "a drawing named like page furniture stays in compat mode" {
     assert got.contains("<svg ")
     assert got.contains("<path d=\"M0 0\">")
 }
+
+/// A list of `count` entries like those of a directory: a linked name, then `about`.
+priv fn directory(count: u64, about: str) -> str {
+    let s = "<div class=\"results\">"
+    for i in 0..count {
+        s.push("<div class=\"entry\"><div><a href=\"/e/${i}\">Entry number ${i}</a></div><div><a href=\"/t/${i}\">Topic ${i}</a> <a href=\"/m/${i}\">Map ${i}</a></div><div>${about}</div></div>")
+    }
+    s.push("</div>")
+    s
+}
+
+test "the entries of a list page all stay" {
+    let body = "<main><h1>All the entries</h1><p>${sentence(11)}</p>${directory(90, "Open daily")}</main>"
+    let got = full(body, false)
+    for i in 0..90 {
+        assert got.contains(">Entry number ${i}</a>")
+    }
+    assert got.contains("Open daily")
+    // Readability drops them as a menu.
+    assert !full(body, true).contains("Entry number 7")
+}
+
+test "the mark on kept entries does not reach the output" {
+    let body = "<main><h1>All the entries</h1><p>${sentence(11)}</p>${directory(90, "Open daily")}</main>"
+    let opts = bleedability.types.Options {}
+    opts.tune.keep_classes = true
+    let got = bleedability.extract.extract("<html><body>${body}</body></html>", opts).content
+    assert got.contains("class=\"entry\"")
+    assert !got.contains("readability-thread")
+}
+
+test "entries of only a linked word or two are still a menu" {
+    let menu = "<div class=\"places\">"
+    for i in 0..250 {
+        menu.push("<div class=\"place\"><a href=\"/p/${i}\">Place name ${i}</a></div>")
+    }
+    menu.push("</div>")
+    let got = full("<main><h1>Places</h1><p>${sentence(11)}</p>${menu}</main>", false)
+    assert got.contains("long sentence of article text")
+    assert !got.contains("Place name 7")
+}
+
+test "related entries under an article still go" {
+    let body = "<article><h1>A story</h1><p>${sentence(12)}</p><p>${sentence(12)}</p><p>${sentence(12)}</p>${directory(70, "Read on")}</article>"
+    let got = full(body, false)
+    assert got.contains("long sentence of article text")
+    assert !got.contains("Entry number 3")
+}
