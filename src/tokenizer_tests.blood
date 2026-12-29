@@ -51,3 +51,21 @@ test "line feeds are only rewritten in a page with CR" {
     assert bleedability.tokenizer.line_feeds("a\nb").is_none()
     assert (bleedability.tokenizer.line_feeds("a\r\nb\rc\r\r\n\n") ?? "") == "a\nb\nc\n\n\n"
 }
+
+test "nodes are counted without the tags in scripts, comments and attributes" {
+    let fake = ""
+    for _ in 0..500 { fake.push("<a>x") }
+    assert bleedability.tokenizer.count_nodes("") == 0 && bleedability.tokenizer.count_nodes("x < y") == 1
+    assert bleedability.tokenizer.count_nodes("<p>x<p>") == 3 && bleedability.tokenizer.count_nodes("<p>x</p></b>") == 2
+    assert bleedability.tokenizer.count_nodes(fake) == 1000
+    for name in ["script", "STYLE", "title", "textarea", "iframe", "noembed", "noframes", "xmp"] {
+        assert bleedability.tokenizer.count_nodes("<$name>$fake</$name><p>") == 3
+        assert bleedability.tokenizer.count_nodes("<$name>$fake") == 2
+    }
+    assert bleedability.tokenizer.count_nodes("<!--$fake--><p>") == 2 && bleedability.tokenizer.count_nodes("<!--$fake") == 1
+    assert bleedability.tokenizer.count_nodes("<p title=\"$fake\">x</p>") == 2
+    assert bleedability.tokenizer.count_nodes("<p title = '$fake'>x</p>") == 2 && bleedability.tokenizer.count_nodes("<p title='$fake") == 1
+    // Only where the name ends does it name the element.
+    assert bleedability.tokenizer.count_nodes("<scripts>$fake") == 1001 && bleedability.tokenizer.count_nodes("<s>$fake") == 1001
+    assert bleedability.tokenizer.count_nodes("<") == 1 && bleedability.tokenizer.count_nodes("<p") == 1 && bleedability.tokenizer.count_nodes("</") == 1
+}
