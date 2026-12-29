@@ -1,13 +1,15 @@
-## Summary
+## What changes for users?
 
-<!-- What changed and why. -->
+<!-- Link the issue if there is one. Include a small before/after example for extraction changes. -->
 
-## Mode impact
+## Verification
 
-- [ ] No change to `--compat` output (readability `ab4027a` parity preserved)
-- [ ] Any new extraction rule is gated behind `!d.tune.compat` and tested through full extraction
-- [ ] `docs/upstream-status.md` updated (if addressing an upstream issue or PR)
+<!-- Paste the commands and result lines. Call out missing coverage, failures and affected fixtures. -->
 
-## Checks run
+## Extraction changes only
 
-<!-- Paste the exact commands and result lines. -->
+- [ ] Preserved Readability ab4027a output in `--compat`.
+- [ ] Gated default-mode changes with `!d.tune.compat` and added a full extraction test.
+- [ ] Updated `docs/upstream-status.md` and documented any new gaps.
+
+<!-- Keep security reports private. See SECURITY.md. -->

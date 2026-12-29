@@ -8,7 +8,7 @@ Initial public release.
 
 ### Highlights
 - Port of [Mozilla Readability](https://github.com/mozilla/readability) (`main` at `ab4027a`, newer than `0.6.0`) to Blood `0.0.26`.
-- Single native binary (2.2 MiB on Windows x64) with zero Node and zero browser DOM dependencies.
+- Single native binary ([2.3 MiB on Windows x64](tests/bench/results.md)) with no Node.js or browser DOM dependencies.
 - The Linux programs (x64 and arm64) need glibc 2.34 or newer: Ubuntu 22.04, Debian 12, RHEL 9 or later. Alpine (musl) is not supported.
 - Pure core library (`caps: []`) with file, stdio, and clock effects isolated in `src/cmd.blood`.
 
