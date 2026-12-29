@@ -15,12 +15,12 @@ Initial public release.
 ### Two extraction modes
 - **Default:** Readability's algorithm plus fixes for 124 upstream issues and pull requests, including recovered headings, captions, introductions, footnotes, declarative shadow DOM, better bylines, lazy media, and stricter `--check` for teaser-card index pages.
 - **`--compat`:** reproduces Readability `ab4027a` without those additions.
-- Default mode keeps linked entries on listing and collection pages and preserves word boundaries around removed inline controls.
+- Default mode keeps linked entries on listing and collection pages, also below a long introduction or a featured post, keeps related cards out of short posts, and preserves word boundaries around removed inline controls.
 
 ### CLI
 - Outputs `md` (default), `html`, `text`, and `json`, plus `--metadata-only`, `--outline` and `--check`.
 - Markdown with tables, footnotes, formulas and fenced code; `--with-title`, `--no-links` and `--max-chars` shape it for other programs.
-- Default Markdown keeps the address of a link around a code listing, except inside a table cell. Short `--max-chars` output skips a leading thematic break when it would crowd out the text.
+- Default Markdown keeps the address of a link around a code listing, also inside a table cell. Short `--max-chars` output skips a leading thematic break when it would crowd out the text.
 - `--keep-comments` keeps the comments below an article.
 - `--stream` answers many pages in one process.
 - Batch conversion with `--dir`, `--out`, `--manifest`, and `--no-clobber`. It converts up to four pages at once; `BLOOD_THREADS=1` turns that off and saves memory.
