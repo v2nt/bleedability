@@ -68,3 +68,19 @@ test "the expected number of nodes covers dense pages and ignores signs that ope
     for _ in 0..400 { bare.push("<a") }
     assert expected_nodes(bare) == 16 && expected_nodes("") == 16
 }
+
+test "the arena is reserved for the nodes a page makes, not for its tags" {
+    // Evenly dense: the whole page in one step, so that the arena is not copied while it is large.
+    let whole = room_for(8192, 8190, 5000000, 5010000)
+    assert whole >= 5008192 && whole < 5200000
+    // The rest of the page makes no nodes.
+    assert room_for(8192, 8190, 10, 400000000) < 11000
+    // A dense start does not speak for the rest, nor does a rest full of tags after a sparse start.
+    assert room_for(8192, 8190, 20000, 400000000) < 30000
+    assert room_for(8192, 8190, 5000000, 9000) < 33000
+    // Tags that made no nodes so far are not expected to later, and implied elements are.
+    assert room_for(8192, 819200, 819200, 5000000) < 17000
+    assert room_for(8192, 6144, 614400, 900000) >= 827392
+    // Each step adds enough that the copies stay few.
+    assert room_for(1000000, 1000000, 0, 1000000) >= 1250000
+}

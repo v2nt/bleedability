@@ -294,3 +294,66 @@ priv fn script_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
     }
     n
 }
+
+/// The place after the tag whose name starts at `from`.
+priv fn tag_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
+    let n = x.src.len()
+    let i = from
+    while i < n {
+        let c = byte(x, i)
+        i += 1
+        if c == 62 { return i }
+        if c != 61 { continue }
+        while i < n && ws(byte(x, i)) { i += 1 }
+        let quote = at(x, i)
+        if quote == 34 || quote == 39 { i = find(x, i + 1, quote) + 1 }
+    }
+    n
+}
+
+/// Where the content of the element named at `name` ends if it is only text, as in a script; otherwise `from`.
+priv fn literal_end(x: bleedability.tokenizer.Lexer, name: u64, from: u64) -> u64 {
+    let c = byte(x, name) | 32
+    if c != 115 && c != 116 && c != 105 && c != 110 && c != 120 { return from }
+    if word(x, name, "script") { return script_end(x, from) }
+    for t in ["style", "title", "textarea", "iframe", "noembed", "noframes", "xmp"] {
+        if !word(x, name, t) { continue }
+        let i = find(x, from, 60)
+        while i < x.src.len() && !(at(x, i + 1) == 47 && word(x, i + 2, t)) { i = find(x, i + 1, 60) }
+        return i
+    }
+    from
+}
+
+/// How many elements, texts and comments the tokens of `src` stand for, without building any. It leaves out the tags
+/// inside scripts, comments and attributes; what tree construction adds or ignores is not known here.
+pub fn count_nodes(src: str) -> u64 {
+    let x = bleedability.tokenizer.Lexer { src }
+    let n = src.len()
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if byte(x, i) != 60 || !markup(x, i) {
+            i = find(x, i + 1, 60)
+            while i < n && !markup(x, i) { i = find(x, i + 1, 60) }
+            count += 1
+            continue
+        }
+        let c = byte(x, i + 1)
+        if alpha(c) {
+            let from = tag_end(x, i + 1)
+            let to = literal_end(x, i + 1, from)
+            count += if to > from { 2 } else { 1 }
+            i = to
+        } else if c == 47 && alpha(at(x, i + 2)) {
+            i = tag_end(x, i + 2)
+        } else if c == 33 && at(x, i + 2) == 45 && at(x, i + 3) == 45 {
+            i = comment_end(x, i + 4)
+            count += 1
+        } else {
+            i = find(x, i + 2, 62) + 1
+            count += 1
+        }
+    }
+    count
+}
