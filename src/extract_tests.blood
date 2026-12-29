@@ -1377,3 +1377,13 @@ test "many related cards do not hide that a short text is a post" {
     assert a.text_content.contains("TOLD 7")
     assert !a.text_content.contains("Mixer number 7")
 }
+
+test "a list marked as a post keeps its entries below a long introduction" {
+    let intro = ""
+    for i in 0..9 { intro = "${intro}INTRODUCED $i, these are the mixers that we have in the shop. " }
+    let cards = ""
+    for i in 0..5 { cards = "$cards${eight_cards()}" }
+    let a = run("<html><head><title>All mixers</title></head><body><article class=\"page hentry\"><p>$intro</p><div class=\"list\">$cards</div></article></body></html>")
+    assert a.text_content.contains("INTRODUCED 7")
+    assert a.text_content.contains("Mixer number 7")
+}

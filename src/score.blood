@@ -260,7 +260,7 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     if held * 2 < all || beside * 4 >= held { return }
     // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post,
     // so it is measured against the text outside them. Next to far longer rows the text only introduces them.
-    if beside >= 500 && (post || told * 2 >= all - held || from_post(d, holder)) { return }
+    if beside >= 500 && beside * 6 >= held && (post || told * 2 >= all - held || from_post(d, holder)) { return }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
