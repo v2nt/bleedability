@@ -2,5 +2,6 @@ Package {
     name: "bleedability"
     version: "0.1.0"
     entry: "bleedability.main"
+    toolchain: "0.0.26"
     deps: [Dep { name: "html", source: .Blood }]
 }

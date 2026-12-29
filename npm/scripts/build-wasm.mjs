@@ -26,10 +26,13 @@ const stage = join(root, 'dist/wasm-stage');
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(join(stage, 'core'), { recursive: true });
 cpSync(join(root, 'src'), join(stage, 'core/src'), { recursive: true });
-cpSync(join(root, 'package.blood'), join(stage, 'core/package.blood'));
+// Blood accepts the toolchain pin only at the root, so it moves from the package to the workspace.
+const manifestText = readFileSync(join(root, 'package.blood'), 'utf8');
+const pin = manifestText.match(/^\s*toolchain: "[^"]+"\r?\n/m)?.[0] ?? '';
+writeFileSync(join(stage, 'core/package.blood'), manifestText.replace(pin, ''));
 cpSync(join(root, 'npm/wasm'), join(stage, 'wasm'), { recursive: true });
 cpSync(join(root, 'package.lock'), join(stage, 'package.lock'));
-writeFileSync(join(stage, 'workspace.blood'), 'Workspace { members: ["core", "wasm"] }\n');
+writeFileSync(join(stage, 'workspace.blood'), `Workspace {\n    members: ["core", "wasm"]\n${pin}}\n`);
 
 function blood(...args) {
   const { status, error } = spawnSync('blood', args, { cwd: stage, stdio: 'inherit' });
