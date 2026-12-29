@@ -26,21 +26,6 @@ Show me the time, missing text and leftover clutter. Keep my files intact.
 
 ## Install
 
-From a checkout with [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang, build and try the included Wikipedia page.
-
-```sh
-blood pkg fetch
-blood build bleedability.main -o dist/bleedability
-./dist/bleedability tests/fixtures/test-pages/wikipedia/source.html
-```
-
-On Windows, use `dist/bleedability.exe` as the output name. [Install options](docs/install.md) · [Release downloads](https://github.com/v2nt/bleedability/releases)
-
-<details>
-<summary>Install from a published release on Linux, macOS or Windows</summary>
-
-These shortcuts require the first release. Each installer verifies the downloaded archive against `SHA256SUMS.txt`.
-
 **Linux x64 or arm64 (glibc 2.34+) and macOS Apple silicon**
 
 ```sh
@@ -53,6 +38,21 @@ curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install
 Invoke-WebRequest https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 -OutFile ./install.ps1
 ./install.ps1 -AddToPath
 ```
+
+Each installer verifies the downloaded archive against `SHA256SUMS.txt`. [Install options](docs/install.md) · [Release downloads](https://github.com/v2nt/bleedability/releases)
+
+<details>
+<summary>Build from source</summary>
+
+From a checkout with [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang, build and try the included Wikipedia page.
+
+```sh
+blood pkg fetch
+blood build bleedability.main -o dist/bleedability
+./dist/bleedability tests/fixtures/test-pages/wikipedia/source.html
+```
+
+On Windows, use `dist/bleedability.exe` as the output name.
 
 </details>
 
