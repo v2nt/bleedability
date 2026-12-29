@@ -6,5 +6,10 @@
     "defuddle": "0.19.13",
     "jsdom": "31.3.0",
     "linkedom": "0.18.15"
+  },
+  "overrides": {
+    "linkedom": {
+      "htmlparser2": "11.0.0"
+    }
   }
 }

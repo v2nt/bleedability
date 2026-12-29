@@ -19,23 +19,14 @@
         "referenceNull": 25,
         "compared": 390,
         "crashed": 0,
-        "exact": 387,
+        "exact": 390,
         "htmlCompared": 365,
-        "htmlSame": 361,
+        "htmlSame": 364,
         "noopEdits": 14,
         "duplicates": 1,
         "distinctChanged": 375
       },
-      "mismatches": {
-        "length": [
-          "002-1"
-        ],
-        "textContent": [
-          "002-1",
-          "wikipedia-2-3",
-          "lwn-1-1"
-        ]
-      },
+      "mismatches": {},
       "crashes": [],
       "failures": []
     },
@@ -57,26 +48,14 @@
         "referenceNull": 26,
         "compared": 390,
         "crashed": 0,
-        "exact": 386,
+        "exact": 390,
         "htmlCompared": 364,
-        "htmlSame": 357,
+        "htmlSame": 362,
         "noopEdits": 10,
         "duplicates": 0,
         "distinctChanged": 380
       },
-      "mismatches": {
-        "length": [
-          "keep-tabular-data-1",
-          "links-in-tables-2",
-          "wikia-1"
-        ],
-        "textContent": [
-          "keep-tabular-data-1",
-          "links-in-tables-2",
-          "lwn-1-1",
-          "wikia-1"
-        ]
-      },
+      "mismatches": {},
       "crashes": [],
       "failures": []
     }
@@ -89,10 +68,10 @@
   },
   "versions": {
     "bin": "bleedability 0.1.0",
-    "node": "v24.20.0",
+    "node": "v26.15.1",
     "readability": "0.6.0",
     "readabilitySource": "https://codeload.github.com/mozilla/readability/tar.gz/ab4027a8b37669745016869a37a504727992b2ba",
-    "jsdom": "26.1.0"
+    "jsdom": "31.3.0"
   },
   "normalized": [
     "exact compares ok, title, byline, siteName, publishedTime, excerpt, lang, dir, length, textContent; HTML content is not part of it and is reported separately",
@@ -109,9 +88,9 @@
     "referenceNull": 51,
     "compared": 780,
     "crashed": 0,
-    "exact": 773,
+    "exact": 780,
     "htmlCompared": 729,
-    "htmlSame": 718,
+    "htmlSame": 726,
     "noopEdits": 24,
     "duplicates": 1,
     "distinctChanged": 755

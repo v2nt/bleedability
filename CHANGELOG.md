@@ -31,12 +31,12 @@ Initial public release.
 
 ### Verification
 - `--compat`: 130/130 exact text and simplified HTML structure parity, 1.000 mean/median token F1, 100% title/byline/siteName match (`tests/oracle/report.json`).
-- Mutation differential: 773/780 (99.1%) exact text and metadata match across two seeds and three rounds, 0 crashes (`tests/oracle/mutation-report.json`).
+- Mutation differential: 780/780 exact comparisons across two seeds and three rounds, 726/729 normalized HTML matches, 0 crashes (`tests/oracle/mutation-report.json`).
 - 306/306 live pages from upstream issues matched on exact text in `--compat` (measured on an earlier build).
 - All 757 upstream issues and open/closed PRs triaged in [`docs/upstream-status.md`](docs/upstream-status.md) (124 implemented, 65 declined with a reason, 74 not checkable because the page is gone or was never named).
 - Hostile input suite (`tests/hostile/hostile.mjs`), Markdown round-trip suite (`tests/markdown/roundtrip.mjs`), CLI end-to-end suite (`tests/cli/cli.mjs`), and extraction fuzz tests.
 - 99,923 public web pages read in both modes without a crash or a hang, and the output of 9,986 others checked by `tests/scale`.
-- Word F1 of 0.873 on 511 held-out pages of seven types, against 0.828 for `--compat` (`tests/accuracy`).
+- Word F1 of 0.8736 on 511 held-out pages of seven types, against 0.8281 for `--compat` (`tests/accuracy`).
 - The full test gate passes on Windows x86_64, Linux x86_64, Linux arm64 (in a virtual machine) and macOS arm64. The CI workflow has not been run yet.
 
 ### License

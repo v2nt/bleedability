@@ -35,7 +35,7 @@
   <text x="452" y="565" fill="#dee2e7" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="31" font-weight="400" text-anchor="start">Exact text · --compat</text>
   <text x="452" y="604" fill="#9a9fa6" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="29" font-weight="400" text-anchor="start">Mozilla fixtures</text>
   <rect x="840" y="486" width="1" height="118" fill="#232930"/>
-  <text x="880" y="522" fill="#dee2e7" font-family="Cascadia Mono, Consolas, monospace" font-size="54" font-weight="700" text-anchor="start">370 ms</text>
+  <text x="880" y="522" fill="#dee2e7" font-family="Cascadia Mono, Consolas, monospace" font-size="54" font-weight="700" text-anchor="start">385 ms</text>
   <text x="880" y="565" fill="#dee2e7" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="31" font-weight="400" text-anchor="start">Median HTML time</text>
   <text x="880" y="604" fill="#9a9fa6" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="29" font-weight="400" text-anchor="start">130 pages · one stream</text>
 </svg>

@@ -12,35 +12,37 @@ node tests/bench/compare-tools.mjs --bin dist/bleedability.exe --runs 9 --slow-r
 
 Every tool reads the same pages and writes article HTML from one process. Runs of the tools take turns. The times include starting the process.
 
+The JavaScript tools use jsdom 31.3.0 or linkedom 0.18.15 with htmlparser2 11.0.0. The runner discards one warm-up pass per tool and output mode.
+
 130 pages, 25.7 MB; 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz, win32 10.0.26300, Node v26.15.1
 
 ### One process, one input stream, all output to stdout
 
-| Tool | Median ms | Min–max ms | Runs |
-|---|---:|---:|---:|
-| bleedability --compat | 255 | 249–268 | 9 |
-| bleedability | 370 | 357–386 | 9 |
-| dom_smoothie | 427 | 407–493 | 9 |
-| rs-trafilatura | 1994 | 1911–2559 | 9 |
-| readability+linkedom | 2171 | 2132–2240 | 3 |
-| defuddle | 9630 | 9588–9941 | 3 |
-| readability+jsdom | 9790 | 9650–9986 | 3 |
+| Tool | Median ms | Min–max ms | Runs | Empty | Errors | HTML (KB) |
+|---|---:|---:|---:|---:|---:|---:|
+| bleedability --compat | 257 | 253–278 | 9 | 0 | 0 | 2826 |
+| bleedability | 385 | 364–408 | 9 | 0 | 0 | 2971 |
+| dom_smoothie | 436 | 418–449 | 9 | 0 | 0 | 3020 |
+| rs-trafilatura | 2094 | 1973–2208 | 9 | 3 | 0 | 2546 |
+| readability+linkedom | 2511 | 2414–2607 | 3 | 0 | 0 | 2786 |
+| readability+jsdom | 9748 | 9573–10241 | 3 | 0 | 0 | 2826 |
+| defuddle | 10699 | 10423–10871 | 3 | 0 | 0 | 1959 |
 
 ### One process, one input and one output file per page
 
-| Tool | Median ms | Min–max ms | Runs |
-|---|---:|---:|---:|
-| bleedability --compat | 238 | 230–248 | 9 |
-| bleedability | 294 | 284–10410 | 9 |
-| dom_smoothie | 495 | 476–618 | 9 |
-| rs-trafilatura | 2072 | 2008–2720 | 9 |
-| readability+linkedom | 2310 | 2288–2828 | 3 |
-| readability+jsdom | 9516 | 9504–10311 | 3 |
-| defuddle | 9845 | 9703–10305 | 3 |
+| Tool | Median ms | Min–max ms | Runs | Empty | Errors | HTML (KB) |
+|---|---:|---:|---:|---:|---:|---:|
+| bleedability --compat | 249 | 237–284 | 9 | 0 | 0 | 2826 |
+| bleedability | 309 | 292–333 | 9 | 0 | 0 | 2971 |
+| dom_smoothie | 512 | 497–533 | 9 | 0 | 0 | 3020 |
+| rs-trafilatura | 2186 | 2126–2312 | 9 | 3 | 0 | 2546 |
+| readability+linkedom | 2392 | 2390–2474 | 3 | 0 | 0 | 2786 |
+| readability+jsdom | 9574 | 9430–10162 | 3 | 0 | 0 | 2826 |
+| defuddle | 10304 | 10279–10818 | 3 | 0 | 0 | 1959 |
 
-- With one stream, both modes are faster than dom_smoothie: the default mode takes about 13% less time, `--compat` about 40% less. The default mode runs rules that Readability and dom_smoothie do not have.
-- With one file per page, both modes are faster than dom_smoothie. The 10,410 ms run is the first one over the newly written files. On this PC, bleedability and dom_smoothie are slow to open each new file the first time, about 10 s for the 130 pages, and whichever runs first pays for both. Node reads the same new files in under 0.1 s. The likely cause is antivirus scanning, which we have not confirmed. bleedability converts up to four pages at once there; the other tools ran as they come. It also writes a temporary file and renames it, so a stopped run leaves no half-written page. The other tools write in place.
-- The tools do not extract the same text, so this says nothing about quality.
+- In one stream, default mode took 12% less time than dom_smoothie and `--compat` took 41% less.
+- With one file per page, bleedability converts up to four pages at once. It writes a temporary file and renames it so an interrupted run leaves no half-written page. The other tools write in place. See the [plain-text benchmark](results.md) for the cost of opening newly written files on this PC.
+- The tools extract different amounts of HTML. Compare [accuracy](../accuracy/README.md) separately.
 
 ## Mixed pages
 
@@ -61,17 +63,17 @@ Result for this build, medians of 7 runs in ms (range), and pages with an empty 
 
 | Type | Pages | MB | bleedability | dom_smoothie |
 |---|---:|---:|---:|---:|
-| article | 793 | 141.3 | 2226 (2192–2233) | 2528 (2505–2546) |
-| collection | 117 | 69.9 | 1312 (1302–1321) | 1417 (1413–1427) |
-| documentation | 91 | 18.3 | 529 (524–535) | 505 (503–514) |
-| forum | 113 | 26.5 | 631 (626–637) | 653 (651–658) |
-| listing | 99 | 32.5 | 690 (688–698) | 666 (665–680) |
-| product | 119 | 84.9 | 968 (964–971) | 963 (960–966) |
-| service | 165 | 43.0 | 771 (769–774) | 854 (851–857) |
-| **all** | 1497 | 416.5 | 7123 (7101–7143) | 7589 (7564–7613) |
+| article | 793 | 141.3 | 2411 (2375–2424) | 2738 (2640–2812) |
+| collection | 117 | 69.9 | 1430 (1371–1449) | 1546 (1487–1583) |
+| documentation | 91 | 18.3 | 579 (574–593) | 553 (545–557) |
+| forum | 113 | 26.5 | 692 (684–722) | 711 (709–800) |
+| listing | 99 | 32.5 | 773 (763–780) | 746 (733–755) |
+| product | 119 | 84.9 | 1098 (1070–1132) | 1085 (1078–1101) |
+| service | 165 | 43.0 | 816 (799–860) | 926 (897–967) |
+| **all** | 1497 | 416.5 | 7772 (7751–7873) | 8310 (8260–8396) |
 | empty answers | 1497 |  | 10 | 28 |
 
-bleedability takes about 6% less time on all pages together. It is ahead on articles, collections, forums and service pages. dom_smoothie is ahead by about 5% on documentation, 4% on listings and under 1% on products. bleedability writes about 10% more HTML (39.3 against 35.5 MB) and leaves fewer pages empty.
+bleedability took 6.5% less time overall. It led on articles, collections, forums and service pages. dom_smoothie took about 4% less time on documentation and listings and 1% less on products. bleedability wrote about 11% more HTML (39.3 against 35.5 MB) and left fewer pages empty.
 
 ## Peak memory
 

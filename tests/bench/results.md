@@ -12,32 +12,32 @@
 
 | Case | First run ms | Runs | Min ms | Median ms | p95 ms | Max ms |
 |:---|---:|---:|---:|---:|---:|---:|
-| bleedability | 82.16 | 30 | 16.54 | 17.14 | 18.06 | 18.08 |
-| node | 761.20 | 30 | 722.12 | 734.72 | 754.96 | 771.61 |
+| bleedability | 94.08 | 30 | 17.58 | 18.27 | 19.24 | 20.21 |
+| node | 995.58 | 30 | 971.08 | 1009.07 | 1072.41 | 1106.36 |
 
 ## Small articles
 
 | Case | First run ms | Runs | Min ms | Median ms | p95 ms | Max ms |
 |:---|---:|---:|---:|---:|---:|---:|
-| 756 bytes, bleedability, fresh process | 9.97 | 30 | 5.91 | 6.13 | 6.43 | 6.44 |
-| 756 bytes, node, fresh process | 514.18 | 30 | 488.02 | 499.32 | 504.65 | 514.76 |
-| 756 bytes, node, warm in-process | - | 150 | 2.24 | 2.34 | 6.97 | 7.61 |
-| 15360 bytes, bleedability, fresh process | 7.83 | 30 | 6.33 | 6.54 | 6.83 | 6.90 |
-| 15360 bytes, node, fresh process | 527.15 | 30 | 503.18 | 517.52 | 527.22 | 528.38 |
-| 15360 bytes, node, warm in-process | - | 150 | 6.02 | 6.40 | 8.66 | 9.20 |
-| 756 bytes, bleedability, warm --stream | - | 150 | 0.06 | 0.07 | 0.11 | 0.61 |
-| 15360 bytes, bleedability, warm --stream | - | 150 | 0.34 | 0.37 | 0.41 | 0.89 |
+| 756 bytes, bleedability, fresh process | 10.54 | 30 | 6.80 | 7.38 | 7.68 | 8.53 |
+| 756 bytes, node, fresh process | 827.03 | 30 | 802.06 | 831.28 | 862.29 | 877.80 |
+| 756 bytes, node, warm in-process | - | 150 | 3.43 | 4.11 | 11.72 | 13.79 |
+| 15360 bytes, bleedability, fresh process | 9.23 | 30 | 8.21 | 9.10 | 9.88 | 10.79 |
+| 15360 bytes, node, fresh process | 874.69 | 30 | 807.31 | 854.22 | 912.29 | 913.43 |
+| 15360 bytes, node, warm in-process | - | 150 | 6.59 | 7.34 | 11.70 | 16.12 |
+| 756 bytes, bleedability, warm --stream | - | 150 | 0.07 | 0.08 | 0.13 | 3.36 |
+| 15360 bytes, bleedability, warm --stream | - | 150 | 0.38 | 0.42 | 0.48 | 0.52 |
 
 ## Batch of 130 pages, one process
 
 | Case | First run ms | Runs | Min ms | Median ms | p95 ms | Max ms |
 |:---|---:|---:|---:|---:|---:|---:|
-| bleedability | 10142.55 | 5 | 260.03 | 264.10 | 270.94 | 270.94 |
-| node | 9569.06 | 5 | 9585.43 | 9623.80 | 9725.15 | 9725.15 |
+| bleedability | 13354.83 | 5 | 294.30 | 298.34 | 299.40 | 299.40 |
+| node | 10445.09 | 5 | 10152.97 | 10346.51 | 10381.88 | 10381.88 |
 
 ## Peak resident memory
 
 | Case | bleedability KiB | node KiB |
 |:---|---:|---:|
-| One page (wikipedia) | 7616 | 155696 |
-| Batch of 130 pages | 27184 | 1297428 |
+| One page (wikipedia) | 7684 | 148196 |
+| Batch of 130 pages | 26988 | 1468224 |

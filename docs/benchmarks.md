@@ -7,33 +7,33 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-dark.svg">
-    <img src="assets/bench-light.svg" width="760" alt="bleedability vs Readability with jsdom. Fresh 244 KB page, 17.14 vs 734.72 ms. Warm 15 KiB page, 0.37 vs 6.40 ms. Repeat 130-page batch, 264 vs 9,624 ms. Peak batch memory, 27 vs 1,267 MiB.">
+    <img src="assets/bench-light.svg" width="760" alt="bleedability vs Readability with jsdom. Fresh 244 KB page, 18.27 vs 1,009.07 ms. Warm 15 KiB page, 0.42 vs 7.34 ms. Repeat 130-page batch, 298 vs 10,347 ms. Peak batch memory, 26 vs 1,434 MiB.">
   </picture>
 </p>
 
-The PC has an Intel Core i7-11800H and 32 GiB RAM. The reference uses Node 26.15.1. Ratios use the recorded measurements before rounding them for this table. Both sides emit plain text only. Spread and first-run times are in [results.md](../tests/bench/results.md).
+The PC has an Intel Core i7-11800H and 32 GiB RAM. The reference uses jsdom 31.3.0 on Node 26.15.1. Ratios use the values in the raw results before rounding for this table. Both sides emit plain text only. Spread and first-run times are in [results.md](../tests/bench/results.md).
 
 <details>
 <summary>All eight measurements, including small articles</summary>
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 17.1 ms | 735 ms | 43x |
-| 15 KiB article, new process | 6.5 ms | 518 ms | 79x |
-| 756 B article, new process | 6.1 ms | 499 ms | 81x |
-| 15 KiB article, both already running | 0.37 ms | 6.4 ms | 17x |
-| 756 B article, both already running | 0.07 ms | 2.3 ms | about 33x |
-| 130 pages, one process | 0.26 s | 9.6 s | 36x |
-| Peak memory, 244 KB page | 7.4 MiB | 152 MiB | 20x |
-| Peak memory, 130 pages | 27 MiB | 1,267 MiB | 48x |
+| 244 KB page, new process | 18.3 ms | 1,009 ms | 55x |
+| 15 KiB article, new process | 9.1 ms | 854 ms | 94x |
+| 756 B article, new process | 7.4 ms | 831 ms | 113x |
+| 15 KiB article, both already running | 0.42 ms | 7.34 ms | 17x |
+| 756 B article, both already running | 0.08 ms | 4.11 ms | about 51x |
+| 130 pages, one process | 0.30 s | 10.35 s | 35x |
+| Peak memory, 244 KB page | 7.5 MiB | 145 MiB | 19x |
+| Peak memory, 130 pages | 26 MiB | 1,434 MiB | 54x |
 
 </details>
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](cli.md#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](../tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node. The 130-page rows use `--dir`, which converts up to four pages at once; with `BLOOD_THREADS=1` that batch took 0.57 s and 20 MiB on an [earlier build](../tests/bench/compare.md#folders).
 
-The first batch run over 130 newly written files took 10.1 s, no faster than Readability (9.6 s). On this PC, bleedability and dom_smoothie are slow to open each new file the first time, but Node is not. The likely cause is antivirus scanning, which we have not confirmed. Later runs over the same files take the time in the table. The Windows binary is 2.3 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
+On the first batch of 130 newly written files, bleedability took 13.35 s and Readability took 10.45 s. On this PC, bleedability and dom_smoothie are slow to open each new file the first time, but Node is not. The likely cause is antivirus scanning, which we have not confirmed. Later runs over the same files take the time in the table. The Windows binary is 2.3 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
 
-Against other fast extractors: writing the 130 test pages as HTML takes 370 ms in default mode, 255 ms with `--compat` and 427 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages bleedability takes 7.1 s and dom_smoothie 7.6 s, but dom_smoothie is a little faster on documentation, listing and product pages. See [compare.md](../tests/bench/compare.md).
+Writing the 130 test pages as HTML in one stream took 385 ms in default mode, 257 ms with `--compat` and 436 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages bleedability took 7.77 s and dom_smoothie 8.31 s. dom_smoothie was faster on documentation, listing and product pages. See [compare.md](../tests/bench/compare.md).
 
 Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
@@ -53,8 +53,8 @@ The comparison allows for the elements and attributes this tool removes for safe
 These pages guided the port, so they are not an independent sample. [mutate.mjs](../tests/oracle/mutate.mjs) therefore damages the same pages at random and compares the result with the live library. In the recorded run (seeds 73 and 404, three rounds each, [mutation-report.json](../tests/oracle/mutation-report.json)):
 
 - 780 comparisons, 755 of them on distinct changed inputs, with no crashes.
-- 773 (99.1%) matched on every text and metadata field. The other seven differ because jsdom places stray table text after the table, where the HTML standard places it before.
-- 718 of the 729 pages with a reference article (98.5%) also had the same normalized HTML.
+- All 780 matched on article presence. All 729 with a reference article also matched on text and metadata. The seven table-text differences seen with jsdom 26.1.0 disappeared with jsdom 31.3.0.
+- 726 of 729 articles (99.6%) matched on normalized HTML. Two differed by a newline in `<pre>` (`visibility-hidden` in seed 73 and `hidden-nodes` in seed 404). One differed in how markup inside `<iframe>` was escaped (`embedded-videos` in seed 404).
 
 A third check on an earlier build used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
@@ -82,7 +82,7 @@ These pages were used while tuning, so they are not an unseen test, and the lead
 
 Readability scores higher on two of the seven parts of that set. In `cetd` (0.9097 against 0.9090), nearly all the pages that scored lower when last read one by one (122 of 123, on an earlier build) are ones where default mode removes the "[edit]" links from Wikipedia headings, which the marked text includes. In `cleanportaleval` (0.9251 against 0.9242) four pages score lower and none higher. Most of the big losses elsewhere are short posts whose marked text counts reader comments as content.
 
-On the same 3,870 pages an earlier build of `--compat` gave the same text as Readability on jsdom for 3,859. Of the other 11, 9 match once jsdom's handling of loose table text (see [Known gaps](limits.md#known-gaps)) is corrected, and 2 differ by a space.
+On the same 3,870 pages an earlier build of `--compat` gave the same text as Readability on jsdom for 3,859. Of the other 11, nine differed in the older jsdom version's handling of loose table text and two differed by a space.
 
 ## Held-out pages
 
@@ -90,10 +90,10 @@ We also measured 511 pages of seven types from [WCXB](https://github.com/Murroug
 
 | Extractor | F1 | Precision | Recall |
 |---|---:|---:|---:|
-| rs-trafilatura | 0.890 | 0.894 | 0.926 |
-| **bleedability** | 0.873 | 0.853 | 0.932 |
-| Defuddle | 0.864 | 0.870 | 0.906 |
-| dom_smoothie | 0.841 | 0.880 | 0.858 |
-| bleedability `--compat` | 0.828 | 0.861 | 0.856 |
+| rs-trafilatura | 0.8905 | 0.8941 | 0.9260 |
+| **bleedability** | 0.8736 | 0.8531 | 0.9336 |
+| Defuddle | 0.8643 | 0.8700 | 0.9059 |
+| dom_smoothie | 0.8409 | 0.8804 | 0.8576 |
+| bleedability `--compat` | 0.8281 | 0.8614 | 0.8556 |
 
-rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). These totals were looked at for seven builds, which makes them weaker evidence than a single look; no rule was chosen from them. Scores by page type are in [tests/accuracy](../tests/accuracy/README.md).
+rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). We checked these totals eight times, which makes them weaker evidence than a single look. No rule was chosen from them. Scores by page type are in [tests/accuracy](../tests/accuracy/README.md).

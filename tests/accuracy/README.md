@@ -35,41 +35,41 @@ The published Readability figure is not reproduced. `--compat` gave the same tex
 
 `score.mjs` lets rs-trafilatura guess the page type, as a user would, and uses the current dom_smoothie 0.20.0 with formatted text. dom_smoothie returns an error on 28 development pages, which count as empty.
 
-## Results on 2026-12-28
+## Results on 2026-12-29
 
-F1 (`words`), averaged over pages. "Default before" is the same mode before the rules written from the development pages.
+F1 (`words`), averaged over pages. "Default before" preserves the earlier measurements from before the rules written from the development pages. The other columns come from a fresh run of the current build and test dependencies.
 
-Held out, 511 pages, final build. The difference between default and `--compat` is +0.045 (95% interval 0.030 to 0.061); default is better on 140 pages and worse on 59. Before the new rules it was +0.018 (0.011 to 0.028).
+On 511 held-out pages, default beat `--compat` by 0.0455 (95% interval 0.0304 to 0.0614). It scored higher on 145 pages and lower on 61. Before the new rules the difference was +0.018 (0.011 to 0.028).
 
-This part has been scored for seven builds, all on 2026-12-28: one before the new rules, five while they were being written and this final one. The two tables published before this one showed 0.872 and 0.871. The split rule asks for fewer. Only totals were printed, and no rule was chosen or changed because of them, but a part looked at this often is weaker evidence than one scored once.
+We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies. The previous recorded default score was 0.873. The split rule calls for fewer checks. Only totals were printed, and no rule was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 511 | 0.828 | 0.846 | 0.873 | 0.841 | 0.890 | 0.864 |
-| article | 257 | 0.935 | 0.948 | 0.946 | 0.944 | 0.951 | 0.945 |
-| documentation | 42 | 0.886 | 0.909 | 0.937 | 0.901 | 0.973 | 0.958 |
-| service | 59 | 0.802 | 0.813 | 0.846 | 0.812 | 0.832 | 0.781 |
-| forum | 51 | 0.707 | 0.737 | 0.822 | 0.709 | 0.836 | 0.803 |
-| collection | 34 | 0.569 | 0.571 | 0.649 | 0.612 | 0.775 | 0.698 |
-| listing | 40 | 0.633 | 0.640 | 0.715 | 0.644 | 0.748 | 0.652 |
-| product | 28 | 0.632 | 0.705 | 0.757 | 0.665 | 0.777 | 0.773 |
-| hosts not in dev | 345 | 0.848 | 0.864 | 0.896 | 0.857 | 0.904 | 0.876 |
-| precision |  | 0.861 | 0.860 | 0.853 | 0.880 | 0.894 | 0.870 |
-| recall |  | 0.856 | 0.883 | 0.932 | 0.858 | 0.926 | 0.906 |
+| all | 511 | 0.8281 | 0.846 | 0.8736 | 0.8409 | 0.8905 | 0.8643 |
+| article | 257 | 0.9348 | 0.948 | 0.9458 | 0.9441 | 0.9512 | 0.9454 |
+| documentation | 42 | 0.8856 | 0.909 | 0.9374 | 0.9006 | 0.9730 | 0.9577 |
+| service | 59 | 0.8022 | 0.813 | 0.8483 | 0.8122 | 0.8321 | 0.7808 |
+| forum | 51 | 0.7065 | 0.737 | 0.8222 | 0.7086 | 0.8361 | 0.8030 |
+| collection | 34 | 0.5687 | 0.571 | 0.6493 | 0.6117 | 0.7746 | 0.6982 |
+| listing | 40 | 0.6333 | 0.640 | 0.7148 | 0.6444 | 0.7477 | 0.6522 |
+| product | 28 | 0.6317 | 0.705 | 0.7605 | 0.6653 | 0.7767 | 0.7730 |
+| hosts not in dev | 345 | 0.8483 | 0.864 | 0.8963 | 0.8568 | 0.9044 | 0.8763 |
+| precision | | 0.8614 | 0.860 | 0.8531 | 0.8804 | 0.8941 | 0.8700 |
+| recall | | 0.8556 | 0.883 | 0.9336 | 0.8576 | 0.9260 | 0.9059 |
 
 Development, 1,497 pages. These scores are not evidence for unseen pages: the new rules were written from them.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 1497 | 0.769 | 0.803 | 0.828 | 0.782 | 0.847 | 0.814 |
-| article | 793 | 0.925 | 0.934 | 0.941 | 0.932 | 0.934 | 0.930 |
-| documentation | 91 | 0.909 | 0.926 | 0.930 | 0.913 | 0.939 | 0.931 |
-| service | 165 | 0.722 | 0.745 | 0.763 | 0.740 | 0.825 | 0.749 |
-| forum | 113 | 0.478 | 0.705 | 0.731 | 0.486 | 0.760 | 0.652 |
-| collection | 117 | 0.473 | 0.510 | 0.585 | 0.511 | 0.672 | 0.584 |
-| listing | 99 | 0.521 | 0.529 | 0.640 | 0.535 | 0.669 | 0.571 |
-| product | 119 | 0.464 | 0.519 | 0.578 | 0.493 | 0.635 | 0.616 |
-| precision |  | 0.809 | 0.818 | 0.821 | 0.832 | 0.853 | 0.837 |
-| recall |  | 0.805 | 0.852 | 0.894 | 0.804 | 0.896 | 0.854 |
+| all | 1497 | 0.7692 | 0.803 | 0.8313 | 0.7820 | 0.8471 | 0.8136 |
+| article | 793 | 0.9249 | 0.934 | 0.9418 | 0.9319 | 0.9336 | 0.9304 |
+| documentation | 91 | 0.9095 | 0.926 | 0.9304 | 0.9134 | 0.9385 | 0.9315 |
+| service | 165 | 0.7220 | 0.745 | 0.7808 | 0.7400 | 0.8247 | 0.7487 |
+| forum | 113 | 0.4781 | 0.705 | 0.7313 | 0.4857 | 0.7596 | 0.6520 |
+| collection | 117 | 0.4727 | 0.510 | 0.5902 | 0.5112 | 0.6719 | 0.5841 |
+| listing | 99 | 0.5213 | 0.529 | 0.6411 | 0.5348 | 0.6686 | 0.5709 |
+| product | 119 | 0.4639 | 0.519 | 0.5794 | 0.4935 | 0.6355 | 0.6158 |
+| precision | | 0.8092 | 0.818 | 0.8214 | 0.8318 | 0.8528 | 0.8365 |
+| recall | | 0.8053 | 0.852 | 0.8986 | 0.8043 | 0.8963 | 0.8538 |
 
-rs-trafilatura leads on all pages together in both parts. On held-out pages default leads it on service pages (0.846 to 0.832) and is just behind it on articles (0.946 to 0.951). Default is ahead of Defuddle on all held-out pages together (0.873 to 0.864): it leads on service pages, forums and listings, the two are level on articles, and Defuddle leads on documentation, collections and products. Default has the highest recall of the five on held-out pages and the lowest precision: it keeps more of the page, clutter included.
+rs-trafilatura leads overall on both splits. On held-out pages, default leads it on service pages (0.8483 to 0.8321) and trails it on articles (0.9458 to 0.9512). Default scores above Defuddle overall (0.8736 to 0.8643). The two are close on articles. Default leads on service pages, forums and listings, and Defuddle leads on documentation, collections and products. Default has the highest recall and lowest precision of the five, keeping more text and more clutter.
