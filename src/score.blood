@@ -241,6 +241,62 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     }
 }
 
+/// On a page made of sections, such as the page of a service, cleaning takes sections for menus and galleries
+/// when they are short or hold several pictures or lists. When three or more blocks side by side have a heading
+/// and mostly unlinked text, they are marked to stay. A linked heading belongs to a teaser of another page, and blocks
+/// beside a post, or beside prose with a third of the text, are no sections of it.
+priv fn keep_sections(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) {
+    if from_post(d, holder) { return }
+    let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
+    if plain[article.to_u64()] < 500 || in_post(d, text, article) { return }
+    // How many headings each block holds.
+    let order: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        order.push(n)
+        n = bleedability.arena.next_in(d, article, n)
+    }
+    let heads: Vec<u32> = Vec.filled(d.nodes.len(), 0)
+    for k in 0..order.len() {
+        let c = order[order.len() - 1 - k]
+        if text[c.to_u64()] >= 3 && bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|") && plain[c.to_u64()] * 2 >= text[c.to_u64()] && !bleedability.heuristics.has_ancestor(d, c, "a", 4) { heads[c.to_u64()] = 1 }
+        let up = bleedability.arena.parent(d, c).to_u64()
+        heads[up] = heads[up] + heads[c.to_u64()]
+    }
+    let found: Vec<u32> = []
+    n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        let at = n.to_u64()
+        let whole = heads[at] >= 1 && heads[at] <= 2 && bleedability.arena.is_any(d, n, "|div|section|li|") && plain[at] >= 80 && plain[at] * 4 >= text[at] * 3
+        if whole { found.push(n) }
+        n = if whole || heads[at] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
+    }
+    if found.len() < 3 { return }
+    let beside = long[article.to_u64()]
+    for i in 0..found.len() { beside -= long[found[i].to_u64()] }
+    if beside >= 500 && beside * 3 >= plain[article.to_u64()] { return }
+    // How many of them each block holds side by side.
+    let holds: Vec<u32> = Vec.filled(d.nodes.len(), 0)
+    for i in 0..found.len() {
+        let up = bleedability.arena.parent(d, found[i]).to_u64()
+        holds[up] = holds[up] + 1
+    }
+    for i in 0..found.len() {
+        let a = bleedability.arena.parent(d, found[i])
+        if holds[a.to_u64()] < 3 { continue }
+        while a != article && !bleedability.heuristics.is_thread(d, a) {
+            mark_kept(mut d, a)
+            a = bleedability.arena.parent(d, a)
+        }
+        n = found[i]
+        while n != bleedability.types.NONE {
+            let at = n.to_u64()
+            if plain[at] * 2 >= text[at] && text[at] > 0 && bleedability.arena.is_any(d, n, "|div|ul|table|section|li|") && !bleedability.heuristics.is_thread(d, n) { mark_kept(mut d, n) }
+            n = if text[at] == 0 { bleedability.arena.next_skip(d, found[i], n) } else { bleedability.arena.next_in(d, found[i], n) }
+        }
+    }
+}
+
 /// Protects `n` from conditional cleaning, as the replies of a thread are.
 priv fn mark_kept(mut d: bleedability.types.Doc, n: u32) {
     let name = "readability-thread ${bleedability.arena.attr(d, n, "class")}"
@@ -613,7 +669,10 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE { keep_rows(mut d, f, article, holder) }
+    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE {
+        keep_rows(mut d, f, article, holder)
+        keep_sections(mut d, f, article, holder)
+    }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)

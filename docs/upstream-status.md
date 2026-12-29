@@ -334,6 +334,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Labels for screen readers help to choose the article and are then left out of it | default | `labels for screen readers help to choose the article and are left out of it` |
 | A tooltip that holds a whole description, as in a calendar of events, is kept | default | `a described event in a tooltip is content` |
 | A contact form or a list of common questions is not taken for a discussion | default | `a contact form and common questions are not a discussion` |
+| On a page made of sections, three or more blocks side by side with an unlinked heading and mostly unlinked text are not cleaned away for being short or holding pictures and lists. Sections beside a post, or beside prose with a third of the text, are cleaned as before | default | `the short sections of a service page all stay`, `sections beside a post or headed by links are still cleaned`, `a section on its own is still cleaned` |
 | A list split over several tables of the same shape keeps every row | default | `a list split over several tables keeps every row` |
 | Text slotted into a closed panel of a shadow root is kept, but not into a dialog or menu | default | `text slotted into a closed panel is kept, but not into a dialog` |
 | Emphasis markers stand where CommonMark reads them: outside a link, picture or code at the edge, and beside CJK punctuation | both (Markdown only) | `tests/markdown/roundtrip.mjs`, `src/render_tests.blood` |

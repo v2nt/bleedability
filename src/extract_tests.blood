@@ -1514,3 +1514,50 @@ test "a list in a heading keeps its items when they stand in formatting" {
     assert md.contains("## **Routes**\n\n- **First**\n- **Second**\n- **Third**\n\nThe boat sails")
     assert md.contains("## **One title**\n\nThe boat is back")
 }
+
+/// A short block with a picture, a heading, one line of text and a link, as pages of services have them.
+priv fn service_section(i: u64, head: str) -> str {
+    "<div class=\"part-$i\"><img src=\"/icon.png\"><h3>$head</h3><div class=\"text\">Our gardeners visit number $i on a weekday and look after the lawn.</div><a href=\"/book/$i\">Ask for a day that suits you</a></div>"
+}
+
+/// A page of three long sections, and `more` after them.
+priv fn service_page(more: str) -> str {
+    let long = ""
+    for i in 0..3 { long = "$long<div class=\"plan-$i\"><h3>Plan number $i</h3>${prose("Plan $i")}</div>" }
+    "<html><body><main><h1>Garden care</h1><div class=\"all\">$long$more</div></main></body></html>"
+}
+
+test "the short sections of a service page all stay" {
+    let more = ""
+    for i in 0..8 { more = "$more${service_section(i, "Care for garden number $i")}" }
+    let page = service_page(more)
+    let got = run(page).text_content
+    for i in 0..8 {
+        assert got.contains("Care for garden number $i")
+        assert got.contains("visit number $i on a weekday")
+    }
+    let old = run_compat(page).text_content
+    assert !old.contains("visit number 1 on a weekday")
+}
+
+test "sections beside a post or headed by links are still cleaned" {
+    let more = ""
+    let linked = ""
+    for i in 0..4 {
+        more = "$more${service_section(i, "Care for garden number $i")}"
+        linked = "$linked${service_section(i, "<a href=\"/garden/$i\">Care for garden number $i</a>")}"
+    }
+    let beside = run("<html><body><main><h1>Garden care</h1><div class=\"all\">${prose("Main")}$more</div></main></body></html>").text_content
+    assert beside.contains("Main paragraph number 0")
+    assert !beside.contains("visit number 1 on a weekday")
+    let teasers = run(service_page(linked)).text_content
+    assert teasers.contains("Plan 0 paragraph number 0")
+    assert !teasers.contains("visit number 1 on a weekday")
+}
+
+test "a section on its own is still cleaned" {
+    // The long sections share one block, and the short one has a block to itself.
+    let got = run(service_page("<article>${service_section(1, "Care for garden number 1")}</article>")).text_content
+    assert got.contains("Plan 2 paragraph number 0")
+    assert !got.contains("visit number 1 on a weekday")
+}
