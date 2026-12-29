@@ -9,6 +9,9 @@ priv const MAX_CARD: u64 = 350
 /// Fewer cards than this may be a short post and its neighbours, so they still count.
 priv const MIN_CARDS: u64 = 3
 
+/// Shorter lines between double breaks are labels, addresses or menu entries.
+priv const MIN_SENTENCE: u64 = 50
+
 /// `isProbablyReaderable` from Readability-readerable.js, for the parsed, unprepared document: an exact port
 /// with `compat`, otherwise without the text that only points to other pages (see `prose_lengths`).
 pub fn is_probably_readerable(d: bleedability.types.Doc, min_content_length: u64, min_score: f64) -> bool {
@@ -181,11 +184,13 @@ priv fn is_candidate(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
-/// Old pages set an essay in one `font` or table cell and part its paragraphs with `<br><br>`. Three such
-/// paragraphs of some length tell it from a layout cell or an index, whose text is short or linked.
+/// Old pages set an essay in one `font` or table cell and part its paragraphs with `<br><br>`. Three
+/// such paragraphs of some length, or ten of one sentence each, tell it from a layout cell or an index, whose
+/// text is short or linked.
 priv fn is_broken_prose(d: bleedability.types.Doc, n: u32, lengths: Vec<u64>) -> bool {
     if !bleedability.arena.is_any(d, n, "|font|td|center|span|blockquote|") || lengths[n.to_u64()] < 500 { return false }
     let paragraphs: u64 = 0
+    let sentences: u64 = 0
     let run: u64 = 0
     let breaks: u64 = 0
     let c = bleedability.arena.first_child(d, n)
@@ -194,6 +199,7 @@ priv fn is_broken_prose(d: bleedability.types.Doc, n: u32, lengths: Vec<u64>) ->
             breaks += 1
             if breaks == 2 {
                 if run >= 100 { paragraphs += 1 }
+                if run >= MIN_SENTENCE { sentences += 1 }
                 run = 0
             }
         } else if bleedability.arena.is_text(d, c) {
@@ -207,7 +213,8 @@ priv fn is_broken_prose(d: bleedability.types.Doc, n: u32, lengths: Vec<u64>) ->
         c = bleedability.arena.next_sibling(d, c)
     }
     if run >= 100 { paragraphs += 1 }
-    paragraphs >= 3
+    if run >= MIN_SENTENCE { sentences += 1 }
+    paragraphs >= 3 || sentences >= 10
 }
 
 /// The visibility, unlikely-candidate and `li p` tests.

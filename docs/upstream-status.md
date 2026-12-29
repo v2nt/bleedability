@@ -348,6 +348,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |
 | Before each retry the body is written out and parsed again, as Readability does | compat | `compat: a rule inside bold text ends the paragraph made around it when the page is read again` |
+| `--check` accepts an essay set in one `font`, table cell or similar and parted by double breaks: three paragraphs of 100 characters, or ten of 50 | default | `an essay parted by double breaks in a font or a cell is readerable, not in compat`, `an essay of one sentence paragraphs in a font or a cell is readerable, not in compat` |
 | A charset name in a `<meta>` that byte 1024 cuts in two is read whole | both | `a charset name that byte 1024 cuts in two is read whole` |
 
 ## Already covered (301)
