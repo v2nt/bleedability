@@ -802,7 +802,7 @@ priv fn unhide(mut d: bleedability.types.Doc) -> bool {
         }
         if bleedability.arena.is_element(d, n) && !bleedability.heuristics.is_visible(d, n) {
             let dialog = bleedability.arena.is_tag(d, n, "dialog") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal")
-            if !dialog {
+            if !dialog && !holds_data(d, n) {
                 changed = true
                 bleedability.arena.remove_attr(mut d, n, "hidden")
                 bleedability.arena.remove_attr(mut d, n, "aria-hidden")
@@ -812,6 +812,18 @@ priv fn unhide(mut d: bleedability.types.Doc) -> bool {
         n = bleedability.arena.next_in(d, 0, n)
     }
     changed
+}
+
+/// Whether the text of `n` starts with 200 letters, digits and signs in a row: data for a script, not words.
+priv fn holds_data(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    if c == bleedability.types.NONE || !bleedability.arena.is_text(d, c) { return false }
+    let t: view str = d.nodes[c.to_u64()].text.trim()
+    if t.len() < 200 { return false }
+    for i in 0..200 {
+        if t.byte(i) <= 32 || t.byte(i) >= 127 { return false }
+    }
+    true
 }
 
 /// Whether `n` sits in something that names itself as page content.

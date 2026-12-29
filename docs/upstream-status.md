@@ -352,6 +352,10 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
 | A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
 | A main column marked for automatic paging (`autopagerize_page_element`) is not taken for a pager | default | `a main column marked for automatic paging is not taken for a pager` |
+| A block with an email field stays when it is most of the article, not counting text in forms | default | `a short article with an email field is not taken for a prompt` |
+| Names of typeface weights such as `font-extrabold` do not count as extras of the page | default | `text in an extra bold typeface stays` |
+| Hidden data for a script stays hidden when a page without visible text is read again | default | `hidden data for a script is not shown on a short page` |
+| A list in a heading keeps its items when they stand in formatting (`<ul><strong><li>`) | default (Markdown only) | `a list in a heading keeps its items when they stand in formatting` |
 | A post that Drupal marks `node-promoted` is not taken for a promotion, unless it is a teaser or a card | default | `a part of the text that Drupal marks as promoted is no promotion` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |

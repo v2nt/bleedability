@@ -834,6 +834,18 @@ priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> b
     true
 }
 
+/// Whether `n` is most of the article: the text outside it is shorter than its own, and than `spare`.
+/// Text in a form is not its own: a form for reviews or comments is no article.
+priv fn is_most_of(d: bleedability.types.Doc, article: u32, n: u32, spare: u64) -> bool {
+    let size: u64 = 0
+    let c = n
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, c) { size += bleedability.arena.js_len(d.nodes[c.to_u64()].text) }
+        c = if bleedability.arena.is_tag(d, c, "form") { bleedability.arena.next_skip(d, n, c) } else { bleedability.arena.next_in(d, n, c) }
+    }
+    size > 0 && text_shorter_than(d, article, size + std.num.min(size, spare))
+}
+
 // Improvements over Readability main; callers skip all of them when `tune.compat` is set.
 
 priv const HEADINGS: str = "|h1|h2|h3|h4|h5|h6|"
@@ -1220,7 +1232,11 @@ priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
         let block = bleedability.types.NONE
         let up: u64 = 0
         while p != article && p != bleedability.types.NONE && up < 5 && text_shorter_than(d, p, 600) {
-            if bleedability.arena.listed("|div|form|section|aside|", bleedability.arena.tag_of(d, p)) && !bleedability.arena.attr(d, p, "id").starts_with("readability") { block = p }
+            if bleedability.arena.listed("|div|form|section|aside|", bleedability.arena.tag_of(d, p)) && !bleedability.arena.attr(d, p, "id").starts_with("readability") {
+                // A short article with the field in it is no prompt.
+                if is_most_of(d, article, p, 600) { break }
+                block = p
+            }
             up += 1
             p = bleedability.arena.parent(d, p)
         }

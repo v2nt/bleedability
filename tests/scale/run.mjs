@@ -71,7 +71,7 @@ async function worker() {
     const pages = batch.filter((p) => (p.body = readPage(p)));
     for (const p of batch) if (p.excluded) parentPort.postMessage({ result: { id: p.id, url: p.url, sizeClass: p.sizeClass, row: p.row, page: null, excluded: p.excluded, f: [] } });
     if (!pages.length) return parentPort.postMessage({ idle: true });
-    const limit = [60, 300, 1500, 6000][hash(`${seed}/${pages[0].id}`) % 4];
+    const limit = pages[0].limit; // One for the whole batch: see `next`.
     const configs = { json: JSONF, md: [], html: ["--format", "html"], text: ["--format", "text"], meta: ["--metadata-only"], outline: ["--outline"],
       max: ["--max-chars", String(limit)], nolinks: ["--no-links"], check: ["--check"], compat: ["--compat", ...JSONF], again: JSONF, compatcheck: ["--compat", "--check"] };
     for (const p of pages) { p.outs = {}; p.f = []; p.ms = 0; }
@@ -203,17 +203,28 @@ async function main() {
       p.row = sha(JSON.stringify(p));
       if (p.excluded || done.has(p.id) || (only && !only.has(p.id))) continue;
       p.oracle = hash(`${opt.seed}/oracle/${p.id}`) / 2 ** 32 < share * 1.03; // A little over, so that the count is reached.
+      p.limit = [60, 300, 1500, 6000][hash(`${opt.seed}/${p.id}`) % 4];
       yield p;
     }
   })();
-  const again = [], sink = fs.createWriteStream(file, { flags: "a" }), started = Date.now();
+  const again = [], waiting = new Map(), sink = fs.createWriteStream(file, { flags: "a" }), started = Date.now();
   let count = 0;
   const write = (r) => { sink.write(`${JSON.stringify(r)}\n`); if (++count % 500 === 0) console.log(`${count + done.size} pages, ${Math.round((Date.now() - started) / 1000)} s`); };
   const next = async () => {
-    if (again.length) return again.splice(0, BATCH);
-    const b = [];
-    while (b.length < BATCH) { const { value, done: end } = await source.next(); if (end) break; b.push(value); }
-    return b;
+    // One process takes one --max-chars, so a batch holds pages of one limit. The limit comes from the
+    // page alone: a page gets the same one whatever else is in the run.
+    if (again.length) {
+      const { limit } = again[0], b = again.filter((p) => p.limit === limit).slice(0, BATCH);
+      for (const p of b) again.splice(again.indexOf(p), 1);
+      return b;
+    }
+    for (;;) {
+      const { value, done: end } = await source.next();
+      if (end) return [...waiting.values()].find((b) => b.length)?.splice(0, BATCH) ?? [];
+      const b = waiting.get(value.limit) ?? [];
+      waiting.set(value.limit, b);
+      if (b.push(value) === BATCH) return b.splice(0, BATCH);
+    }
   };
   let pull = Promise.resolve();
   await Promise.all(Array.from({ length: opt.workers }, () => new Promise((finish) => {

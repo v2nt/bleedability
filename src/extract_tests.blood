@@ -1484,3 +1484,33 @@ test "a list keeps its entries below a featured post" {
         }
     }
 }
+
+test "a short article with an email field is not taken for a prompt" {
+    let told = "The harbour office keeps a written record of every boat, and each note says who came in, and why the boat was there. "
+    let field = run("<html><head><title>Boats</title></head><body><div><div><p>$told$told</p><input type=\"email\"></div></div></body></html>")
+    assert field.text_content.contains("harbour office")
+    // A form for reviews is no article, so it goes as before.
+    let shop = run("<html><head><title>Rope</title></head><body><div class=\"summary\"><p>A rope for small boats, ten metres long.</p><p>In stock.</p></div><div id=\"reviews\"><div><h2>Reviews</h2><p>There are none yet.</p><form><p>Your address is not shown, and the fields with a star have to be filled in, so that we know who wrote it.</p><input type=\"email\"><p>Keep my name for the next time, please, on this computer.</p></form></div></div></body></html>")
+    assert !shop.text_content.contains("not shown")
+    // Beside an article, both go as before.
+    let long = run("<html><head><title>Boats</title></head><body><article>${boat_notes(6)}<div><p>SIGN up for letters about boats.</p><input type=\"email\"></div><div class=\"popup\"><p>POPUP words about boats.</p></div></article></body></html>")
+    assert long.text_content.contains("NOTE") && !long.text_content.contains("SIGN") && !long.text_content.contains("POPUP")
+}
+
+test "text in an extra bold typeface stays" {
+    let page = "<html><head><title>Boats</title></head><body><article>${boat_notes(4)}<p>The boat costs <b class=\"font-extrabold\">900</b> crowns.</p></article></body></html>"
+    assert run(page).text_content.contains("costs 900 crowns")
+}
+
+test "hidden data for a script is not shown on a short page" {
+    let data = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0".repeat(30)
+    let a = run("<html><head><title>Boats</title></head><body><div><p>The harbour is open today.</p><div style=\"display: none\">$data</div></div></body></html>")
+    assert !a.text_content.contains("QUJDREVG")
+}
+
+test "a list in a heading keeps its items when they stand in formatting" {
+    let page = "<html><head><title>Boats</title></head><body><article>${boat_notes(4)}<h2><strong>Routes<ul><strong><li>First</li><li>Second</li><li>Third</li></strong></ul></strong></h2><p>The boat sails at noon.</p><h2><ul><b><li>One title</li></b></ul></h2><p>The boat is back at night.</p></article></body></html>"
+    let md = run(page).markdown
+    assert md.contains("## **Routes**\n\n- **First**\n- **Second**\n- **Third**\n\nThe boat sails")
+    assert md.contains("## **One title**\n\nThe boat is back")
+}
