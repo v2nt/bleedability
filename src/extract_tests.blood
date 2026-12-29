@@ -1360,3 +1360,20 @@ test "a short block with an unlikely name does not cost a list its entries" {
     let a = run("<html><head><title>Mixers</title></head><body><div class=\"extra\"><p>${sentence()}</p></div><div class=\"list\">${eight_cards()}</div></body></html>")
     assert a.text_content.contains("Mixer number 7")
 }
+
+test "related cards stay out of a post that is told in definitions" {
+    let terms = ""
+    for i in 0..8 { terms = "${terms}<dt>Term $i</dt><dd>DEFINED $i as the part of the mixer that turns the dough around the bowl.</dd>" }
+    let a = run("<html><head><title>Parts of a mixer</title></head><body><article class=\"post\"><dl>$terms</dl><div class=\"list\">${eight_cards()}</div></article></body></html>")
+    assert a.text_content.contains("DEFINED 7")
+    assert !a.text_content.contains("Mixer number 7")
+}
+
+test "many related cards do not hide that a short text is a post" {
+    let told = ""
+    for i in 0..9 { told = "${told}<p>TOLD $i, the bowl was full and the hook still turned at speed.</p>" }
+    let cards = "${eight_cards()}${eight_cards()}${eight_cards()}${eight_cards()}"
+    let a = run("<html><head><title>A full bowl</title></head><body><div class=\"wrap\"><div class=\"entry-content\">$told</div><div class=\"list\">$cards</div></div></body></html>")
+    assert a.text_content.contains("TOLD 7")
+    assert !a.text_content.contains("Mixer number 7")
+}

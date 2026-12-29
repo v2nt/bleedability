@@ -181,6 +181,22 @@ priv fn from_post(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
+/// The larger of `best` and what `whole` holds besides `rows`.
+priv fn most_of(best: u64, whole: u64, rows: u64) -> u64 {
+    if whole > rows && whole - rows > best { whole - rows } else { best }
+}
+
+/// Whether `n` is a table cell or a definition that holds text itself, not a layout with blocks in it.
+priv fn is_plain_cell(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_any(d, n, "|td|dd|") { return false }
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, c, "|div|table|section|article|ul|ol|dl|p|") { return false }
+        c = bleedability.arena.next_element(d, c)
+    }
+    true
+}
+
 /// On a page that is a list, cleaning takes the entries for menus: they are short and full of links. When rows
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
 /// that is mostly prose, or has enough of it to stand alone, has no such rows, only related posts. `holder` is
@@ -211,23 +227,40 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     // Where the paragraph that was counted last ends: what is nested in it must not count again.
     let inside = false
     let end = bleedability.types.NONE
+    // The outermost block marked as a post that the walk is in, where it ends, and what the rows held before it.
+    let open = bleedability.types.NONE
+    let open_end = bleedability.types.NONE
+    let open_held: u64 = 0
+    // The most text that such a block has outside the rows.
+    let told: u64 = 0
     let n = bleedability.arena.next_in(d, article, article)
     while n != bleedability.types.NONE {
         if n == end { inside = false }
+        if open != bleedability.types.NONE && n == open_end {
+            told = most_of(told, text[open.to_u64()], held - open_held)
+            open = bleedability.types.NONE
+        }
         let mine = if bleedability.arena.is_element(d, n) && text[n.to_u64()] >= 60 { row_text(d, text, plain, n, most) } else { 0 }
         if mine > 0 {
             rows.push(n)
             held += mine
-        } else if !inside && bleedability.arena.is_any(d, n, "|p|li|blockquote|") && (text[n.to_u64()] - plain[n.to_u64()]) * 4 < text[n.to_u64()] {
+        } else if !inside && (bleedability.arena.is_any(d, n, "|p|li|blockquote|h1|h2|h3|h4|h5|h6|") || is_plain_cell(d, n)) && (text[n.to_u64()] - plain[n.to_u64()]) * 4 < text[n.to_u64()] {
             beside += plain[n.to_u64()]
             inside = true
             end = bleedability.arena.next_skip(d, article, n)
         }
+        if mine == 0 && open == bleedability.types.NONE && text[n.to_u64()] >= 250 && bleedability.arena.is_any(d, n, "|div|section|article|main|") && (is_story(d, n) || !body_name(d, n).is_empty()) {
+            open = n
+            open_end = bleedability.arena.next_skip(d, article, n)
+            open_held = held
+        }
         n = if mine > 0 || text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
     }
+    if open != bleedability.types.NONE { told = most_of(told, text[open.to_u64()], held - open_held) }
     if held * 2 < all || beside * 4 >= held { return }
-    // From 500 characters on, the text of a post is an article without its rows.
-    if beside >= 500 && (post || from_post(d, holder)) { return }
+    // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post,
+    // so it is measured against the text outside them. Next to far longer rows the text only introduces them.
+    if beside >= 500 && (post || told * 2 >= all - held || from_post(d, holder)) { return }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
