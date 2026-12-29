@@ -73,17 +73,17 @@ Default mode also reads [declarative shadow DOM](docs/cli.md#two-modes). Wrap th
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/compare-dark.svg">
-    <img src="docs/assets/compare-light.svg" width="760" alt="Median time for HTML output in one stream. bleedability 370 ms, --compat 255 ms, dom_smoothie 427 ms, rs-trafilatura 1,994 ms, Readability with linkedom 2,171 ms, Defuddle with linkedom 9,630 ms, Readability with jsdom 9,790 ms.">
+    <img src="docs/assets/compare-light.svg" width="760" alt="Median time for HTML output in one stream. bleedability 385 ms, --compat 257 ms, dom_smoothie 436 ms, rs-trafilatura 2,094 ms, Readability with linkedom 2,511 ms, Readability with jsdom 9,748 ms, Defuddle with linkedom 10,699 ms.">
   </picture>
 </p>
 
 One process per tool, reading **130 Mozilla fixtures** (25.7 MB) in one stream and writing article HTML to stdout. Windows 11, i7-11800H, 32 GiB RAM, Node 26.15.1. [Reproduce the comparison](tests/bench/compare.md) · [Startup, batch time and memory](docs/benchmarks.md)
 
-**How much text survives?** In `--compat` mode, text and simplified HTML structure matched [Mozilla Readability](https://github.com/mozilla/readability) on [all 130 fixtures](tests/oracle/report.json). Default mode keeps more content, including footnotes and formulas. On [511 held-out pages](docs/benchmarks.md#held-out-pages), it scored 0.873 word F1 against 0.828 for `--compat`, with more clutter.
+**How much text survives?** In `--compat` mode, text and simplified HTML structure matched [Mozilla Readability](https://github.com/mozilla/readability) on [all 130 fixtures](tests/oracle/report.json). Default mode keeps more content, including footnotes and formulas. On [511 held-out pages](docs/benchmarks.md#held-out-pages), it scored 0.8736 word F1 against 0.8281 for `--compat`, with more clutter.
 
 ## Known gaps
 
-Default mode can lose sections or include unrelated cards. Its largest fixture difference is `wikipedia-3` (0.865 token F1), where formulas become text. In `--compat`, misplaced table text differs from jsdom on seven [mutation cases](docs/benchmarks.md#parity-with-readability). [All limitations](docs/limits.md) · [Upstream issues](docs/upstream-status.md)
+Default mode can lose sections or include unrelated cards. Its largest fixture difference is `wikipedia-3` (0.865 token F1), where formulas become text. In `--compat`, three [mutation cases](docs/benchmarks.md#parity-with-readability) differ in HTML escaping or whitespace. [All limitations](docs/limits.md) · [Upstream issues](docs/upstream-status.md)
 
 <details>
 <summary>Default-mode differences on the 130 reference pages</summary>

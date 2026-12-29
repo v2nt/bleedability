@@ -4,7 +4,12 @@
   "dependencies": {
     "@mozilla/readability": "https://codeload.github.com/mozilla/readability/tar.gz/ab4027a8b37669745016869a37a504727992b2ba",
     "defuddle": "0.19.13",
-    "jsdom": "26.1.0",
+    "jsdom": "31.3.0",
     "linkedom": "0.18.15"
+  },
+  "overrides": {
+    "linkedom": {
+      "htmlparser2": "11.0.0"
+    }
   }
 }

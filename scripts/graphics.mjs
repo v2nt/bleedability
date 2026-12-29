@@ -89,8 +89,8 @@ const series = [
   ["dom_smoothie", "dom_smoothie"],
   ["rs-trafilatura", "rs-trafilatura"],
   ["readability+linkedom", "Readability + linkedom"],
-  ["defuddle", "Defuddle + linkedom"],
   ["readability+jsdom", "Readability + jsdom"],
+  ["defuddle", "Defuddle + linkedom"],
 ];
 assert.equal(times.size, series.length);
 function compare([bg, ink, quiet, red, line, gray]) {

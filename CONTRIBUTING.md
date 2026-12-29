@@ -18,7 +18,7 @@ The owner reviews outside changes, including work from vouched contributors. A v
 ## Prerequisites
 
 - [Blood](https://github.com/anomalyco/blood) `0.0.26` and `clang` / LLVM linker
-- Node.js 22+ (for the differential oracle, CLI, hostile-input, and Markdown round-trip suites)
+- Node.js 22.22.2+ on the 22.x line, 24.15.0+ on 24.x, or 26+ for the test suites. The oracle and benchmarks use jsdom 31.
 
 Install JS test dependencies once:
 
@@ -27,6 +27,8 @@ blood pkg fetch
 npm ci --prefix tests/oracle
 npm ci --prefix tests/markdown
 ```
+
+The accuracy and comparison suites pin `htmlparser2` 11 under `linkedom` to pick up patched `domutils` 4. Remove both overrides when `linkedom` resolves a patched version on its own.
 
 ## Core invariants
 

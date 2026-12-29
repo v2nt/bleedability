@@ -19,7 +19,7 @@ The module has one function, `bleedability_run`. It takes the command-line argum
 
 ### Size and speed of the build settings
 
-Built on Windows with clang 23. Times are medians in Node 24 for a 12.5 KB and a 244 KB page.
+These earlier builds used clang 23 on Windows. Times are medians in Node 24 for a 12.5 KB and a 244 KB page.
 
 | `--opt` | `--lto` | Bytes | gzip | Small page | Large page |
 |---|---|---:|---:|---:|---:|
@@ -34,19 +34,19 @@ Blood refuses a release build for WebAssembly without LTO. The size also depends
 
 ### Compared with Readability in Node
 
-`node npm/scripts/bench.mjs --linkedom DIR`, on the same Windows 11 PC with Node 26. Memory is the peak of the process.
+`node npm/scripts/bench.mjs --linkedom tests/bench/node` on Windows 11 with Node 26.15.1, jsdom 31.3.0 and linkedom 0.18.15. The WASM build was 1,723,104 bytes (755,802 gzipped). Memory is the peak of the process.
 
 | Page | Program | First page | Later pages | Memory |
 |---|---|---:|---:|---:|
-| 12.5 KB | bleedability | 53 ms | 0.8 ms | 69 MiB |
-| | Readability, linkedom | 404 ms | 2.0 ms | 278 MiB |
-| | Readability, jsdom | 719 ms | 8.0 ms | 576 MiB |
-| 244 KB | bleedability | 82 ms | 14.8 ms | 78 MiB |
-| | Readability, linkedom | 228 ms | 43.9 ms | 298 MiB |
-| | Readability, jsdom | 728 ms | 135.8 ms | 485 MiB |
-| All 130 pages, one pass | bleedability | | 603 ms | 158 MiB |
-| | Readability, linkedom | | 1,801 ms | 336 MiB |
-| | Readability, jsdom | | 9,183 ms | 1,311 MiB |
+| 12.5 KB | bleedability | 38 ms | 0.90 ms | 70 MiB |
+| | Readability, linkedom | 179 ms | 2.07 ms | 268 MiB |
+| | Readability, jsdom | 803 ms | 8.24 ms | 774 MiB |
+| 244 KB | bleedability | 88 ms | 15.83 ms | 76 MiB |
+| | Readability, linkedom | 234 ms | 50.36 ms | 292 MiB |
+| | Readability, jsdom | 977 ms | 112.48 ms | 411 MiB |
+| All 130 pages, one pass | bleedability | | 675 ms | 158 MiB |
+| | Readability, linkedom | | 2,031 ms | 375 MiB |
+| | Readability, jsdom | | 9,403 ms | 1,452 MiB |
 
 The time for the small page varies: earlier runs with Node 24 gave 1.5 and 3.0 ms for bleedability, and 2.5 and 3.1 ms for linkedom.
 

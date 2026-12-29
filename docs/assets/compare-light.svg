@@ -6,30 +6,30 @@
   <text x="736" y="42" fill="#4e5359" font-family="Cascadia Mono, Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">Median time · lower is better</text>
   <rect x="24" y="61" width="712" height="1" fill="#d4dbe5"/>
   <text x="24" y="92" fill="#c52b30" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="700" text-anchor="start">bleedability</text>
-  <rect x="293" y="79" width="12.09" height="12" fill="#c52b30"/>
-  <text x="736" y="92" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">370 ms</text>
+  <rect x="293" y="79" width="11.52" height="12" fill="#c52b30"/>
+  <text x="736" y="92" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">385 ms</text>
   <rect x="24" y="109" width="712" height="1" fill="#d4dbe5"/>
   <text x="24" y="140" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">bleedability --compat</text>
-  <rect x="293" y="127" width="8.34" height="12" fill="#73787f"/>
-  <text x="736" y="140" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">255 ms</text>
+  <rect x="293" y="127" width="7.69" height="12" fill="#73787f"/>
+  <text x="736" y="140" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">257 ms</text>
   <rect x="24" y="157" width="712" height="1" fill="#d4dbe5"/>
   <text x="24" y="188" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">dom_smoothie</text>
-  <rect x="293" y="175" width="13.96" height="12" fill="#73787f"/>
-  <text x="736" y="188" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">427 ms</text>
+  <rect x="293" y="175" width="13.04" height="12" fill="#73787f"/>
+  <text x="736" y="188" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">436 ms</text>
   <rect x="24" y="205" width="712" height="1" fill="#d4dbe5"/>
   <text x="24" y="236" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">rs-trafilatura</text>
-  <rect x="293" y="223" width="65.18" height="12" fill="#73787f"/>
-  <text x="736" y="236" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">1994 ms</text>
+  <rect x="293" y="223" width="62.63" height="12" fill="#73787f"/>
+  <text x="736" y="236" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">2094 ms</text>
   <rect x="24" y="253" width="712" height="1" fill="#d4dbe5"/>
   <text x="24" y="284" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Readability + linkedom</text>
-  <rect x="293" y="271" width="70.96" height="12" fill="#73787f"/>
-  <text x="736" y="284" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">2171 ms</text>
+  <rect x="293" y="271" width="75.10" height="12" fill="#73787f"/>
+  <text x="736" y="284" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">2511 ms</text>
   <rect x="24" y="301" width="712" height="1" fill="#d4dbe5"/>
-  <text x="24" y="332" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Defuddle + linkedom</text>
-  <rect x="293" y="319" width="314.77" height="12" fill="#73787f"/>
-  <text x="736" y="332" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">9630 ms</text>
+  <text x="24" y="332" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Readability + jsdom</text>
+  <rect x="293" y="319" width="291.56" height="12" fill="#73787f"/>
+  <text x="736" y="332" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">9748 ms</text>
   <rect x="24" y="349" width="712" height="1" fill="#d4dbe5"/>
-  <text x="24" y="380" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Readability + jsdom</text>
+  <text x="24" y="380" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Defuddle + linkedom</text>
   <rect x="293" y="367" width="320.00" height="12" fill="#73787f"/>
-  <text x="736" y="380" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">9790 ms</text>
+  <text x="736" y="380" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">10699 ms</text>
 </svg>
