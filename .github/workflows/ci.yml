@@ -96,7 +96,8 @@ jobs:
             shasum -a 256 -c archive.sha256
           fi
           if [ "$ARCHIVE_EXT" = zip ]; then
-            unzip -q "$archive" -d "$dir"
+            # The Windows runners have no unzip. The tar of Windows reads zip; the one of Git does not.
+            "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$archive" -C "$(cygpath -w "$dir")"
           else
             tar -xzf "$archive" -C "$dir"
           fi

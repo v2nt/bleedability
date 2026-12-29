@@ -2,7 +2,7 @@
 
 Notable changes to bleedability. Versions follow semantic versioning; while pre-1.0, minor versions may change CLI flags or JSON fields.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-29
 
 Initial public release.
 

@@ -52,12 +52,26 @@ function serve(sums, bytes) {
   if (bytes) files.set(archive, bytes);
 }
 
+// Windows PowerShell started from PowerShell 7 inherits its module folders first. Their Utility and
+// Archive modules do not load there, which hides Get-FileHash and Expand-Archive.
+const shell = {};
+if (windows) {
+  const modules = join(work, 'ps7 modules');
+  const hidden = { 'Microsoft.PowerShell.Utility': "CmdletsToExport = @('Get-FileHash')", 'Microsoft.PowerShell.Archive': "FunctionsToExport = @('Expand-Archive')" };
+  for (const [name, exported] of Object.entries(hidden)) {
+    mkdirSync(join(modules, name), { recursive: true });
+    writeFileSync(join(modules, name, `${name}.psd1`), `@{ ModuleVersion = '7.0.0.0'; GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'; PowerShellVersion = '7.0'; CompatiblePSEditions = @('Core'); ${exported} }\n`);
+  }
+  const inherited = Object.keys(process.env).find((name) => name.toLowerCase() === 'psmodulepath') ?? 'PSModulePath';
+  shell[inherited] = `${modules};${process.env[inherited] ?? ''}`;
+}
+
 let count = 0;
 /** Runs the installer into a new folder, or into `dir`. */
 async function install({ version, dir = join(work, `to ${(count += 1)}`) } = {}) {
   const temp = join(work, `tmp${(count += 1)}`);
   mkdirSync(temp);
-  const env = { ...process.env, BLEEDABILITY_BASE_URL: base, BLEEDABILITY_INSTALL_DIR: dir, TMPDIR: temp, TEMP: temp, TMP: temp };
+  const env = { ...process.env, ...shell, BLEEDABILITY_BASE_URL: base, BLEEDABILITY_INSTALL_DIR: dir, TMPDIR: temp, TEMP: temp, TMP: temp };
   const [command, args] = windows
     ? [process.env.TEST_POWERSHELL ?? 'powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(packaging, 'install.ps1'), '-InstallDir', dir, ...(version ? ['-Version', version] : [])]]
     : ['sh', [join(packaging, 'install.sh'), ...(version ? [version] : [])]];
