@@ -1,4 +1,5 @@
 // node tools.mjs TOOL stdout < PAGES.stream, or node tools.mjs TOOL files IN_DIR OUT_DIR: article HTML of every page in one process.
+// Ends with "pages N empty N failed N" on stderr.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -29,10 +30,15 @@ const load = {
 };
 console.log = console.warn = console.error = () => {};
 const extract = await load[tool]();
+let count = 0;
+let empty = 0;
 let failed = 0;
 async function article(page) {
+  count += 1;
   try {
-    return (await extract(page.toString("utf8"))) ?? "";
+    const html = (await extract(page.toString("utf8"))) ?? "";
+    if (html === "") empty += 1;
+    return html;
   } catch {
     failed += 1;
     return "";
@@ -51,4 +57,4 @@ if (mode === "stdout") {
     fs.writeFileSync(path.join(output, name), await article(fs.readFileSync(path.join(input, name))));
   }
 }
-if (failed) process.stderr.write(`failed ${failed}\n`);
+process.stderr.write(`pages ${count} empty ${empty} failed ${failed}\n`);
