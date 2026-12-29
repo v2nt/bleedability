@@ -1338,3 +1338,86 @@ test "a product description in a block named for comments is not lost to the rel
     let page = "<html><head><title>A mixer for the kitchen</title></head><body><div class=\"row\"><div class=\"product-comment\"><div id=\"description\">$about</div></div><div class=\"list\">$cards</div></div></body></html>"
     assert run(page).content.contains("DESCRIBED part 5")
 }
+
+/// Eight linked cards of a list, over 500 characters together.
+priv fn eight_cards() -> str {
+    let cards = ""
+    for i in 0..8 { cards = "${cards}<div class=\"card\"><h4><a href=\"/p/$i\">Mixer number $i with a steel bowl, a whisk and a hook</a></h4><p>Ships within two days of the order</p></div>" }
+    cards
+}
+
+test "related cards do not replace an article whose block has an unlikely name" {
+    let about = ""
+    for i in 0..12 { about = "${about}<p>WRITTEN part $i. ${sentence()} ${sentence()}</p>" }
+    let names = ["community", "extra", "banner", "supplemental", "remarks"]
+    for name in names {
+        let a = run("<html><head><title>How we test mixers</title></head><body><div class=\"$name\">$about</div><div class=\"list\">${eight_cards()}</div></body></html>")
+        assert a.text_content.contains("WRITTEN part 11")
+    }
+}
+
+test "a short block with an unlikely name does not cost a list its entries" {
+    let a = run("<html><head><title>Mixers</title></head><body><div class=\"extra\"><p>${sentence()}</p></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert a.text_content.contains("Mixer number 7")
+}
+
+test "related cards stay out of a post that is told in definitions" {
+    let terms = ""
+    for i in 0..8 { terms = "${terms}<dt>Term $i</dt><dd>DEFINED $i as the part of the mixer that turns the dough around the bowl.</dd>" }
+    let a = run("<html><head><title>Parts of a mixer</title></head><body><article class=\"post\"><dl>$terms</dl><div class=\"list\">${eight_cards()}</div></article></body></html>")
+    assert a.text_content.contains("DEFINED 7")
+    assert !a.text_content.contains("Mixer number 7")
+}
+
+test "many related cards do not hide that a short text is a post" {
+    let told = ""
+    for i in 0..9 { told = "${told}<p>TOLD $i, the bowl was full and the hook still turned at speed.</p>" }
+    let cards = "${eight_cards()}${eight_cards()}${eight_cards()}${eight_cards()}"
+    let a = run("<html><head><title>A full bowl</title></head><body><div class=\"wrap\"><div class=\"entry-content\">$told</div><div class=\"list\">$cards</div></div></body></html>")
+    assert a.text_content.contains("TOLD 7")
+    assert !a.text_content.contains("Mixer number 7")
+}
+
+test "a list marked as a post keeps its entries below a long introduction" {
+    let intro = ""
+    for i in 0..9 { intro = "${intro}INTRODUCED $i, these are the mixers that we have in the shop. " }
+    let cards = ""
+    for i in 0..5 { cards = "$cards${eight_cards()}" }
+    let a = run("<html><head><title>All mixers</title></head><body><article class=\"page hentry\"><p>$intro</p><div class=\"list\">$cards</div></article></body></html>")
+    assert a.text_content.contains("INTRODUCED 7")
+    assert a.text_content.contains("Mixer number 7")
+}
+
+test "the introduction of a list stays, above or below its entries" {
+    let intro = "<div class=\"text\"><p>INTRODUCED here. ${sentence()}${sentence()}</p></div>"
+    let above = run("<html><head><title>Mixers</title></head><body><div class=\"collection-banner\"><h1>Mixers</h1>$intro</div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert above.text_content.contains("INTRODUCED")
+    assert above.text_content.contains("Mixer number 7")
+    let below = run("<html><head><title>Mixers</title></head><body><div class=\"list\">${eight_cards()}</div><div class=\"collection-header\">$intro</div></body></html>")
+    assert below.text_content.contains("Mixer number 7")
+    assert below.text_content.contains("INTRODUCED")
+}
+
+test "links and forms in the banner of a list are no introduction" {
+    let links = run("<html><head><title>Mixers</title></head><body><div class=\"collection-banner\"><ul><li><a href=\"/a\">LINKED ${sentence()}${sentence()}</a></li></ul></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert links.text_content.contains("Mixer number 7")
+    assert !links.text_content.contains("LINKED")
+    let form = run("<html><head><title>Mixers</title></head><body><div class=\"collection-banner\"><form><p>ASKED ${sentence()}${sentence()}</p><input name=\"q\"></form></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert !form.text_content.contains("ASKED")
+}
+
+test "a main column marked for automatic paging is not taken for a pager" {
+    let told = "<p>PAGED 0. ${sentence()}${sentence()}</p><p>PAGED 1. ${sentence()}${sentence()}</p>"
+    let a = run("<html><head><title>Mixers</title></head><body><div class=\"autopagerize_page_element\">$told</div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert a.text_content.contains("PAGED 1")
+}
+
+test "a part of the text that Drupal marks as promoted is no promotion" {
+    let line = "We take the part out and clean it and then we test it and put it back in the car. "
+    let told = ""
+    for i in 0..5 { told = "${told}<p>$line$line</p>" }
+    for name in ["node-promoted", "node_promoted", "node--promoted"] {
+        let a = run("<html><head><title>Repairs</title></head><body><div class=\"wrapper\"><p>$line$line</p><div class=\"node $name\"><h2>Steps</h2><p>STEP 0 $line$line</p><p>STEP 1 $line$line</p><p>STEP 2 $line$line</p></div>$told</div></body></html>")
+        assert a.text_content.contains("STEP 2")
+    }
+}

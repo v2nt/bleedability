@@ -64,6 +64,13 @@ stress("deep-section-images", () => deep("<section><p><img src=a.png></p>", "</s
 stress("deep-fieldset-inputs", () => deep("<section><fieldset><input>x, y", "</fieldset></section>"));
 stress("deep-list-wide-end", () => doc("<table><tr><td>".repeat(3000) + "<ul><li>a</li></ul>".repeat(20000) + "</td></tr></table>".repeat(3000)));
 stress("deep-div-blank", () => doc("<div>".repeat(N) + "</div>".repeat(N)));
+// The entries of a list are compared by class: a huge class on one must not be read again for every other.
+add("list-big-class", async () => {
+  const r = await run(["--format", "html"], doc(`<div><div class="${"x ".repeat(4e5)}"><a href="/0">The first entry</a> of a list</div>` + `<div class="x"><a href="/1">Another entry</a> of it</div>`.repeat(8000) + "</div>"));
+  status(r);
+  check(r.ms < 5000, `a list with a big class took ${r.ms}ms`);
+  return r.ms;
+});
 // Runs after the others, with the machine to itself.
 const alone = { name: "deep-table-cost", fn: async () => {
   // Compared with as many tables side by side, so the limit does not depend on the machine.
