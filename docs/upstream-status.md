@@ -351,6 +351,12 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Touching links, dates, small print, keys and pictures are separate words in Markdown and text | default | `links, dates, small print and custom elements that touch are separate words` |
 | Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
 | A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
+| Prose dropped for its block's name replaces a list of related cards only when it is at least 1.25 times as long as the list | default | `related cards do not replace an article whose block has an unlikely name` |
+| Text dropped from a footer, sidebar or comment does not cost a list its entries | default | `text in a block with an unlikely name does not cost a list its entries` |
+| Related cards stay out of a short post however many there are, and out of a post told in definitions | default | `related cards stay out of a short post however many they are` |
+| A list keeps its entries below a long introduction or a featured post | default | `a list keeps its entries below a featured post` |
+| A main column marked for automatic paging (`autopagerize_page_element`) is not taken for a pager | default | `a main column marked for automatic paging is not taken for a pager` |
+| A part that Drupal marks `node-promoted` is not taken for a promotion | default | `a part of the text that Drupal marks as promoted is no promotion` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |
