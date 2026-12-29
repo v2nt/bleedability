@@ -496,11 +496,20 @@ priv const PROSE: str = "<p>This paragraph of the article is long enough to coun
 priv fn page(body: str) -> bleedability.types.Article { page_with(body, "", false) }
 
 test "a word next to a dropped separator, icon or control stays apart" {
-    for gap in ["<span aria-hidden=\"true\">/</span>", "<span style=\"display:none\">x</span>", "<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>", "<input type=\"text\">", "<select><option>1</option></select>", "<button>Go</button>"] {
+    for gap in ["<span aria-hidden=\"true\">/</span>", "<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>", "<input type=\"text\">", "<select><option>1</option></select>", "<button>Go</button>"] {
         let body = "<p><span>Alpha</span>$gap<span>Beta</span> end.</p>"
         assert page(body).text_content.contains("Alpha Beta end.")
         assert page_with(body, "", true).text_content.contains("AlphaBeta end.")
         assert page("<p><span>Alpha</span>$gap<span>, beta</span> end.</p>").text_content.contains("Alpha, beta end.")
+    }
+}
+
+test "invisible markup inside a word takes no space" {
+    for gap in ["<span hidden>null</span>", "<span style=\"display:none\">zz</span>", "<input type=\"hidden\">"] {
+        let body = "<p>exam${gap}ple foo@exam${gap}ple.com super${gap}market</p>"
+        for compat in [false, true] {
+            assert page_with(body, "", compat).text_content.contains("example foo@example.com supermarket")
+        }
     }
 }
 

@@ -200,6 +200,9 @@ priv fn in_word(c: u32) -> bool {
 /// Before `n` is taken out: leaves a space when it is all that parts two words.
 pub fn part_words(mut d: bleedability.types.Doc, n: u32) {
     if d.tune.compat || !bleedability.arena.is_any(d, n, "|span|i|em|b|small|svg|img|input|select|button|") { return }
+    // Only a separator that occupied space can leave a gap in the visible text.
+    if bleedability.arena.has_attr(d, n, "hidden") || bleedability.heuristics.displays_none(bleedability.arena.attr(d, n, "style")) { return }
+    if bleedability.arena.is_tag(d, n, "input") && bleedability.heuristics.lower(bleedability.arena.attr(d, n, "type")) == "hidden" { return }
     if bleedability.arena.first_child(d, n) == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|span|i|em|b|small|") { return }
     let p = bleedability.arena.parent(d, n)
     if p == bleedability.types.NONE || !in_word(beside(d, n, true)) || !in_word(beside(d, n, false)) { return }
