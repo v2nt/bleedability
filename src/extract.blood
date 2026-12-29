@@ -207,26 +207,49 @@ priv fn reread(mut d: bleedability.types.Doc, max_nodes: u64) {
     // The content of a `frameset` cannot be read as that of a body.
     let c = bleedability.arena.first_element(d, body)
     if c != bleedability.types.NONE && bleedability.arena.is_any(d, c, "|frame|frameset|") { return }
-    let again = bleedability.dom.parse_limited("<!DOCTYPE html><body>${inner_html(d, body)}", max_nodes)
+    let page = "<!DOCTYPE html><body>${inner_html(d, body)}"
+    // Only what stands outside the body is still needed then. Unless a limit can bring the old body back, its nodes
+    // go before the page is parsed: on a dense page the two trees are most of the memory.
+    let outside: u64 = 0
+    if max_nodes == 0 && d.nodes.len() > 8192 && !page.contains("<frameset") {
+        let n: u32 = 0
+        while n != bleedability.types.NONE {
+            outside = std.num.max(outside, n.to_u64() + 1)
+            n = if n == body { bleedability.arena.next_skip(d, 0, n) } else { bleedability.arena.next_in(d, 0, n) }
+        }
+        let kept: Vec<bleedability.types.Node> = []
+        kept.reserve(outside)
+        for i in 0..outside { kept.push(std.mem.replace(mut d.nodes[i], bleedability.types.Node { kind: .Text })) }
+        d.nodes = move kept
+    }
+    let again = bleedability.dom.parse_limited(page, max_nodes)
+    page = ""
     let from = bleedability.score.body_of(again)
     d.limits |= again.limits
     // A body that was cut short is worse than the one not read again.
     if from == bleedability.types.NONE || (again.limits & bleedability.types.LIMIT_NODES) != 0 { return }
-    let shift = d.nodes.len().to_u32()
+    let shift = d.nodes.len()
+    let count = again.nodes.len()
     let first = again.nodes[from.to_u64()].first
     let last = again.nodes[from.to_u64()].last
-    d.nodes.reserve(again.nodes.len())
-    for i in 0..again.nodes.len() {
-        let node = again.nodes[i].clone()
-        node.parent = if node.parent == from { body } else { moved(node.parent, shift) }
-        node.first = moved(node.first, shift)
-        node.last = moved(node.last, shift)
-        node.prev = moved(node.prev, shift)
-        node.next = moved(node.next, shift)
-        d.nodes.push(node)
+    let nodes = std.mem.take(mut again.nodes)
+    // The few nodes kept go in front of the new ones, in the same arena.
+    nodes.reserve(shift)
+    for _ in 0..shift { nodes.push(bleedability.types.Node { kind: .Text }) }
+    for back in 1..count + 1 {
+        let i = count - back
+        let node = std.mem.replace(mut nodes[i], bleedability.types.Node { kind: .Text })
+        node.parent = if node.parent == from { body } else { moved(node.parent, shift.to_u32()) }
+        node.first = moved(node.first, shift.to_u32())
+        node.last = moved(node.last, shift.to_u32())
+        node.prev = moved(node.prev, shift.to_u32())
+        node.next = moved(node.next, shift.to_u32())
+        nodes[i + shift] = move node
     }
-    d.nodes[body.to_u64()].first = moved(first, shift)
-    d.nodes[body.to_u64()].last = moved(last, shift)
+    for i in 0..shift { nodes[i] = std.mem.replace(mut d.nodes[i], bleedability.types.Node { kind: .Text }) }
+    d.nodes = move nodes
+    d.nodes[body.to_u64()].first = moved(first, shift.to_u32())
+    d.nodes[body.to_u64()].last = moved(last, shift.to_u32())
 }
 
 priv fn moved(n: u32, shift: u32) -> u32 { if n == bleedability.types.NONE { n } else { n + shift } }
