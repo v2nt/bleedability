@@ -246,15 +246,31 @@ export function checkNoLinks(md) {
   return out;
 }
 
+/**
+ * Words of `text` that `have` lacks. `^` and `_` mark raised and lowered text, so a mark may stand for
+ * nothing (`1^er` for a page's `1er`), but the page's own `period_id` must not come out as `periodid`:
+ * each mark may join or part the words beside it, and only the text may do so, never the page.
+ */
+export function unknown(text, have) {
+  const known = (w) => have.has(w) || /^(\d{1,4}|deleted)$/.test(w), odd = new Set(); // List numbers and "[deleted: …]" are ours.
+  for (const [run] of text.toLowerCase().matchAll(/[\p{L}\p{N}\p{M}^_]+/gu)) {
+    const parts = run.split(/[\^_]+/).filter(Boolean);
+    if (parts.every(known)) continue;
+    const ends = [true]; // ends[i]: the first i parts can be read as words of the page
+    for (let i = 1; i <= parts.length; i++) for (let k = i - 1; k >= 0 && i - k <= 12 && !ends[i]; k--) ends[i] = ends[k] && known(parts.slice(k, i).join(""));
+    if (!ends[parts.length]) for (const w of parts) if (!known(w)) odd.add(w);
+  }
+  return [...odd];
+}
+
 /** Words of the output that the page does not have: glued, cut or wrongly decoded words. */
 export function checkWords(j, text, c, source, doc) {
-  const unmark = (s) => s.replace(/(?<=\S)[\^_](?=[\p{L}\p{N}])/gu, ""); // `1^er`, and so `period_id` on both sides
   const out = [], have = new Set(words(visible(doc)));
   walk(doc, (n) => {
-    if (n.nodeName === "#text") for (const w of [...words(n.value), ...words(unmark(n.value))]) have.add(w);
-    for (const a of n.attrs ?? []) if (a.value.length < 5000) for (const w of [...words(a.value), ...words(unmark(a.value))]) have.add(w);
+    if (n.nodeName === "#text") for (const w of words(n.value)) have.add(w);
+    for (const a of n.attrs ?? []) if (a.value.length < 5000) for (const w of words(a.value)) have.add(w);
   });
-  const got = words(unmark(text.replace(/\[image: ?/g, " "))), odd = [...new Set(got.filter((w) => !have.has(w) && !/^(\d{1,4}|deleted)$/.test(w)))]; // List numbers and "[deleted: …]" are ours.
+  const odd = unknown(text.replace(/\[image: ?/g, " "), have);
   const theirs = new Set(words(visible(fragment(c.content))));
   if (odd.length) out.push([`text:words not in the page${odd.every((w) => theirs.has(w)) ? " (compat too)" : ""}`, `${odd.length}: ${odd.slice(0, 6).join(" ")}`]);
   // A page may write the character itself, or half of a surrogate pair, as a reference.
