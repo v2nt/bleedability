@@ -1506,7 +1506,8 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
         if t.kind == 0 { break }
         let have = p.d.nodes.len()
         if have + 32 >= room {
-            let read = p.x.pos
+            // After a markup declaration that the end of the page cuts off, the position lies one past the end.
+            let read = std.num.min(p.x.pos, page.len())
             let seen = bleedability.tokenizer.count_nodes(page[0..read])
             let ahead = bleedability.tokenizer.count_nodes(page[read..page.len()])
             room = bleedability.arena.room_for(have, seen, ahead, have * page.len() / std.num.max(read, 1))

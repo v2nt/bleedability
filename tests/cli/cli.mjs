@@ -99,6 +99,10 @@ try {
     put(`${name}.html`, Buffer.concat([Buffer.from(bytes, "latin1"), Buffer.alloc(64)]));
     check(`rejects ${name}`, run(`${name}.html`).status === 1);
   }
+  // The declaration at the end is cut off just where the arena has to grow.
+  put("cut.html", `<!doctype html><title>T</title><script>${"<a>x".repeat(270000)}</script><body>${`<p>${words}</p>`.repeat(10)}${"<br>".repeat(8195)}<!x`);
+  r = run("cut.html");
+  check("a page cut off inside a declaration is read", r.status === 0, r.stderr);
   put("letters.html", `BM, MZ and RIFF are signatures, and so is SQLite format 3. ${page()}`);
   check("text may start with the letters of a signature", run("letters.html").status === 0);
 

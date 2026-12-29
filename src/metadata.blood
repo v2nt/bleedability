@@ -931,14 +931,22 @@ priv fn image_of(v: std.json.Value, graph: std.json.Value) -> str {
 }
 
 /// The name of a JSON-LD author. Readability needs an object with a `name`; many pages give the name itself.
-priv fn author_name(d: bleedability.types.Doc, author: std.json.Value) -> Option<str> {
-    let plain_name = string(author)
-    if d.tune.compat || plain_name.is_none() { return string(field(author, "name")) }
-    let name = js_trim(plain_name ?? "")
-    if name.is_empty() || name.contains("://") || name.starts_with("/") || bleedability.heuristics.lower(name).starts_with("mailto:") { .None } else { .Some(name) }
+/// Such a string can as well be an address, a filler or the publisher, so the `strict` pass, which outranks the
+/// page's `<meta>` author, does not take it.
+priv fn author_name(author: std.json.Value, publisher: str, strict: bool) -> Option<str> {
+    let given = string(author)
+    if strict || given.is_none() { return string(field(author, "name")) }
+    let name = js_trim(given ?? "")
+    let low = bleedability.heuristics.lower(name)
+    if name.contains("://") || name.contains("<") || name.contains("@") || low.starts_with("mailto:") || low.starts_with("www.") { return .None }
+    if name.starts_with("/") || name.starts_with("#") || low == bleedability.heuristics.lower(publisher) { return .None }
+    for filler in ["", "null", "undefined", "none", "n/a", "unknown", "admin", "administrator"] {
+        if low == filler { return .None }
+    }
+    .Some(name)
 }
 
-priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: Vec<std.json.Value>, publisher: std.json.Value) -> Ld {
+priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: Vec<std.json.Value>, publisher: std.json.Value, strict: bool) -> Ld {
     let name = string(field(article, "name"))
     let headline = string(field(article, "headline"))
     let title: str = ""
@@ -960,7 +968,7 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
         let names = std.bytes.Bytes.new()
         let found = false
         for i in 0..authors.len() {
-            let one = author_name(d, authors[i])
+            let one = author_name(authors[i], trimmed(field(publisher, "name")), strict)
             if one.is_some() {
                 if found { names.push_str(", ") }
                 found = true
@@ -1014,7 +1022,7 @@ priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
                 let found = article_of(text)
                 if found.is_some() {
                     let article = found ?? std.json.Value.Null
-                    let ld = fields_of(d, article, authors_of(field(article, "author")), field(article, "publisher"))
+                    let ld = fields_of(d, article, authors_of(field(article, "author")), field(article, "publisher"), true)
                     ld.image = image_of(field(article, "image"), std.json.Value.Null)
                     ld.limits = limits
                     if !d.tune.compat && names_subject_only(d, ld.title) { ld.title = "" }
@@ -1040,7 +1048,7 @@ priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
         .Some(p) => {
             let author = deref_all(field(p.node, "author"), p.graph)
             let publisher = deref(field(p.node, "publisher"), p.graph)
-            let ld = fields_of(d, p.node, author, publisher)
+            let ld = fields_of(d, p.node, author, publisher, false)
             ld.image = image_of(field(p.node, "image"), p.graph)
             if string(field(field(p.node, "publisher"), "name")).is_none() {
                 ld.linked_site = ld.site_name.clone()

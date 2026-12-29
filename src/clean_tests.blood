@@ -548,6 +548,35 @@ test "links, dates, small print and custom elements that touch are separate word
     assert page_with(body, "", true).text.contains("NewsArtists x Food17 Julyat x Skirts470 x BlogCars")
 }
 
+test "a mark, a number's ending and a drop capital stay with the element they touch" {
+    let whole_ones: Vec<(str, str)> = [
+        ("“<time>Monday</time>”", "“Monday”"),
+        ("1914–<time>1918</time>", "1914–1918"),
+        ("L’<time>été</time>", "L’été"),
+        ("“<a name=\"n\"></a><a href=\"/k\">Link</a>”", "“Link”"),
+        ("<time>1990</time>s", "1990s"),
+        ("<time>1990</time>х годах", "1990х годах"),
+        ("<b>N</b><small>ATO</small>", "NATO"),
+        ("<span>O</span><small>nce upon</small>", "Once upon"),
+        ("เมื่อ<time>วันจันทร์</time>ที่", "เมื่อวันจันทร์ที่"),
+        ("wor<a name=\"q\"></a><a href=\"/k\">ld</a>", "world"),
+        ("un<b><kbd>do</kbd></b>", "undo"),
+        ("cafe\u{301}<input type=\"text\">bar", "cafe\u{301} bar"),
+    ]
+    for (body, want) in whole_ones {
+        assert page("<p>ZZ $body ZZ</p>").text.contains("ZZ $want ZZ")
+    }
+}
+
+test "emphasis before a link in emphasis is kept on both" {
+    let got = page("<p>x <strong><em>a</em></strong><em><strong><a href=\"/z\">b</a></strong></em>c</p>").markdown
+    assert got.contains("***a***[***b***](https://site.test/z)c")
+}
+
+test "a double break before a font in a paragraph starts a new one" {
+    assert page("<p>one<br><br><font>two words</font><br><br>three</p>").markdown.contains("one\n\ntwo words\n\nthree")
+}
+
 test "invisible markup inside a word takes no space" {
     for gap in ["<span hidden>null</span>", "<span style=\"display:none\">zz</span>", "<input type=\"hidden\">"] {
         let body = "<p>exam${gap}ple foo@exam${gap}ple.com super${gap}market</p>"
@@ -862,4 +891,9 @@ test "compat: an empty image address is not filled from another attribute" {
     let image = "<p>See <img src=\"\" data-src=\"/a.jpg\"> here.</p>"
     assert whole(image, false).contains("src=\"https://example.test/a.jpg\"")
     assert !whole(image, true).contains(" src=\"https://example.test/a.jpg\"")
+    // Without a page address it has nothing to name, and Readability fills it.
+    let o = bleedability.types.Options {}
+    o.tune.compat = true
+    let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
+    assert bleedability.extract.extract("<html><body><article>$text$image$text</article></body></html>", o).content.contains(" src=\"/a.jpg\"")
 }

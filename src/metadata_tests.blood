@@ -357,6 +357,13 @@ test "json-ld authors given as plain names are found, not in compat" {
     assert bleedability.extract.extract(page.replace("AUTHOR", "\"https://example.test/ann\""), o).byline == ""
     assert bleedability.extract.extract(page.replace("AUTHOR", "\"/authors/ann\""), o).byline == ""
     assert bleedability.extract.extract(page.replace("AUTHOR", "\"mailto:ann@example.test\""), o).byline == ""
+    for filler in ["null", "Undefined", "admin", "www.example.test/ann", "#ann", "<a>Ann Lee</a>"] {
+        assert bleedability.extract.extract(page.replace("AUTHOR", "\"$filler\""), o).byline == ""
+    }
+    let house = page.replace("AUTHOR", "\"Example News\",\"publisher\":{\"name\":\"Example News\"}")
+    assert bleedability.extract.extract(house, o).byline == ""
+    let signed = page.replace("<head>", "<head><meta name=\"author\" content=\"Jane Roe\">")
+    assert bleedability.extract.extract(signed.replace("AUTHOR", "\"Ann Lee\""), o).byline == "Jane Roe"
     o.tune.compat = true
     assert bleedability.extract.extract(page.replace("AUTHOR", "[\"Ann Lee\"]"), o).byline == ""
 }

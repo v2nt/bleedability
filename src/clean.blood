@@ -201,7 +201,7 @@ priv fn only_marks(d: bleedability.types.Doc, n: u32, dots: bool) -> bool {
 }
 
 /// A lower-case letter of Latin, Greek or Cyrillic.
-priv fn is_small(c: u32) -> bool {
+pub fn is_small(c: u32) -> bool {
     (c >= 97 && c <= 122) || (c >= 0xdf && c <= 0xff && c != 0xf7) || (c >= 0x3ac && c <= 0x3ce) || (c >= 0x430 && c <= 0x45f)
 }
 
@@ -238,14 +238,14 @@ priv fn beside(d: bleedability.types.Doc, n: u32, back: bool) -> u32 {
     0
 }
 
-/// Letters and digits in scripts that put spaces between words, raised digits (`m²`) included. Chinese,
+/// Letters and digits in scripts that put spaces between words, raised digits (`m²`) and combining accents included. Chinese,
 /// Japanese, Thai and punctuation are left alone.
-priv fn in_word(c: u32) -> bool {
+pub fn in_word(c: u32) -> bool {
     if c >= 0x531 {
         if c == 0x589 || c == 0x58a || c == 0x5be || c == 0x60c || c == 0x61b || c == 0x61f || c == 0x6d4 || c == 0x964 || c == 0x965 { return false }
         return c <= 0xdff || (c >= 0x10a0 && c <= 0x10ff) || (c >= 0x1e00 && c <= 0x1fff) || (c >= 0xac00 && c <= 0xd7a3)
     }
-    c == 0xb2 || c == 0xb3 || c == 0xb9 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xc0 && c <= 0x2af && c != 0xd7 && c != 0xf7) || (c >= 0x391 && c <= 0x481)
+    c == 0xb2 || c == 0xb3 || c == 0xb9 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xc0 && c <= 0x2af && c != 0xd7 && c != 0xf7) || (c >= 0x300 && c <= 0x36f) || (c >= 0x391 && c <= 0x487) || (c >= 0x48a && c <= 0x52f)
 }
 
 /// Before `n` is taken out: leaves a space when it is all that parts two words.
@@ -281,9 +281,9 @@ priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
         // A trailing run inside inline markup separates its text from the next sibling.
         // Replacing it with an empty paragraph would remove the break altogether.
         if !d.tune.compat && next == bleedability.types.NONE && bleedability.arena.is_any(d, bleedability.arena.parent(d, br), RUNNING) { continue }
-        // So would one before a `font`, which Readability does not count as text. Only in a `div` do
-        // the parts beside it get paragraphs of their own.
-        if !d.tune.compat && next != bleedability.types.NONE && bleedability.arena.is_tag(d, next, "font") && !bleedability.arena.is_tag(d, bleedability.arena.parent(d, br), "div") { continue }
+        // So would one before a `font`, which Readability does not count as text. Only in a `div`,
+        // or a `p` that becomes one, do the parts beside it get paragraphs of their own.
+        if !d.tune.compat && next != bleedability.types.NONE && bleedability.arena.is_tag(d, next, "font") && !bleedability.arena.is_any(d, bleedability.arena.parent(d, br), "|div|p|") { continue }
         let p = bleedability.arena.new_element(mut d, "p")
         bleedability.arena.replace(mut d, br, p)
         next = bleedability.arena.next_sibling(d, p)
@@ -496,8 +496,8 @@ priv fn fix_lazy_images(mut d: bleedability.types.Doc, root: u32) {
                 .None => {}
             }
             let srcset: view str = bleedability.arena.attr(d, elem, "srcset")
-            // In Readability an empty `src` counts as one, since the browser reads it as the page's own address.
-            let has_src = if d.tune.compat { bleedability.arena.has_attr(d, elem, "src") } else { bleedability.arena.attr(d, elem, "src") != "" }
+            // In Readability an empty `src` counts as one, since the browser reads it as the page's own address, if it has one.
+            let has_src = bleedability.arena.attr(d, elem, "src") != "" || (d.tune.compat && !d.base.is_empty() && bleedability.arena.has_attr(d, elem, "src"))
             if (has_src || (srcset != "" && srcset != "null")) && !bleedability.heuristics.lower(bleedability.arena.attr(d, elem, "class")).contains("lazy") { continue }
         }
         let j: u64 = 0

@@ -344,7 +344,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Each shadow host fills only its own slots | default | `each shadow host fills its own slots` |
 | A `<base>` in a shadow tree does not change the page's addresses | default | `a base in a shadow tree is not the page's` |
 | JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
-| JSON-LD authors given as plain names, not as objects, make the byline | default | `json-ld authors given as plain names are found, not in compat` |
+| JSON-LD authors given as plain names, not as objects, make the byline when the page has no `<meta>` author; addresses, fillers such as `null` and the publisher's name do not | default | `json-ld authors given as plain names are found, not in compat` |
 | A frame written into the page with `srcdoc` leaves no empty `<iframe>` once `srcdoc` is removed | default | `a frame written into the page itself does not leave an empty frame` |
 | Words stay apart where an icon, a control or a hidden element between them was dropped | default | `words of any spaced script stay apart where an icon or control was` |
 | A mark that divides one word (a soft break or a syllable mark) leaves no space behind | default | `a mark that divides one word leaves no space, and a separator does` |

@@ -73,6 +73,8 @@ priv struct Writer {
     pictured: bool = false
     /// The last word ended in a script that puts no spaces between words, as in `2年`.
     unspaced: bool = false
+    /// The last word written ends in a digit.
+    numbered: bool = false
     /// The last word written ended in a letter or digit, whatever markers have closed since.
     lettered: bool = false
     /// Closers written before another marker, and where they end: what follows them is not known yet.
@@ -465,7 +467,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
         "a" => {
             // Two links that touch are two things, unless they are halves of one.
             let prev = bleedability.arena.prev_sibling(d, n)
-            if !d.tune.compat && prev != bleedability.types.NONE && bleedability.arena.is_tag(d, prev, "a") && bleedability.arena.attr(d, prev, "href") != bleedability.arena.attr(d, n, "href") { w.pictured = true }
+            if !d.tune.compat && prev != bleedability.types.NONE && bleedability.arena.is_tag(d, prev, "a") && bleedability.arena.attr(d, prev, "href") != "" && bleedability.arena.attr(d, prev, "href") != bleedability.arena.attr(d, n, "href") { w.pictured = true }
             let url = target(w, d, n)
             if url.len() > 0 && !w.plain {
                 let title = title_of(bleedability.arena.attr(d, n, "title"))
@@ -476,7 +478,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
         "code" | "kbd" | "samp" | "tt" => {
             // Keys side by side are drawn apart; `<kbd>F</kbd>ile` is one word.
             if tag == "kbd" && !d.tune.compat {
-                let prev = bleedability.arena.prev_sibling(d, n)
+                let prev = before_part(d, n)
                 if (prev == bleedability.types.NONE || bleedability.arena.is_element(d, prev)) && w.lettered && !w.bol && !w.br && w.want == 0 { w.space = true }
             }
             if !w.plain && has_text(d, n) {
@@ -497,11 +499,12 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             let prev = bleedability.arena.prev_element(d, n)
             if prev != bleedability.types.NONE && bleedability.arena.next_sibling(d, prev) == n && bleedability.arena.tag_of(d, prev) == tag { w.space = true }
         },
-        // A date is a word of its own; small print beside another element is a note to it.
+        // A date is a word of its own; small print beside another element is a note to it, but a single letter
+        // before it starts its word.
         "time" if !d.tune.compat => w.pictured = true,
         "small" if !d.tune.compat => {
             let prev = bleedability.arena.prev_sibling(d, n)
-            if prev != bleedability.types.NONE && bleedability.arena.is_element(d, prev) && !is_ordinal(short_text(d, n, true)) { w.pictured = true }
+            if prev != bleedability.types.NONE && bleedability.arena.is_element(d, prev) && !is_ordinal(short_text(d, n, true)) && !is_letter(short_text(d, prev, true)) { w.pictured = true }
         },
         "img" => {
             let before = w.out.len()
@@ -578,7 +581,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             if w.oneline == 0 { pop_frame(mut w) }
         },
         "code" => w.coded = true,
-        "time" if !d.tune.compat => w.pictured = true,
+        "time" if !d.tune.compat => w.pictured = !w.numbered || !ends_number(d, n),
         _ if is_part(d, n, tag, false) => w.pictured = true,
         "rt" => {
             if !bleedability.arena.text_content(d, n).is_empty() {
@@ -1535,6 +1538,7 @@ priv fn is_part(d: bleedability.types.Doc, n: u32, tag: str, back: bool) -> bool
 /// round: `</em></strong><em><strong>` would write six stars in a row, which no reader takes apart.
 priv fn goes_on(mut w: Writer, d: bleedability.types.Doc, n: u32, kind: u8, other: u8) -> bool {
     if d.tune.compat || w.plain || w.marks.len() < 2 { return false }
+    if starts_linked(d, n) { return false }
     let top = w.marks.len() - 1
     if w.marks[top].kind != kind || w.marks[top - 1].kind != other || !w.marks[top].closing || !w.marks[top - 1].closing { return false }
     for j in 0..top - 1 {
@@ -1892,11 +1896,11 @@ priv fn words(mut w: Writer, s: str) {
 priv fn word(mut w: Writer, s: str, last: bool) {
     if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
-    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && spaced_script(s.byte(0)) && !(w.unspaced && s.byte(0) >= 48 && s.byte(0) <= 57) { w.space = true }
-    w.lettered = s.len() > 0 && is_alnum(s.byte(s.len() - 1))
-    let lead = s.len()
-    while lead > 0 && s.byte(lead - 1) >= 128 && s.byte(lead - 1) < 192 { lead -= 1 }
-    w.unspaced = lead > 0 && ((s.byte(lead - 1) >= 227 && s.byte(lead - 1) <= 233) || s.byte(lead - 1) == 239)
+    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && bleedability.clean.in_word(first_char(s)) && !(w.unspaced && s.byte(0) >= 48 && s.byte(0) <= 57) { w.space = true }
+    let end_char = last_char(s)
+    w.numbered = end_char >= 48 && end_char <= 57
+    w.unspaced = (end_char >= 0x3040 && end_char <= 0x30ff) || (end_char >= 0x3400 && end_char <= 0x9fff)
+    w.lettered = w.unspaced || bleedability.clean.in_word(end_char)
     if w.plain {
         raw(mut w, s)
         return
@@ -1952,8 +1956,54 @@ priv fn address_end(s: str) -> u64 {
 
 /// Whether `c` starts a letter or digit of a script that puts spaces between words: not Latin-1
 /// signs, general punctuation, kana or ideographs.
-priv fn spaced_script(c: u8) -> bool {
-    is_alnum(c) && c != 194 && (c < 226 || c > 233)
+priv fn first_char(s: str) -> u32 {
+    for ch in s.chars() { return ch + 0 }
+    0
+}
+
+priv fn last_char(s: str) -> u32 {
+    if s.is_empty() { return 0 }
+    let i = s.len() - 1
+    while i > 0 && (s.byte(i) & 192) == 128 { i -= 1 }
+    first_char(s[i..s.len()])
+}
+
+/// One letter or digit and nothing else.
+priv fn is_letter(s: str) -> bool {
+    let t: view str = s.trim()
+    let c = first_char(t)
+    t.len() <= 4 && bleedability.clean.in_word(c) && last_char(t) == c && t.char_count() == 1
+}
+
+/// Whether small letters touch the end of `n`, as in `<time>1990</time>s`.
+priv fn ends_number(d: bleedability.types.Doc, n: u32) -> bool {
+    let next = bleedability.arena.next_sibling(d, n)
+    if next == bleedability.types.NONE || !bleedability.arena.is_text(d, next) { return false }
+    let t: view str = d.nodes[next.to_u64()].text
+    bleedability.clean.is_small(first_char(t))
+}
+
+/// What stands before `n` on its line: before the inline elements it opens, too.
+priv fn before_part(d: bleedability.types.Doc, n: u32) -> u32 {
+    let c = n
+    for _ in 0..8 {
+        let prev = bleedability.arena.prev_sibling(d, c)
+        if prev != bleedability.types.NONE { return prev }
+        c = bleedability.arena.parent(d, c)
+        if c == bleedability.types.NONE || !bleedability.heuristics.is_phrasing(d, c) { break }
+    }
+    bleedability.types.NONE
+}
+
+/// Whether the first thing in `n` is a link, whose bracket parts the stars on both sides of it.
+priv fn starts_linked(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    for _ in 0..8 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_element(d, c) { return false }
+        if bleedability.arena.is_tag(d, c, "a") { return true }
+        c = bleedability.arena.first_child(d, c)
+    }
+    false
 }
 
 priv fn is_alnum(c: u8) -> bool {
