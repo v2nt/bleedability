@@ -99,12 +99,17 @@ priv fn holds(t: [u8], word: [u8]) -> bool {
 /// `names` without the words that only contain the name of page furniture: a commentary is no comment, and
 /// "unrelated" is not related.
 pub fn whole_words(names: str) -> str {
-    if !has_any(names, "ommentar|ommentat|nrelated|rrelated|utopagerize|utoPagerize|-promoted|_promoted") { return names.clone() }
+    if !has_one_case(names, ["commentar", "commentat", "nrelated", "rrelated", "autopagerize", "-promoted", "_promoted"]) { return names.clone() }
     let low = lower(names)
     // Blogs mark their main column "autopagerize_page_element" for scripts that load the next page.
     low = low.replace("autopagerize", "words")
-    // Drupal marks each post that may stand on its front page "node-promoted": that is no promotion.
-    for word in ["node--promoted", "node-promoted", "node_promoted"] { low = low.replace(word, "node") }
+    // Drupal marks each post that may stand on its front page "node-promoted": that is no promotion. A longer
+    // name, such as "node-promoted-content", is one.
+    if low.contains("promoted") {
+        low = "$low "
+        for word in ["node--promoted ", "node-promoted ", "node_promoted "] { low = low.replace(word, "node ") }
+        low = low.trim()
+    }
     for word in ["commentary", "commentaries", "commentator", "unrelated", "correlated", "interrelated"] { low = low.replace(word, "words") }
     low
 }
