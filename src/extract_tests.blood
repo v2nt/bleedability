@@ -1388,6 +1388,24 @@ test "a list marked as a post keeps its entries below a long introduction" {
     assert a.text_content.contains("Mixer number 7")
 }
 
+test "the introduction of a list stays, above or below its entries" {
+    let intro = "<div class=\"text\"><p>INTRODUCED here. ${sentence()}${sentence()}</p></div>"
+    let above = run("<html><head><title>Mixers</title></head><body><div class=\"collection-banner\"><h1>Mixers</h1>$intro</div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert above.text_content.contains("INTRODUCED")
+    assert above.text_content.contains("Mixer number 7")
+    let below = run("<html><head><title>Mixers</title></head><body><div class=\"list\">${eight_cards()}</div><div class=\"collection-header\">$intro</div></body></html>")
+    assert below.text_content.contains("Mixer number 7")
+    assert below.text_content.contains("INTRODUCED")
+}
+
+test "links and forms in the banner of a list are no introduction" {
+    let links = run("<html><head><title>Mixers</title></head><body><div class=\"collection-banner\"><ul><li><a href=\"/a\">LINKED ${sentence()}${sentence()}</a></li></ul></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert links.text_content.contains("Mixer number 7")
+    assert !links.text_content.contains("LINKED")
+    let form = run("<html><head><title>Mixers</title></head><body><div class=\"collection-banner\"><form><p>ASKED ${sentence()}${sentence()}</p><input name=\"q\"></form></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert !form.text_content.contains("ASKED")
+}
+
 test "a main column marked for automatic paging is not taken for a pager" {
     let told = "<p>PAGED 0. ${sentence()}${sentence()}</p><p>PAGED 1. ${sentence()}${sentence()}</p>"
     let a = run("<html><head><title>Mixers</title></head><body><div class=\"autopagerize_page_element\">$told</div><div class=\"list\">${eight_cards()}</div></body></html>")

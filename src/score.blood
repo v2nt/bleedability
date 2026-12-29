@@ -21,7 +21,7 @@ pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     let titled = bleedability.types.NONE
     let lost: u64 = 0
     let dropped: u64 = 0
-    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost, mut dropped)
+    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost, mut dropped, mut [])
     found
 }
 
@@ -201,7 +201,8 @@ priv fn is_plain_cell(d: bleedability.types.Doc, n: u32) -> bool {
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
 /// that is mostly prose, or has enough of it to stand alone, has no such rows, only related posts. `holder` is
 /// where `article` came from: a post whose blocks were merged into `article` is still a post.
-priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) {
+/// Returns the first block of rows that stays, or NONE.
+priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) -> u32 {
     // At least three of five entries must have links. Avoid allocating per-node
     // counters for plain prose and for large pages of unlinked markup.
     let links: u64 = 0
@@ -213,12 +214,12 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
         }
         item = bleedability.arena.next_in(d, article, item)
     }
-    if links < 3 { return }
+    if links < 3 { return bleedability.types.NONE }
     let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
     let all = text[article.to_u64()]
-    if all < 300 { return }
+    if all < 300 { return bleedability.types.NONE }
     let post = in_post(d, text, article)
-    if post && long[article.to_u64()] * 2 >= all { return }
+    if post && long[article.to_u64()] * 2 >= all { return bleedability.types.NONE }
     let most: u64 = if post { 600 } else { 1000 }
     let rows: Vec<u32> = []
     let held: u64 = 0
@@ -259,11 +260,11 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
         n = if mine > 0 || text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
     }
     if open != bleedability.types.NONE { told = most_of(told, text[open.to_u64()], held - open_held) }
-    if held * 2 < all || beside * 4 >= held { return }
+    if held * 2 < all || beside * 4 >= held { return bleedability.types.NONE }
     // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post,
     // so it is measured against the text outside them. Up to three blocks
     // of text next to far longer rows only introduce them.
-    if beside >= 500 && (parts > 3 || beside * 6 >= held) && (post || told * 2 >= all - held || from_post(d, holder)) { return }
+    if beside >= 500 && (parts > 3 || beside * 6 >= held) && (post || told * 2 >= all - held || from_post(d, holder)) { return bleedability.types.NONE }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
@@ -275,6 +276,77 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
             if text[n.to_u64()] > 0 && bleedability.arena.is_any(d, n, "|div|ul|table|section|li|") { mark_kept(mut d, n) }
             n = if text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, rows[i], n) } else { bleedability.arena.next_in(d, rows[i], n) }
         }
+    }
+    rows[0]
+}
+
+/// The smallest block of `top`, a block about to go because its class or id says "header" or "banner", that
+/// holds its running text, or NONE. Shops and archives introduce a list in such a block above it.
+priv fn introduction(d: bleedability.types.Doc, top: u32, names: str) -> u32 {
+    let rest = bleedability.heuristics.lower(names).replace("header", " ").replace("banner", " ")
+    if bleedability.heuristics.is_unlikely(rest) || bleedability.heuristics.has_any(rest, NOT_INTRODUCTION) { return bleedability.types.NONE }
+    let found = bleedability.types.NONE
+    let first = ""
+    let n = bleedability.arena.next_in(d, top, top)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && (bleedability.arena.is_any(d, n, "|a|button|form|nav|dialog|script|style|select|template|noscript|") || !bleedability.heuristics.is_visible(d, n) || named(d, n, NOT_INTRODUCTION)) {
+            n = bleedability.arena.next_skip(d, top, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.len() >= 100 {
+            let text = bleedability.arena.normalize(d.nodes[n.to_u64()].text)
+            if bleedability.arena.js_len(text) >= 100 {
+                let up = bleedability.arena.parent(d, n)
+                if found == bleedability.types.NONE || text.starts_with(first) {
+                    // A shortened copy often stands before the whole text.
+                    found = up
+                    first = js_prefix(text, 60)
+                } else {
+                    while found != top && !within(d, up, found) { found = bleedability.arena.parent(d, found) }
+                }
+            }
+        }
+        n = bleedability.arena.next_in(d, top, n)
+    }
+    while found != bleedability.types.NONE && found != top && bleedability.arena.is_any(d, found, "|span|strong|b|em|i|font|") { found = bleedability.arena.parent(d, found) }
+    if found == bleedability.types.NONE || bleedability.heuristics.link_density(d, found) >= 0.2 { bleedability.types.NONE } else { found }
+}
+
+priv const NOT_INTRODUCTION: str = "cookie|consent|promo|newsletter|subscri|modal|popup|nav|menu|announce|advert|-ad|author|profile|login"
+
+/// The first `count` characters of `s`.
+priv fn js_prefix(s: str, count: u64) -> str {
+    let at: u64 = 0
+    let seen: u64 = 0
+    for c in s.chars() {
+        if seen == count { break }
+        seen += 1
+        at += if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    }
+    s[0..at].clone()
+}
+
+/// Puts the introductions of `rows` back into `article`: at its start, or at its end when they stood below the
+/// rows. Each comes with the number of elements of `scored` that were found before it.
+priv fn put_introductions(mut d: bleedability.types.Doc, article: u32, rows: u32, scored: Vec<u32>, intros: Vec<(u32, u64)>) {
+    let inside: Vec<bool> = Vec.filled(d.nodes.len(), false)
+    let n = rows
+    while n != bleedability.types.NONE {
+        inside[n.to_u64()] = true
+        n = bleedability.arena.next_in(d, rows, n)
+    }
+    let start: u64 = 0
+    while start < scored.len() && !inside[scored[start].to_u64()] { start += 1 }
+    let next = bleedability.arena.first_child(d, article)
+    for i in 0..intros.len() {
+        let (block, before) = intros[i]
+        n = block
+        while n != bleedability.types.NONE {
+            if bleedability.arena.is_any(d, n, "|div|section|") { mark_kept(mut d, n) }
+            n = bleedability.arena.next_in(d, block, n)
+        }
+        bleedability.arena.detach(mut d, block)
+        if next == bleedability.types.NONE || before > start { bleedability.arena.append(mut d, article, block) } else { bleedability.arena.insert_before(mut d, article, block, next) }
     }
 }
 
@@ -568,7 +640,8 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         if thread == bleedability.types.NONE { put_back(mut d, gone) }
     }
     let lost: u64 = 0
-    let to_score = select(mut d, f, title, mut found, mut titled, mut lost, mut dropped)
+    let intros: Vec<(u32, u64)> = []
+    let to_score = select(mut d, f, title, mut found, mut titled, mut lost, mut dropped, mut intros)
     // Comments that stand apart are kept out of the search for the article and added after it.
     let remarks = bleedability.types.NONE
     if apart && within(d, thread, page) {
@@ -650,7 +723,10 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && (dropped < 500 || dropped * 4 < bleedability.heuristics.inner_len(d, article)) { keep_rows(mut d, f, article, holder) }
+    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && (dropped < 500 || dropped * 4 < bleedability.heuristics.inner_len(d, article)) {
+        let rows = keep_rows(mut d, f, article, holder)
+        if rows != bleedability.types.NONE && !intros.is_empty() { put_introductions(mut d, article, rows, to_score, intros) }
+    }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
@@ -1091,7 +1167,7 @@ priv fn alnum(s: str) -> str {
 
 /// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score. `lost` counts the text
 /// of dropped blocks that may be the main column (see `column_prose`).
-priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64, mut dropped: u64) -> Vec<u32> {
+priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64, mut dropped: u64, mut intros: Vec<(u32, u64)>) -> Vec<u32> {
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
@@ -1184,6 +1260,10 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     }
                     if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
                     if !kept { dropped += bleedability.clean.prose_len(d, node) }
+                    if !kept && intros.len() < 4 && bleedability.heuristics.has_any(match_string, "eader|anner") {
+                        let block = introduction(d, node, match_string)
+                        if block != bleedability.types.NONE { intros.push((block, out.len())) }
+                    }
                 }
             }
             if (unlikely && !kept) || role {
