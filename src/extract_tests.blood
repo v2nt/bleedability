@@ -1387,3 +1387,19 @@ test "a list marked as a post keeps its entries below a long introduction" {
     assert a.text_content.contains("INTRODUCED 7")
     assert a.text_content.contains("Mixer number 7")
 }
+
+test "a main column marked for automatic paging is not taken for a pager" {
+    let told = "<p>PAGED 0. ${sentence()}${sentence()}</p><p>PAGED 1. ${sentence()}${sentence()}</p>"
+    let a = run("<html><head><title>Mixers</title></head><body><div class=\"autopagerize_page_element\">$told</div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert a.text_content.contains("PAGED 1")
+}
+
+test "a part of the text that Drupal marks as promoted is no promotion" {
+    let line = "We take the part out and clean it and then we test it and put it back in the car. "
+    let told = ""
+    for i in 0..5 { told = "${told}<p>$line$line</p>" }
+    for name in ["node-promoted", "node_promoted", "node--promoted"] {
+        let a = run("<html><head><title>Repairs</title></head><body><div class=\"wrapper\"><p>$line$line</p><div class=\"node $name\"><h2>Steps</h2><p>STEP 0 $line$line</p><p>STEP 1 $line$line</p><p>STEP 2 $line$line</p></div>$told</div></body></html>")
+        assert a.text_content.contains("STEP 2")
+    }
+}

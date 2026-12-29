@@ -924,7 +924,8 @@ priv fn nameless(d: bleedability.types.Doc, n: u32) -> bool {
 
 priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
     if nameless(d, n) { return false }
-    bleedability.heuristics.has_any(bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}"), words)
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    bleedability.heuristics.has_any(if d.tune.compat { names } else { bleedability.heuristics.whole_words(names) }, words)
 }
 
 /// Whether `n` holds a real article body: an `article` or `itemprop=articleBody` with much unlinked text.
