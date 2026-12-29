@@ -224,6 +224,7 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     let held: u64 = 0
     // The unlinked text of the paragraphs outside the rows, however short each one is.
     let beside: u64 = 0
+    let parts: u64 = 0
     // Where the paragraph that was counted last ends: what is nested in it must not count again.
     let inside = false
     let end = bleedability.types.NONE
@@ -246,6 +247,7 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
             held += mine
         } else if !inside && (bleedability.arena.is_any(d, n, "|p|li|blockquote|h1|h2|h3|h4|h5|h6|") || is_plain_cell(d, n)) && (text[n.to_u64()] - plain[n.to_u64()]) * 4 < text[n.to_u64()] {
             beside += plain[n.to_u64()]
+            parts += 1
             inside = true
             end = bleedability.arena.next_skip(d, article, n)
         }
@@ -259,8 +261,9 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     if open != bleedability.types.NONE { told = most_of(told, text[open.to_u64()], held - open_held) }
     if held * 2 < all || beside * 4 >= held { return }
     // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post,
-    // so it is measured against the text outside them. Next to far longer rows the text only introduces them.
-    if beside >= 500 && beside * 6 >= held && (post || told * 2 >= all - held || from_post(d, holder)) { return }
+    // so it is measured against the text outside them. Up to three blocks
+    // of text next to far longer rows only introduce them.
+    if beside >= 500 && (parts > 3 || beside * 6 >= held) && (post || told * 2 >= all - held || from_post(d, holder)) { return }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
