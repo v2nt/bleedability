@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="408" viewBox="0 0 760 408" role="img" aria-label="Median HTML extraction time on 130 Mozilla fixtures in a single stream">
+  <title>Median HTML extraction time on 130 Mozilla fixtures in a single stream</title>
+  <rect x="0" y="0" width="760" height="408" fill="#f4f7fb"/>
+  <rect x="0" y="0" width="760" height="4" fill="#c52b30"/>
+  <text x="24" y="43" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="24" font-weight="700" text-anchor="start">HTML extraction</text>
+  <text x="736" y="42" fill="#4e5359" font-family="Cascadia Mono, Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">Median time · lower is better</text>
+  <rect x="24" y="61" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="92" fill="#c52b30" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="700" text-anchor="start">bleedability</text>
+  <rect x="293" y="79" width="12.09" height="12" fill="#c52b30"/>
+  <text x="736" y="92" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">370 ms</text>
+  <rect x="24" y="109" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="140" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">bleedability --compat</text>
+  <rect x="293" y="127" width="8.34" height="12" fill="#73787f"/>
+  <text x="736" y="140" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">255 ms</text>
+  <rect x="24" y="157" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="188" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">dom_smoothie</text>
+  <rect x="293" y="175" width="13.96" height="12" fill="#73787f"/>
+  <text x="736" y="188" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">427 ms</text>
+  <rect x="24" y="205" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="236" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">rs-trafilatura</text>
+  <rect x="293" y="223" width="65.18" height="12" fill="#73787f"/>
+  <text x="736" y="236" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">1994 ms</text>
+  <rect x="24" y="253" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="284" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Readability + linkedom</text>
+  <rect x="293" y="271" width="70.96" height="12" fill="#73787f"/>
+  <text x="736" y="284" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">2171 ms</text>
+  <rect x="24" y="301" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="332" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Defuddle + linkedom</text>
+  <rect x="293" y="319" width="314.77" height="12" fill="#73787f"/>
+  <text x="736" y="332" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">9630 ms</text>
+  <rect x="24" y="349" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="380" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="20" font-weight="400" text-anchor="start">Readability + jsdom</text>
+  <rect x="293" y="367" width="320.00" height="12" fill="#73787f"/>
+  <text x="736" y="380" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="400" text-anchor="end">9790 ms</text>
+</svg>

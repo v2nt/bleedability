@@ -1,6 +1,19 @@
 # Contributing
 
-Thank you for helping improve bleedability.
+Everyone can report a broken page, improve the docs or send a fix. For a new feature, open an issue first so we can agree on scope before you spend time implementing it. Report [security concerns](SECURITY.md) privately.
+
+## Review and vouches
+
+Open a focused PR against `main`. Describe what changes, link any issue, and show the commands you ran and what remains unverified. A minimal HTML example and the output before and after are especially helpful. Resolve review threads before merging.
+
+| Label | Meaning |
+|---|---|
+| `role:owner` | The repository owner opened this issue or PR. |
+| `role:contributor` | Another account opened it. |
+| `vouch:trusted` | The author is the owner or has an owner-reviewed vouch. |
+| `vouch:unvouched` | The owner has yet to vouch for this author. First contributions are welcome. |
+
+The owner reviews outside changes, including work from vouched contributors. A vouch recognizes a track record of careful contributions. It grants no write access, CI permissions or exemption from review. Labels describe the author of an issue or PR. They never authorize a merge or a release. See [maintainer instructions](docs/maintainers.md) to grant or revoke a vouch.
 
 ## Prerequisites
 
@@ -10,6 +23,7 @@ Thank you for helping improve bleedability.
 Install JS test dependencies once:
 
 ```sh
+blood pkg fetch
 npm ci --prefix tests/oracle
 npm ci --prefix tests/markdown
 ```
@@ -36,7 +50,11 @@ Full gate before opening or updating a PR (replace `dist/bleedability` with `dis
 
 ```sh
 bash scripts/gate.sh dist/bleedability full
+node --test .github/trust/labels.test.mjs
+node scripts/graphics.mjs --check
 ```
+
+Use Git Bash on Windows. The [full gate](scripts/gate.sh) ends in `GATE PASS` after unit, fuzz, parity, mutation, CLI, character set, comment, hostile input and Markdown checks. Use `quick` during development to skip fuzz, mutation and Markdown. For chart or logo changes follow the [design guide](DESIGN.md).
 
 ## Reporting broken pages
 

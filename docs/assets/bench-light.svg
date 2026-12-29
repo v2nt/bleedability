@@ -1,72 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 426" width="760" height="426" role="img" aria-label="Benchmark chart: bleedability vs Node + jsdom (light)">
-  <!-- Exact Blood pkg/ui/tokens/theme.blood LIGHT_TONES / LIGHT_INKS, 0px radius -->
-  <rect x="0.5" y="0.5" width="759" height="425" fill="#f4f7fb" stroke="#d4dbe5"/>
-  <rect x="0" y="0" width="760" height="3" fill="#c52b30"/>
-
-  <text x="32" y="40" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI Variable Display', Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="0.3">BLEEDABILITY VS. NODE + JSDOM</text>
-  <rect x="526" y="30" width="12" height="4" fill="#c52b30"/>
-  <text x="545" y="36" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11">bleedability</text>
-  <rect x="642" y="30" width="12" height="4" fill="#9aa3af"/>
-  <text x="661" y="36" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11">node+jsdom</text>
-
-  <line x1="32" y1="56" x2="728" y2="56" stroke="#d4dbe5"/>
-
-  <text x="32" y="82" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="10.5" letter-spacing="1">TIME (MEDIAN) &#8212; NORMALIZED PER ROW TO NODE (100%)</text>
-
-  <!-- Row 1: 244 KB fresh (20.50 / 873.68 = 2.35% -> 7.5px on 320px) -->
-  <text x="32" y="114" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="12">244 KB page, fresh</text>
-  <rect x="228" y="102" width="320" height="4" fill="#e2e7ed"/>
-  <rect x="228" y="102" width="7.5" height="4" fill="#c52b30"/>
-  <rect x="228" y="111" width="320" height="4" fill="#9aa3af"/>
-  <text x="676" y="113" text-anchor="end" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11"><tspan fill="#1e2227" font-weight="700">17.1ms</tspan> / 735ms</text>
-  <text x="728" y="114" text-anchor="end" fill="#c52b30" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">43&#215;</text>
-  <line x1="32" y1="130" x2="728" y2="130" stroke="#e2e7ed"/>
-
-  <!-- Row 2: 15 KB fresh (7.72 / 615.90 = 1.25% -> 4.0px) -->
-  <text x="32" y="156" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="12">15 KB article, fresh</text>
-  <rect x="228" y="144" width="320" height="4" fill="#e2e7ed"/>
-  <rect x="228" y="144" width="4" height="4" fill="#c52b30"/>
-  <rect x="228" y="153" width="320" height="4" fill="#9aa3af"/>
-  <text x="676" y="155" text-anchor="end" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11"><tspan fill="#1e2227" font-weight="700">6.5ms</tspan> / 518ms</text>
-  <text x="728" y="156" text-anchor="end" fill="#c52b30" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">79&#215;</text>
-  <line x1="32" y1="172" x2="728" y2="172" stroke="#e2e7ed"/>
-
-  <!-- Row 3: 756 B fresh (6.95 / 623.81 = 1.11% -> 3.6px) -->
-  <text x="32" y="198" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="12">756 B article, fresh</text>
-  <rect x="228" y="186" width="320" height="4" fill="#e2e7ed"/>
-  <rect x="228" y="186" width="4" height="4" fill="#c52b30"/>
-  <rect x="228" y="195" width="320" height="4" fill="#9aa3af"/>
-  <text x="676" y="197" text-anchor="end" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11"><tspan fill="#1e2227" font-weight="700">6.1ms</tspan> / 499ms</text>
-  <text x="728" y="198" text-anchor="end" fill="#c52b30" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">81&#215;</text>
-  <line x1="32" y1="214" x2="728" y2="214" stroke="#e2e7ed"/>
-
-  <!-- Row 4: 130 pages, 1 process (998.77 / 10997.35 = 9.08% -> 29.1px) -->
-  <text x="32" y="240" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="12">130 pages, 1 process</text>
-  <rect x="228" y="228" width="320" height="4" fill="#e2e7ed"/>
-  <rect x="228" y="228" width="8.8" height="4" fill="#c52b30"/>
-  <rect x="228" y="237" width="320" height="4" fill="#9aa3af"/>
-  <text x="676" y="239" text-anchor="end" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11"><tspan fill="#1e2227" font-weight="700">0.26s</tspan> / 9.6s</text>
-  <text x="728" y="240" text-anchor="end" fill="#c52b30" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">36&#215;</text>
-
-  <text x="32" y="278" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="10.5" letter-spacing="1">PEAK RESIDENT MEMORY &#8212; LOWER IS BETTER</text>
-
-  <!-- Row 5: Peak mem 244 KB (7304 / 157140 = 4.65% -> 14.9px) -->
-  <text x="32" y="310" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="12">244 KB page</text>
-  <rect x="228" y="298" width="320" height="4" fill="#e2e7ed"/>
-  <rect x="228" y="298" width="15.7" height="4" fill="#c52b30"/>
-  <rect x="228" y="307" width="320" height="4" fill="#9aa3af"/>
-  <text x="676" y="309" text-anchor="end" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11"><tspan fill="#1e2227" font-weight="700">7.4M</tspan> / 152M</text>
-  <text x="728" y="310" text-anchor="end" fill="#c52b30" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">20&#215;</text>
-  <line x1="32" y1="326" x2="728" y2="326" stroke="#e2e7ed"/>
-
-  <!-- Row 6: Peak mem 130-page batch (16824 / 1342508 = 1.25% -> 4.0px) -->
-  <text x="32" y="352" fill="#1e2227" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="12">130-page batch</text>
-  <rect x="228" y="340" width="320" height="4" fill="#e2e7ed"/>
-  <rect x="228" y="340" width="6.7" height="4" fill="#c52b30"/>
-  <rect x="228" y="349" width="320" height="4" fill="#9aa3af"/>
-  <text x="676" y="351" text-anchor="end" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="11"><tspan fill="#1e2227" font-weight="700">27M</tspan> / 1,267M</text>
-  <text x="728" y="352" text-anchor="end" fill="#c52b30" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">48&#215;</text>
-
-  <line x1="32" y1="382" x2="728" y2="382" stroke="#d4dbe5"/>
-  <text x="32" y="406" fill="#4e5359" font-family="'JetBrainsMono NF', 'Cascadia Mono', ui-monospace, Consolas, monospace" font-size="10.5">Windows 11 &#183; i7-11800H &#183; 32 GiB RAM &#183; Node v26.15.1 &#183; plain text &#183; default mode</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="366" viewBox="0 0 760 366" role="img" aria-label="bleedability compared with Mozilla Readability on Node.js with jsdom">
+  <title>bleedability compared with Mozilla Readability on Node.js with jsdom</title>
+  <rect x="0" y="0" width="760" height="366" fill="#f4f7fb"/>
+  <rect x="0" y="0" width="760" height="4" fill="#c52b30"/>
+  <text x="24" y="40" fill="#4e5359" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="17" font-weight="400" text-anchor="start">Plain text · Windows 11</text>
+  <text x="411" y="40" fill="#c52b30" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="18" font-weight="700" text-anchor="end">bleedability</text>
+  <text x="631" y="40" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="18" font-weight="700" text-anchor="end">Readability + jsdom</text>
+  <text x="735" y="40" fill="#4e5359" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="16" font-weight="400" text-anchor="end">Ratio</text>
+  <rect x="24" y="58" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="88" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="18" font-weight="400" text-anchor="start">244 KB · fresh process</text>
+  <text x="411" y="88" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">17.14 ms</text>
+  <text x="631" y="88" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="19" font-weight="400" text-anchor="end">734.72 ms</text>
+  <text x="735" y="88" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="24" font-weight="700" text-anchor="end">43×</text>
+  <rect x="24" y="99" width="16.61" height="5" fill="#c52b30"/>
+  <rect x="24" y="108" width="712" height="3" fill="#73787f"/>
+  <rect x="24" y="126" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="156" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="18" font-weight="400" text-anchor="start">15 KiB · warm stream</text>
+  <text x="411" y="156" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">0.37 ms</text>
+  <text x="631" y="156" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="19" font-weight="400" text-anchor="end">6.40 ms</text>
+  <text x="735" y="156" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="24" font-weight="700" text-anchor="end">17×</text>
+  <rect x="24" y="167" width="41.16" height="5" fill="#c52b30"/>
+  <rect x="24" y="176" width="712" height="3" fill="#73787f"/>
+  <rect x="24" y="194" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="224" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="18" font-weight="400" text-anchor="start">130 pages · repeat run</text>
+  <text x="411" y="224" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">264 ms</text>
+  <text x="631" y="224" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="19" font-weight="400" text-anchor="end">9624 ms</text>
+  <text x="735" y="224" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="24" font-weight="700" text-anchor="end">36×</text>
+  <rect x="24" y="235" width="19.54" height="5" fill="#c52b30"/>
+  <rect x="24" y="244" width="712" height="3" fill="#73787f"/>
+  <rect x="24" y="262" width="712" height="1" fill="#d4dbe5"/>
+  <text x="24" y="292" fill="#1e2227" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="18" font-weight="400" text-anchor="start">130 pages · peak RAM</text>
+  <text x="411" y="292" fill="#c52b30" font-family="Cascadia Mono, Consolas, monospace" font-size="20" font-weight="700" text-anchor="end">27 MiB</text>
+  <text x="631" y="292" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="19" font-weight="400" text-anchor="end">1267 MiB</text>
+  <text x="735" y="292" fill="#1e2227" font-family="Cascadia Mono, Consolas, monospace" font-size="24" font-weight="700" text-anchor="end">48×</text>
+  <rect x="24" y="303" width="14.92" height="5" fill="#c52b30"/>
+  <rect x="24" y="312" width="712" height="3" fill="#73787f"/>
+  <text x="24" y="347" fill="#4e5359" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif" font-size="15" font-weight="400" text-anchor="start">Median time or peak memory. Each gray bar is the reference for its row. Lower is better.</text>
 </svg>
