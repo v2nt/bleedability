@@ -1479,7 +1479,10 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
     // The last tag before a limit stops the page may add a few more nodes.
     if max_nodes != 0 && nodes > max_nodes { nodes = max_nodes + 64 }
     if max_elements != 0 && nodes / 2 > max_elements { nodes = max_elements * 2 + 64 }
-    p.d.nodes.reserve(nodes)
+    // Script text can look like millions of tags. Wait for real nodes
+    // before committing a large arena on the strength of the estimate.
+    let pending = nodes > 131072
+    p.d.nodes.reserve(if pending { 8256 } else { nodes })
     let frames = max_elements != 0 && bleedability.heuristics.lower(src).contains("<frameset")
     loop {
         let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)
@@ -1498,6 +1501,10 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
         }
         if max_elements != 0 && p.elements > max_elements && !(frames && p.frames_ok) { break }
         if t.kind == 0 { break }
+        if pending && p.d.nodes.len() >= 8192 {
+            pending = false
+            if nodes > p.d.nodes.len() { p.d.nodes.reserve(nodes - p.d.nodes.len()) }
+        }
     }
     // Synthesise whatever EOF left missing.
     if p.body == NONE && !p.open.is_empty() {
