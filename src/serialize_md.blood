@@ -20,6 +20,8 @@ priv struct Mark {
     node: u32
     open: bool = false
     closing: bool = false
+    /// Whether it was ever opened: a fence, which no link can wrap, leaves its link unwritten.
+    written: bool = false
 }
 
 /// One open list; `literal` writes numbers CommonMark would renumber as text.
@@ -509,7 +511,14 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         return
     }
     let tag: view str = bleedability.arena.tag_of(d, n)
+    let lost = if tag == "a" && !d.tune.compat { listing_link(w, d, n) } else { "" }
     close_marks(mut w, n)
+    if !lost.is_empty() {
+        brk(mut w, 2)
+        raw(mut w, "Links: ${lost}")
+        brk(mut w, 2)
+        return
+    }
     match tag {
         "p" | "div" | "section" | "article" | "aside" | "header" | "footer" | "nav" | "main" => brk(mut w, 2),
         "figure" | "figcaption" | "dl" | "address" | "details" | "summary" | "caption" => brk(mut w, 2),
@@ -1255,6 +1264,24 @@ priv fn code_links(w: Writer, d: bleedability.types.Doc, root: u32) -> str {
     out.to_str() ?? ""
 }
 
+/// The link `n` when all it wraps is a listing, whose fence kept it from being written; else `""`.
+priv fn listing_link(w: Writer, d: bleedability.types.Doc, n: u32) -> str {
+    for k in 0..w.marks.len() {
+        if w.marks[k].node != n || w.marks[k].kind != 4 { continue }
+        if w.marks[k].closing || w.marks[k].written { return "" }
+        let m = bleedability.arena.first_child(d, n)
+        while m != bleedability.types.NONE {
+            if bleedability.arena.is_tag(d, m, "pre") && has_text(d, m) {
+                let label = escaped(short_text(d, m, true).trim(), w.table != bleedability.types.NONE, w.dollars)
+                return "[${label}${w.marks[k].tail}"
+            }
+            m = bleedability.arena.next_in(d, n, m)
+        }
+        return ""
+    }
+    ""
+}
+
 /// The first byte of the text in `root`, 0 for none.
 priv fn first_byte(d: bleedability.types.Doc, root: u32) -> u8 {
     let n = bleedability.arena.first_child(d, root)
@@ -1452,6 +1479,7 @@ priv fn push_mark(mut w: Writer, kind: u8, head: str, tail: str, node: u32) {
             if w.marks[k].tail == tail && !ended {
                 w.marks[k].closing = false
                 w.marks[k].node = node
+                w.marks[k].written = w.marks[k].open
                 return
             }
         }
@@ -1523,6 +1551,7 @@ priv fn raw(mut w: Writer, s: str) {
             }
             w.out.push_str(w.marks[k].head)
             w.marks[k].open = true
+            w.marks[k].written = true
         }
     }
     let start = w.out.len()

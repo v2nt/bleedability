@@ -270,7 +270,8 @@ priv fn cut(move s: str, limit: u64, md: bool) -> str {
             }
         }
     }
-    if head.is_empty() {
+    // A thematic break alone shows nothing of the text.
+    if head.is_empty() || md && head.trim() == "---" {
         let part = opening(s, if noted { room - 1 } else { room }, md)
         // Links are cut to their text here, so what is shown is counted, not where it ends.
         kept = chars(part.closers, 0, part.closers.len())
@@ -302,6 +303,8 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
             let end = line_end(s, i)
             if fence_after(s, i, end, 0) > 0 { break }
             i = heading_at(s, content_at(s, i, end, false), end)
+            // A thematic break is no text; a line of text like it has its first character escaped.
+            if s[i..end] == "---" || s[i..end] == "___" { i = end }
             row = i < end && s.byte(i) == 124
             start = false
             continue

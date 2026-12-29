@@ -351,6 +351,7 @@ const lines = (b) => [...b.querySelectorAll('tr')].map((r) => `${r.parentElement
 const lists = (b) => all(b, 'ol,ul').map((l) => `${l.localName}${l.start ?? ''}:${[...l.children].map((c) => flat(c.textContent)).join('|')}`);
 const heads = (b) => all(b, 'h2,h3').map((h) => h.textContent + (h.querySelector('a')?.href ?? ''));
 const STRUCTURE = {
+  'link around a listing': ['<a href="https://e.org/x"><pre>one\ntwo</pre></a><p>k <a href="https://e.org/y">y</a></p>', (b) => [...b.querySelectorAll('pre, a')].map((e) => e.getAttribute('href') ?? e.textContent.trim()), ['one\ntwo', 'https://e.org/x', 'https://e.org/y']],
   'numbers that jump': ['<ol><li>One</li><li value="10">Ten</li><li>Eleven</li><li value="4">Four</li></ol>', lists, ['ol1:One', 'ol10:Ten|Eleven', 'ol4:Four']],
   'nested numbers that jump': ['<ul><li>x<ol><li>a</li><li value="5">b</li><li>c</li></ol></li><li>y</li></ul>', (b) => lists(b).slice(1), ['ol1:a', 'ol5:b|c']],
   'task list': ['<ul><li><input type="checkbox" checked>Done</li><li><label><input type="checkbox"> To do</label></li></ul>', lists, ['ul:[x] Done|[ ] To do']],
