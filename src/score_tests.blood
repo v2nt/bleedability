@@ -16,7 +16,7 @@ priv fn sentence(n: u64) -> str {
 
 priv fn attempt(mut d: bleedability.types.Doc, title: str, byline: str) -> bleedability.score.Grab {
     let dropped: u64 = 0
-    bleedability.score.grab(mut d, bleedability.types.Flags {}, title, byline, bleedability.types.NONE, mut dropped)
+    bleedability.score.grab(mut d, bleedability.types.Flags {}, title, byline, bleedability.types.NONE, true, mut dropped)
 }
 
 test "empty document gives no article" {

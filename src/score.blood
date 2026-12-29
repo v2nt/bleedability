@@ -13,6 +13,8 @@ pub struct Grab {
     pub remarks: u32 = bleedability.types.NONE
     /// Whether the article was looked for in the block of comments.
     pub threaded: bool = false
+    /// Whether the article is a list whose rows were marked to stay.
+    pub listed: bool = false
 }
 
 /// The byline as an attempt that keeps unlikely blocks would find it; uses up `d`.
@@ -181,9 +183,9 @@ priv fn from_post(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
-/// The larger of `best` and what `whole` holds besides `rows`.
-priv fn most_of(best: u64, whole: u64, rows: u64) -> u64 {
-    if whole > rows && whole - rows > best { whole - rows } else { best }
+/// The larger of `best` and `len`, the length of a post's body, which does not count when it holds `rows`.
+priv fn longer_body(best: u64, len: u64, rows: u64) -> u64 {
+    if rows == 0 && len > best { len } else { best }
 }
 
 /// Whether `n` is a table cell or a definition that holds text itself, not a layout with blocks in it.
@@ -201,7 +203,7 @@ priv fn is_plain_cell(d: bleedability.types.Doc, n: u32) -> bool {
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
 /// that is mostly prose, or has enough of it to stand alone, has no such rows, only related posts. `holder` is
 /// where `article` came from: a post whose blocks were merged into `article` is still a post.
-priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) {
+priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) -> bool {
     // At least three of five entries must have links. Avoid allocating per-node
     // counters for plain prose and for large pages of unlinked markup.
     let links: u64 = 0
@@ -213,12 +215,12 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
         }
         item = bleedability.arena.next_in(d, article, item)
     }
-    if links < 3 { return }
+    if links < 3 { return false }
     let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
     let all = text[article.to_u64()]
-    if all < 300 { return }
+    if all < 300 { return false }
     let post = in_post(d, text, article)
-    if post && long[article.to_u64()] * 2 >= all { return }
+    if post && long[article.to_u64()] * 2 >= all { return false }
     let most: u64 = if post { 600 } else { 1000 }
     let rows: Vec<u32> = []
     let held: u64 = 0
@@ -228,17 +230,17 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     // Where the paragraph that was counted last ends: what is nested in it must not count again.
     let inside = false
     let end = bleedability.types.NONE
-    // The outermost block marked as a post that the walk is in, where it ends, and what the rows held before it.
+    // The outermost block named as the body of a post that the walk is in, where it ends, and what the rows held before it.
     let open = bleedability.types.NONE
     let open_end = bleedability.types.NONE
     let open_held: u64 = 0
-    // The most text that such a block has outside the rows.
+    // The length of the longest such block without rows in it.
     let told: u64 = 0
     let n = bleedability.arena.next_in(d, article, article)
     while n != bleedability.types.NONE {
         if n == end { inside = false }
         if open != bleedability.types.NONE && n == open_end {
-            told = most_of(told, text[open.to_u64()], held - open_held)
+            told = longer_body(told, text[open.to_u64()], held - open_held)
             open = bleedability.types.NONE
         }
         let mine = if bleedability.arena.is_element(d, n) && text[n.to_u64()] >= 60 { row_text(d, text, plain, n, most) } else { 0 }
@@ -251,19 +253,19 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
             inside = true
             end = bleedability.arena.next_skip(d, article, n)
         }
-        if mine == 0 && open == bleedability.types.NONE && text[n.to_u64()] >= 250 && bleedability.arena.is_any(d, n, "|div|section|article|main|") && (is_story(d, n) || !body_name(d, n).is_empty()) {
+        if mine == 0 && open == bleedability.types.NONE && text[n.to_u64()] >= 250 && bleedability.arena.is_any(d, n, "|div|section|article|main|") && !body_name(d, n).is_empty() {
             open = n
             open_end = bleedability.arena.next_skip(d, article, n)
             open_held = held
         }
         n = if mine > 0 || text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
     }
-    if open != bleedability.types.NONE { told = most_of(told, text[open.to_u64()], held - open_held) }
-    if held * 2 < all || beside * 4 >= held { return }
-    // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post,
-    // so it is measured against the text outside them. Up to three blocks
-    // of text next to far longer rows only introduce them.
-    if beside >= 500 && (parts > 3 || beside * 6 >= held) && (post || told * 2 >= all - held || from_post(d, holder)) { return }
+    if open != bleedability.types.NONE { told = longer_body(told, text[open.to_u64()], held - open_held) }
+    if held * 2 < all || beside * 4 >= held { return false }
+    // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post, so
+    // its body is measured against the text outside them. Without such a body, up to three blocks of text next to
+    // far longer rows only introduce them.
+    if beside >= 500 && (told * 2 >= all - held || ((parts > 3 || beside * 6 >= held) && (post || from_post(d, holder)))) { return false }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
@@ -276,6 +278,7 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
             n = if text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, rows[i], n) } else { bleedability.arena.next_in(d, rows[i], n) }
         }
     }
+    true
 }
 
 /// Protects `n` from conditional cleaning, as the replies of a thread are.
@@ -552,7 +555,7 @@ priv fn set_aside(mut d: bleedability.types.Doc, block: u32, list: Vec<u32>) -> 
 
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
 /// `gone` is the `html` or `body` element that an earlier attempt removed, or NONE.
-pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32, mut dropped: u64) -> Grab {
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32, rows: bool, mut dropped: u64) -> Grab {
     let page = body_of(d)
     if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
     if gone != bleedability.types.NONE { bleedability.arena.detach(mut d, gone) }
@@ -650,7 +653,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && (dropped < 500 || dropped * 4 < bleedability.heuristics.inner_len(d, article)) { keep_rows(mut d, f, article, holder) }
+    let listed = rows && !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && keep_rows(mut d, f, article, holder)
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
@@ -685,7 +688,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
 
     let dir = direction(d, holder, top, false)
     let detached_dir = direction(d, holder, top, true)
-    Grab { article, byline: found, dir, detached_dir, widened, remarks: block, threaded: thread != bleedability.types.NONE }
+    Grab { article, byline: found, dir, detached_dir, widened, remarks: block, threaded: thread != bleedability.types.NONE, listed }
 }
 
 pub fn body_of(d: bleedability.types.Doc) -> u32 {
@@ -1182,8 +1185,14 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                         }
                         lost += column_prose(d, node, match_string, page_text)
                     }
-                    if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
-                    if !kept { dropped += bleedability.clean.prose_len(d, node) }
+                    if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") {
+                        let described = described_prose(d, node)
+                        lost += described
+                        // A retry gives the block back whole, the remarks with the description.
+                        if described > 0 { dropped += bleedability.clean.prose_len(d, node) }
+                    } else if !kept && !bleedability.heuristics.has_any(match_string, "ooter|idebar|ookie|onsent") {
+                        dropped += bleedability.clean.prose_len(d, node)
+                    }
                 }
             }
             if (unlikely && !kept) || role {
