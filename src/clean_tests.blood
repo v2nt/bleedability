@@ -785,3 +785,28 @@ test "a wanted class moves to what replaces its wrapper, not in compat" {
     assert with_classes(nested, true, false).contains("class=\"outer keepme inner\"")
     assert !with_classes(nested, false, true).contains("keepme")
 }
+
+test "a link around a listing in a labelled cell keeps its words" {
+    let table = "<table><tr><th>n</th><th>c</th></tr><tr><td><a href=\"/f\"><pre><code>a\nb</code></pre></a></td><td>two</td></tr></table>"
+    let md = page(table).markdown
+    assert !md.contains("[](")
+    assert md.contains("Links: [a b](https://site.test/f)")
+}
+
+test "a list alone in a cell or item takes no second bullet through a wrapper" {
+    let rows = "<tr><th>Family</th><td><div class=\"plainlist\"><ul><li>C</li><li>D</li></ul></div></td></tr><tr><th>By</th><td><div><ul><li>Ann</li><li>Bo</li></ul></div></td></tr>"
+    let md = page("<table>${rows}</table>").markdown
+    assert !md.contains("- - ")
+    assert md.contains("- Family\n") && md.contains("  - C\n  - D")
+    let nested = page("<ul><li><div><ul><li>x one</li><li>y two</li></ul></div></li></ul>").markdown
+    assert !nested.contains("- - ")
+    assert nested.contains("- x one\n- y two")
+}
+
+test "a mark that divides one word leaves no space, and a separator does" {
+    for mark in ["<span aria-hidden=\"true\">·</span>", "<span aria-hidden=\"true\">&shy;</span>", "<span aria-hidden=\"true\">&#8203;</span>", "<svg aria-hidden=\"true\"></svg>", "<span aria-hidden=\"true\" style=\"position:absolute;clip:rect(0,0,0,0)\">-</span>"] {
+        assert page("<p>Der Bundes${mark}tag tagt.</p>").text_content.contains("Der Bundestag tagt.")
+        assert page_with("<p>Der Bundes${mark}tag tagt.</p>", "", true).text_content.contains("Der Bundestag tagt.")
+    }
+    assert page("<p>Go Home<span aria-hidden=\"true\">·</span>About us.</p>").text_content.contains("Go Home About us.")
+}

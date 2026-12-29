@@ -775,7 +775,17 @@ priv fn head_line(mut w: Writer, d: bleedability.types.Doc, tr: u32) {
 priv fn wraps_list(d: bleedability.types.Doc, n: u32) -> bool {
     if d.tune.compat || !is_list(d, n) { return false }
     let li = only_child(d, n)
-    li != bleedability.types.NONE && bleedability.arena.is_tag(d, li, "li") && is_list(d, only_child(d, li))
+    li != bleedability.types.NONE && bleedability.arena.is_tag(d, li, "li") && is_list(d, only_block(d, li))
+}
+
+/// `only_child`, looked for through `div`s that hold nothing else.
+priv fn only_block(d: bleedability.types.Doc, n: u32) -> u32 {
+    let c = only_child(d, n)
+    for _ in 0..8 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_tag(d, c, "div") { return c }
+        c = only_child(d, c)
+    }
+    c
 }
 
 priv fn is_list(d: bleedability.types.Doc, n: u32) -> bool {
@@ -903,7 +913,11 @@ priv fn push_bullet(mut w: Writer) {
 /// Writes an owed label on its own line, so a block that must start a line still can.
 priv fn flush_label(mut w: Writer) {
     if w.label.is_empty() { return }
+    // A link or emphasis around the block opens in the block, not after the label.
+    let held = w.hold
+    w.hold = true
     raw(mut w, "")
+    w.hold = held
     brk(mut w, 1)
 }
 
@@ -1049,7 +1063,7 @@ priv fn holds_blocks(d: bleedability.types.Doc, cell: u32) -> bool {
 /// Whether a cell holds only a list that no other cell's list or bullet can run into: it is the
 /// only cell of its row, or the second of two after one that is plain text.
 priv fn alone_list(d: bleedability.types.Doc, cell: u32) -> bool {
-    if bleedability.arena.next_element(d, cell) != bleedability.types.NONE || !is_list(d, only_child(d, cell)) { return false }
+    if bleedability.arena.next_element(d, cell) != bleedability.types.NONE || !is_list(d, only_block(d, cell)) { return false }
     let name = bleedability.arena.prev_element(d, cell)
     if name == bleedability.types.NONE { return true }
     bleedability.arena.prev_element(d, name) == bleedability.types.NONE && !holds_blocks(d, name) && !bleedability.arena.text_content(d, name).trim().is_empty()

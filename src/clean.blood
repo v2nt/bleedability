@@ -169,7 +169,40 @@ priv fn runs_on(d: bleedability.types.Doc, n: u32) -> bool {
 /// Whether a browser shows nothing of this element, not even a gap.
 priv fn takes_no_space(d: bleedability.types.Doc, n: u32) -> bool {
     if bleedability.arena.has_attr(d, n, "hidden") || bleedability.heuristics.displays_none(bleedability.arena.attr(d, n, "style")) { return true }
-    bleedability.arena.is_tag(d, n, "input") && bleedability.heuristics.lower(bleedability.arena.attr(d, n, "type")) == "hidden"
+    if bleedability.arena.is_tag(d, n, "input") { return bleedability.heuristics.lower(bleedability.arena.attr(d, n, "type")) == "hidden" }
+    if bleedability.arena.is_tag(d, n, "svg") { return bleedability.arena.first_child(d, n) == bleedability.types.NONE }
+    if only_marks(d, n, false) { return true }
+    let style = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "style"))
+    style.contains("absolute") && style.contains("clip")
+}
+
+/// Whether `n` holds only a few soft hyphens and zero-width characters, or, for `dots`, only middle
+/// dots or hyphenation points.
+priv fn only_marks(d: bleedability.types.Doc, n: u32, dots: bool) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    if c == bleedability.types.NONE || !bleedability.arena.is_text(d, c) || bleedability.arena.next_sibling(d, c) != bleedability.types.NONE { return false }
+    let t: view str = d.nodes[c.to_u64()].text
+    if t.is_empty() || t.len() > 12 { return false }
+    let i: u64 = 0
+    while i < t.len() {
+        let a = t.byte(i)
+        let b: u8 = if i + 1 < t.len() { t.byte(i + 1) } else { 0 }
+        if a == 0xc2 && b == (if dots { 0xb7 } else { 0xad }) {
+            i += 2
+            continue
+        }
+        if a != 0xe2 || i + 2 >= t.len() { return false }
+        let e = t.byte(i + 2)
+        let known = if dots { b == 0x80 && e == 0xa7 } else { (b == 0x80 && e >= 0x8b && e <= 0x8d) || (b == 0x81 && e == 0xa0) }
+        if !known { return false }
+        i += 3
+    }
+    true
+}
+
+/// A lower-case letter of Latin, Greek or Cyrillic.
+priv fn is_small(c: u32) -> bool {
+    (c >= 97 && c <= 122) || (c >= 0xdf && c <= 0xff && c != 0xf7) || (c >= 0x3ac && c <= 0x3ce) || (c >= 0x430 && c <= 0x45f)
 }
 
 /// The character next to `n` on its line, before it or after it, or 0. A block or a line break ends the line,
@@ -223,6 +256,8 @@ pub fn part_words(mut d: bleedability.types.Doc, n: u32) {
     if bleedability.arena.first_child(d, n) == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|span|i|em|b|small|") { return }
     let p = bleedability.arena.parent(d, n)
     if p == bleedability.types.NONE || !in_word(beside(d, n, true)) || !in_word(beside(d, n, false)) { return }
+    // `Bundes·tag` is one divided word, `Home·About` are two: only a word's own dot goes on in lower case.
+    if is_small(beside(d, n, false)) && only_marks(d, n, true) { return }
     if bleedability.heuristics.has_ancestor(d, n, "code", SMALL) || bleedability.heuristics.has_ancestor(d, n, "pre", SMALL) { return }
     let gap = bleedability.arena.new_text(mut d, " ")
     bleedability.arena.insert_before(mut d, p, gap, n)
