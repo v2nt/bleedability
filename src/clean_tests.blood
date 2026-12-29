@@ -820,6 +820,7 @@ test "emphasis that goes on nested the other way round stays one run" {
 test "keys side by side are separate words" {
     let keys = page("<p>Go <span>last</span><span><kbd>home</kbd><kbd>end</kbd></span> or <kbd>F</kbd>ile, e<kbd>x</kbd>it.</p>")
     assert keys.text.contains("Go last home end or File, exit.")
+    assert keys.markdown.contains("Go last `home` `end` or `F`ile, e`x`it.")
 }
 
 test "a label, an icon element and a hidden break part the words around them" {
@@ -834,4 +835,10 @@ test "a label, an icon element and a hidden break part the words around them" {
 test "emphasis in many pieces goes on nested the other way round" {
     let md = page("<h3><b>Name. <i>«</i></b><i><b>Word</b><b> </b><b>goes on»</b></i></h3>").markdown
     assert md.contains("### **Name. *«Word goes on»***")
+}
+
+test "a digit after a script without word spaces takes no space" {
+    let a = page("<p>明治<a href=\"/a\">2年</a><a href=\"/b\">7月</a>調べ and <a href=\"/a\">May</a><a href=\"/b\">7</a> on.</p>")
+    assert a.text.contains("明治2年7月調べ and May 7 on.")
+    assert page("<p>投稿日：<time>2022年10月17日</time> on.</p>").text.contains("投稿日：2022年10月17日")
 }

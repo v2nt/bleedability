@@ -71,6 +71,8 @@ priv struct Writer {
     gap: bool = false
     /// A picture that left no text ended here: it kept the words around it apart.
     pictured: bool = false
+    /// The last word ended in a script that puts no spaces between words, as in `2年`.
+    unspaced: bool = false
     /// The last word written ended in a letter or digit, whatever markers have closed since.
     lettered: bool = false
     /// Closers written before another marker, and where they end: what follows them is not known yet.
@@ -475,7 +477,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             // Keys side by side are drawn apart; `<kbd>F</kbd>ile` is one word.
             if tag == "kbd" && !d.tune.compat {
                 let prev = bleedability.arena.prev_sibling(d, n)
-                if prev == bleedability.types.NONE || bleedability.arena.is_element(d, prev) { w.pictured = true }
+                if (prev == bleedability.types.NONE || bleedability.arena.is_element(d, prev)) && w.lettered && !w.bol && !w.br && w.want == 0 { w.space = true }
             }
             if !w.plain && has_text(d, n) {
                 // An element never closed holds whole sections, which one line of code would glue.
@@ -1890,8 +1892,11 @@ priv fn words(mut w: Writer, s: str) {
 priv fn word(mut w: Writer, s: str, last: bool) {
     if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
-    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && spaced_script(s.byte(0)) { w.space = true }
+    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && spaced_script(s.byte(0)) && !(w.unspaced && s.byte(0) >= 48 && s.byte(0) <= 57) { w.space = true }
     w.lettered = s.len() > 0 && is_alnum(s.byte(s.len() - 1))
+    let lead = s.len()
+    while lead > 0 && s.byte(lead - 1) >= 128 && s.byte(lead - 1) < 192 { lead -= 1 }
+    w.unspaced = lead > 0 && ((s.byte(lead - 1) >= 227 && s.byte(lead - 1) <= 233) || s.byte(lead - 1) == 239)
     if w.plain {
         raw(mut w, s)
         return
