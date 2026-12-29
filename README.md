@@ -12,16 +12,26 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.26"><img alt="Blood 0.0.26" src="https://img.shields.io/badge/Blood-0.0.26-c52b30?style=flat-square"></a>
+  <a href="https://github.com/v2nt/bleedability/actions/workflows/ci.yml"><img alt="CI status on main" src="https://img.shields.io/github/actions/workflow/status/v2nt/bleedability/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;color=4e5359"></a>
+  <a href="https://github.com/v2nt/bleedability/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/v2nt/bleedability?style=flat-square&amp;color=4e5359"></a>
+</p>
+
+<p align="center">
   <a href="#install">Install</a> · <a href="#benchmarks">Benchmarks</a> · <a href="docs/cli.md">CLI guide</a> · <a href="npm/README.md">JavaScript / WASM</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 ## Tell your agent to try it
 
 ```text
-Try https://github.com/v2nt/bleedability in a temporary directory.
-Verify the release checksum or build from source. Use five local HTML
-pages and compare the Markdown with my current extractor, if any.
-Show me the time, missing text and leftover clutter. Keep my files intact.
+Try github.com/v2nt/bleedability
+in a temp directory. Verify the
+release checksum or build from
+source. Use five local HTML
+pages. Compare Markdown with my
+extractor, if any. Report time,
+missing text and clutter. Keep
+my files intact.
 ```
 
 ## Install
@@ -38,6 +48,8 @@ curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install
 Invoke-WebRequest https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 -OutFile ./install.ps1
 ./install.ps1 -AddToPath
 ```
+
+Open a new PowerShell window to pick up the PATH change.
 
 Each installer verifies the downloaded archive against `SHA256SUMS.txt`. [Install options](docs/install.md) · [Release downloads](https://github.com/v2nt/bleedability/releases)
 
@@ -73,7 +85,7 @@ Default mode also reads [declarative shadow DOM](docs/cli.md#two-modes). Wrap th
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/compare-dark.svg">
-    <img src="docs/assets/compare-light.svg" width="760" alt="Median time for HTML output in one stream. bleedability 385 ms, --compat 257 ms, dom_smoothie 436 ms, rs-trafilatura 2,094 ms, Readability with linkedom 2,511 ms, Readability with jsdom 9,748 ms, Defuddle with linkedom 10,699 ms.">
+    <img src="docs/assets/compare-light.svg" width="440" alt="Median time for HTML output in one stream. bleedability 385 ms, --compat 257 ms, dom_smoothie 436 ms, rs-trafilatura 2,094 ms, Readability with linkedom 2,511 ms, Readability with jsdom 9,748 ms, Defuddle with linkedom 10,699 ms.">
   </picture>
 </p>
 
