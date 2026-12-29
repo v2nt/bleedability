@@ -472,3 +472,36 @@ test "related entries under an article still go" {
     assert got.contains("long sentence of article text")
     assert !got.contains("Entry number 3")
 }
+
+/// `count` cards like those under a story: a linked title, then a teaser.
+priv fn story_cards(count: u64) -> str {
+    let s = "<div class=\"grid\">"
+    for i in 0..count {
+        s.push("<div class=\"card\"><h3><a href=\"/s/$i\">Card title number $i of the day</a></h3><p>Reported today by staff writers across the region with more details to follow in print $i</p></div>")
+    }
+    s.push("</div>")
+    s
+}
+
+test "related cards do not drown out an article of short paragraphs" {
+    let short = "<p>${sentence(1)}More details.</p>".repeat(10)
+    for count in [10u64, 40] {
+        for text in [short.clone(), "<div class=\"text\">$short</div>"] {
+            let got = full("<article><h1>A story</h1>${text}<h2>Related stories</h2>${story_cards(count)}</article>", false)
+            assert got.contains("More details.")
+            assert !got.contains("Card title")
+        }
+    }
+    let got = full("<main><h1>A story</h1>${short}<h2>Related stories</h2>${story_cards(10)}</main>", false)
+    assert got.contains("More details.")
+    assert !got.contains("Card title")
+}
+
+test "the cards of a list page with a short introduction stay" {
+    for tag in ["main", "article"] {
+        let got = full("<$tag><h1>All the stories</h1><p>${sentence(1)}</p><p>${sentence(1)}</p>${story_cards(40)}</$tag>", false)
+        for i in 0..40 { assert got.contains("Card title number $i of") }
+    }
+    let got = full("<main><h1>All the stories</h1><p>${sentence(11)}</p>${story_cards(40)}</main>", false)
+    assert got.contains("Card title number 0 of") && got.contains("Card title number 39 of")
+}
