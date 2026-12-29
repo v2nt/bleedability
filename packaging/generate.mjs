@@ -52,6 +52,7 @@ ${source('linux-x86_64', '      ')}
 
   def install
     bin.install "bleedability"
+    prefix.install "THIRD-PARTY-NOTICES.md"
   end
 
   test do

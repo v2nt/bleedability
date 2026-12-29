@@ -150,6 +150,7 @@ test('formula and manifest carry the checksums of the release', () => {
     assert.ok(at > 0, name);
     assert.match(formula.slice(at), new RegExp(`^[^\\n]*\\n\\s+sha256 "${sha256(name)}"`));
   }
+  assert.match(formula, /^ +prefix\.install "THIRD-PARTY-NOTICES\.md"$/m);
   const manifest = JSON.parse(readFileSync(join(out, 'bleedability.json'), 'utf8'));
   assert.equal(manifest.version, '9.8.7');
   assert.equal(manifest.architecture['64bit'].hash, sha256('windows-x86_64'));
