@@ -20,7 +20,8 @@ pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     let found = ""
     let titled = bleedability.types.NONE
     let lost: u64 = 0
-    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost)
+    let dropped: u64 = 0
+    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost, mut dropped)
     found
 }
 
@@ -515,7 +516,7 @@ priv fn set_aside(mut d: bleedability.types.Doc, block: u32, list: Vec<u32>) -> 
 
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
 /// `gone` is the `html` or `body` element that an earlier attempt removed, or NONE.
-pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32) -> Grab {
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32, mut dropped: u64) -> Grab {
     let page = body_of(d)
     if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
     if gone != bleedability.types.NONE { bleedability.arena.detach(mut d, gone) }
@@ -531,7 +532,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         if thread == bleedability.types.NONE { put_back(mut d, gone) }
     }
     let lost: u64 = 0
-    let to_score = select(mut d, f, title, mut found, mut titled, mut lost)
+    let to_score = select(mut d, f, title, mut found, mut titled, mut lost, mut dropped)
     // Comments that stand apart are kept out of the search for the article and added after it.
     let remarks = bleedability.types.NONE
     if apart && within(d, thread, page) {
@@ -613,7 +614,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE { keep_rows(mut d, f, article, holder) }
+    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && (dropped < 500 || dropped * 4 < bleedability.heuristics.inner_len(d, article)) { keep_rows(mut d, f, article, holder) }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
@@ -1053,7 +1054,7 @@ priv fn alnum(s: str) -> str {
 
 /// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score. `lost` counts the text
 /// of dropped blocks that may be the main column (see `column_prose`).
-priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64) -> Vec<u32> {
+priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64, mut dropped: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
@@ -1145,6 +1146,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                         lost += column_prose(d, node, match_string, page_text)
                     }
                     if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
+                    if !kept { dropped += bleedability.clean.prose_len(d, node) }
                 }
             }
             if (unlikely && !kept) || role {

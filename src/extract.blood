@@ -283,11 +283,13 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let threaded = false
     // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
     let gone = bleedability.types.NONE
+    // The prose in blocks that an attempt dropped by name. The next attempt gets it back and must not lose it to rows.
+    let dropped: u64 = 0
     loop (attempt: u64 = 0) {
         // Each attempt takes the signature out of the text, also when an earlier one read it.
         let root = bleedability.arena.first_element(d, 0)
         let page = bleedability.score.body_of(d)
-        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone)
+        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone, mut dropped)
         if g.article == bleedability.types.NONE { break }
         if d.tune.compat || !g.byline.is_empty() { byline = g.byline.clone() }
         // Readability restores only body's children between attempts, so `html` and `body` keep their

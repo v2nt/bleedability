@@ -1338,3 +1338,25 @@ test "a product description in a block named for comments is not lost to the rel
     let page = "<html><head><title>A mixer for the kitchen</title></head><body><div class=\"row\"><div class=\"product-comment\"><div id=\"description\">$about</div></div><div class=\"list\">$cards</div></div></body></html>"
     assert run(page).content.contains("DESCRIBED part 5")
 }
+
+/// Eight linked cards of a list, over 500 characters together.
+priv fn eight_cards() -> str {
+    let cards = ""
+    for i in 0..8 { cards = "${cards}<div class=\"card\"><h4><a href=\"/p/$i\">Mixer number $i with a steel bowl, a whisk and a hook</a></h4><p>Ships within two days of the order</p></div>" }
+    cards
+}
+
+test "related cards do not replace an article whose block has an unlikely name" {
+    let about = ""
+    for i in 0..12 { about = "${about}<p>WRITTEN part $i. ${sentence()} ${sentence()}</p>" }
+    let names = ["community", "extra", "banner", "supplemental", "remarks"]
+    for name in names {
+        let a = run("<html><head><title>How we test mixers</title></head><body><div class=\"$name\">$about</div><div class=\"list\">${eight_cards()}</div></body></html>")
+        assert a.text_content.contains("WRITTEN part 11")
+    }
+}
+
+test "a short block with an unlikely name does not cost a list its entries" {
+    let a = run("<html><head><title>Mixers</title></head><body><div class=\"extra\"><p>${sentence()}</p></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert a.text_content.contains("Mixer number 7")
+}
