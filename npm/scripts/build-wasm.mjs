@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds npm/dist/bleedability.wasm. Needs Blood 0.0.25 and clang with wasm-ld.
+// Builds npm/dist/bleedability.wasm. Needs Blood 0.0.26 and clang with wasm-ld.
 // Usage: node npm/scripts/build-wasm.mjs [--opt s] [--lto full] [--out FILE] [--test]
 // Blood wants an exported C symbol declared in package.blood. The main package stays free of
 // foreign-function access, so this puts it beside npm/wasm in a workspace under dist/.

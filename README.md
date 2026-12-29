@@ -15,7 +15,7 @@
   <a href="https://github.com/v2nt/bleedability/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/v2nt/bleedability/ci.yml?branch=main&style=flat-square&label=ci"></a>
   <a href="https://github.com/v2nt/bleedability/releases"><img alt="Release" src="https://img.shields.io/github/v/release/v2nt/bleedability?style=flat-square&color=c52b30"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-4e5359?style=flat-square"></a>
-  <a href="https://github.com/anomalyco/blood"><img alt="Built in Blood" src="https://img.shields.io/badge/blood-0.0.25-c52b30?style=flat-square"></a>
+  <a href="https://github.com/anomalyco/blood"><img alt="Built in Blood" src="https://img.shields.io/badge/blood-0.0.26-c52b30?style=flat-square"></a>
 </p>
 
 ---
@@ -38,7 +38,7 @@ curl -fsSL https://github.com/v2nt/bleedability/releases/latest/download/install
 irm https://github.com/v2nt/bleedability/releases/latest/download/install.ps1 | iex
 ```
 
-Or download an archive (`linux-x86_64`, `linux-arm64`, `macos-arm64`, or `windows-x86_64`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang`:
+Or download an archive (`linux-x86_64`, `linux-arm64`, `macos-arm64`, or `windows-x86_64`) from [GitHub Releases](https://github.com/v2nt/bleedability/releases), or build from source with [Blood](https://github.com/anomalyco/blood) `0.0.26` and `clang`:
 
 ```sh
 blood pkg fetch

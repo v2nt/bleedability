@@ -4,7 +4,7 @@ Thank you for helping improve bleedability.
 
 ## Prerequisites
 
-- [Blood](https://github.com/anomalyco/blood) `0.0.25` and `clang` / LLVM linker
+- [Blood](https://github.com/anomalyco/blood) `0.0.26` and `clang` / LLVM linker
 - Node.js 22+ (for the differential oracle, CLI, hostile-input, and Markdown round-trip suites)
 
 Install JS test dependencies once:
@@ -46,4 +46,4 @@ If an article extracts poorly, open a **Broken page** issue with a minimal HTML 
 
 - One branch per pull request; keep changes focused.
 - US spelling in docs and comments.
-- Follow Blood `v0.0.25` style (`//` and `///` comments only, no trailing semicolons, one statement per line). See `AGENTS.md` for details.
+- Follow Blood `v0.0.26` style (`//` and `///` comments only, no trailing semicolons, one statement per line). See `AGENTS.md` for details.

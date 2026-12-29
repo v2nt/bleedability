@@ -8,7 +8,7 @@ How the npm package, the release files and the install scripts are made, and wha
 node npm/scripts/build-wasm.mjs --test    # writes npm/dist/bleedability.wasm
 ```
 
-This needs Blood 0.0.25 and clang with `wasm-ld`. `--opt` and `--lto` choose other settings.
+This needs Blood 0.0.26 and clang with `wasm-ld`. `--opt` and `--lto` choose other settings.
 
 `npm/wasm` is a small Blood package around the core. It is separate because an exported C function must be declared in the `ffi` list of its package, and the main package should not carry one. Blood does not accept a dependency on a parent folder, so the script copies both packages to `dist/wasm-stage` and builds there.
 
@@ -63,7 +63,7 @@ The workflow does not publish to npm, a tap or a bucket. The steps and texts for
 
 The `linux-arm64` program is built with `BLOOD_CPU=generic`, so that it does not need the Armv8.2 dot-product instructions.
 
-**Intel Macs:** Blood 0.0.25 has no compiler release for them. It accepts the target `x86_64-apple-darwin`, but linking on Windows fails without Apple's SDK (`library not found for -lSystem`). Whether an Apple silicon Mac can link it has not been tried, so there is no Intel build.
+**Intel Macs:** Blood 0.0.26 has no compiler release for them. It accepts the target `x86_64-apple-darwin`, but linking on Windows fails without Apple's SDK (`library not found for -lSystem`). Whether an Apple silicon Mac can link it has not been tried, so there is no Intel build.
 
 ## Install scripts
 
@@ -83,5 +83,5 @@ Both accept a version and download the archive and `SHA256SUMS.txt` from the Git
 
 - The full workflows have yet to run on GitHub. Local tests covered staged archives, checksums and installation of the real binary on Windows x64 and Ubuntu 22.04 x64.
 - The Homebrew formula and the Scoop manifest were tried with local archives, not with the real download addresses. On macOS arm64 the formula passed `brew audit --strict` and `brew style`, and a copy pointing at the local archive installed and passed `brew test`. On Windows x64 the manifest installed, ran and uninstalled in a separate copy of Scoop. The Linux parts of the formula have not been run.
-- `install.ps1` ran in Windows PowerShell 5.1, not in PowerShell 7. `install.sh` ran on Ubuntu 22.04 only.
+- `install.ps1` ran in Windows PowerShell 5.1, not in PowerShell 7. `install.sh` ran on Ubuntu 22.04 and on macOS arm64.
 - The npm package was tested in Node 24 and 26 on Windows, Node 20 and 22 on Linux, and briefly in headless Microsoft Edge. In Node 26 on macOS arm64 its tests passed with the WASM file built on Windows. The entries for Bun (1.5.0) and Cloudflare Workers (the local `workerd` runtime through Miniflare 4, not a deployed Worker) gave the same results as Node on all 130 test pages, in both modes.
