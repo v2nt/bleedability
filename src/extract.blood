@@ -306,16 +306,17 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let threaded = false
     // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
     let gone = bleedability.types.NONE
-    // The prose in blocks that the attempts dropped by name.
-    let dropped: u64 = 0
-    // Whether this attempt only checks if the page has a better article than the list that was found.
-    let second = false
+    // What the attempts dropped for its name and may be the article.
+    let dropped = bleedability.score.Dropped {}
+    // That block, when this attempt only checks whether it is a better article than the list that was found.
+    let spared = bleedability.types.NONE
     loop (attempt: u64 = 0) {
         // Each attempt takes the signature out of the text, also when an earlier one read it.
         let root = bleedability.arena.first_element(d, 0)
         let page = bleedability.score.body_of(d)
-        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone, !second, mut dropped)
+        let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone, spared, mut dropped)
         if g.article == bleedability.types.NONE { break }
+        let second = spared != bleedability.types.NONE
         let lesser = second && !outweighs(bleedability.clean.prose_len(d, g.article), best_len)
         if d.tune.compat || (!lesser && !g.byline.is_empty()) { byline = g.byline.clone() }
         // Readability restores only body's children between attempts, so `html` and `body` keep their
@@ -330,7 +331,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         let added = if g.remarks == bleedability.types.NONE { 0 } else { bleedability.heuristics.inner_len(d, g.remarks) }
         let len = if whole > added { whole - added } else { 0 }
         let enough = len >= threshold && !lesser
-        if g.widened && byline.is_empty() && !unsigned {
+        if g.widened && !lesser && byline.is_empty() && !unsigned {
             // Readability would have retried this page without dropping unlikely blocks, and found it there.
             unsigned = true
             let again = bleedability.arena.new_doc()
@@ -354,9 +355,9 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
             d = bleedability.arena.new_doc()
         }
         // A list may be what a page has beside its article, when the article was dropped for the name of its block.
-        let doubtful = enough && g.listed && outweighs(dropped, len)
+        let doubtful = enough && g.listed && outweighs(dropped.prose, len)
         // The last attempt has no flag left to clear.
-        if (enough && !doubtful) || !flags.clean_conditionally || (second && !flags.weight_classes) { break }
+        if (enough && !doubtful) || !flags.clean_conditionally || second { break }
         // Every attempt starts from an unmodified prepared document.
         d = bleedability.arena.new_doc()
         let last = !flags.strip_unlikely && !flags.weight_classes
@@ -366,7 +367,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         } else {
             d = if last { spare.pop() ?? bleedability.arena.new_doc() } else { spare[0].clone() }
         }
-        if !opts.tune.compat && attempt == 0 && len >= SHORT && !doubtful && !second {
+        if !opts.tune.compat && attempt == 0 && len >= SHORT && !doubtful {
             // Looser rules let menus and comments into a short post that is complete already.
             let post = bleedability.score.post_len(d)
             if post * 10 >= len * 7 && len * 10 >= post * 7 {
@@ -375,8 +376,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
             }
         }
         if doubtful {
-            second = true
-            flags.strip_unlikely = false
+            spared = dropped.block
         } else if flags.strip_unlikely {
             flags.strip_unlikely = false
         } else if flags.weight_classes {

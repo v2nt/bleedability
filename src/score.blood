@@ -17,13 +17,19 @@ pub struct Grab {
     pub listed: bool = false
 }
 
+/// The block with the most prose of those that were dropped for their names but may hold the article.
+pub struct Dropped {
+    pub block: u32 = 4294967295
+    pub prose: u64 = 0
+}
+
 /// The byline as an attempt that keeps unlikely blocks would find it; uses up `d`.
 pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     let found = ""
     let titled = bleedability.types.NONE
     let lost: u64 = 0
-    let dropped: u64 = 0
-    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost, mut dropped)
+    let dropped = Dropped {}
+    let _nodes = select(mut d, bleedability.types.Flags { strip_unlikely: false }, title, mut found, mut titled, mut lost, bleedability.types.NONE, mut dropped)
     found
 }
 
@@ -183,22 +189,6 @@ priv fn from_post(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
-/// The larger of `best` and `len`, the length of a post's body, which does not count when it holds `rows`.
-priv fn longer_body(best: u64, len: u64, rows: u64) -> u64 {
-    if rows == 0 && len > best { len } else { best }
-}
-
-/// Whether `n` is a table cell or a definition that holds text itself, not a layout with blocks in it.
-priv fn is_plain_cell(d: bleedability.types.Doc, n: u32) -> bool {
-    if !bleedability.arena.is_any(d, n, "|td|dd|") { return false }
-    let c = bleedability.arena.first_element(d, n)
-    while c != bleedability.types.NONE {
-        if bleedability.arena.is_any(d, c, "|div|table|section|article|ul|ol|dl|p|") { return false }
-        c = bleedability.arena.next_element(d, c)
-    }
-    true
-}
-
 /// On a page that is a list, cleaning takes the entries for menus: they are short and full of links. When rows
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
 /// that is mostly prose, or has enough of it to stand alone, has no such rows, only related posts. `holder` is
@@ -226,46 +216,26 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     let held: u64 = 0
     // The unlinked text of the paragraphs outside the rows, however short each one is.
     let beside: u64 = 0
-    let parts: u64 = 0
     // Where the paragraph that was counted last ends: what is nested in it must not count again.
     let inside = false
     let end = bleedability.types.NONE
-    // The outermost block named as the body of a post that the walk is in, where it ends, and what the rows held before it.
-    let open = bleedability.types.NONE
-    let open_end = bleedability.types.NONE
-    let open_held: u64 = 0
-    // The length of the longest such block without rows in it.
-    let told: u64 = 0
     let n = bleedability.arena.next_in(d, article, article)
     while n != bleedability.types.NONE {
         if n == end { inside = false }
-        if open != bleedability.types.NONE && n == open_end {
-            told = longer_body(told, text[open.to_u64()], held - open_held)
-            open = bleedability.types.NONE
-        }
         let mine = if bleedability.arena.is_element(d, n) && text[n.to_u64()] >= 60 { row_text(d, text, plain, n, most) } else { 0 }
         if mine > 0 {
             rows.push(n)
             held += mine
-        } else if !inside && (bleedability.arena.is_any(d, n, "|p|li|blockquote|h1|h2|h3|h4|h5|h6|") || is_plain_cell(d, n)) && (text[n.to_u64()] - plain[n.to_u64()]) * 4 < text[n.to_u64()] {
+        } else if !inside && bleedability.arena.is_any(d, n, "|p|li|blockquote|") && (text[n.to_u64()] - plain[n.to_u64()]) * 4 < text[n.to_u64()] {
             beside += plain[n.to_u64()]
-            parts += 1
             inside = true
             end = bleedability.arena.next_skip(d, article, n)
         }
-        if mine == 0 && open == bleedability.types.NONE && text[n.to_u64()] >= 250 && bleedability.arena.is_any(d, n, "|div|section|article|main|") && !body_name(d, n).is_empty() {
-            open = n
-            open_end = bleedability.arena.next_skip(d, article, n)
-            open_held = held
-        }
         n = if mine > 0 || text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
     }
-    if open != bleedability.types.NONE { told = longer_body(told, text[open.to_u64()], held - open_held) }
     if held * 2 < all || beside * 4 >= held { return false }
-    // From 500 characters on, the text of a post is an article without its rows. Many cards can outweigh a post, so
-    // its body is measured against the text outside them. Without such a body, up to three blocks of text next to
-    // far longer rows only introduce them.
-    if beside >= 500 && (told * 2 >= all - held || ((parts > 3 || beside * 6 >= held) && (post || from_post(d, holder)))) { return false }
+    // From 500 characters on, the text of a post is an article without its rows.
+    if beside >= 500 && (post || from_post(d, holder)) { return false }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
@@ -554,8 +524,9 @@ priv fn set_aside(mut d: bleedability.types.Doc, block: u32, list: Vec<u32>) -> 
 }
 
 /// One attempt of Readability _grabArticle on a prepared document (no retry; calls bleedability.clean.prep_article).
-/// `gone` is the `html` or `body` element that an earlier attempt removed, or NONE.
-pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32, rows: bool, mut dropped: u64) -> Grab {
+/// `gone` is the `html` or `body` element that an earlier attempt removed, or NONE. `spared` is the block whose name
+/// is to be ignored, or NONE: it is weighed against a list, so then no rows are kept.
+pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, byline: str, gone: u32, spared: u32, mut dropped: Dropped) -> Grab {
     let page = body_of(d)
     if page == bleedability.types.NONE { return Grab { byline: byline.clone() } }
     if gone != bleedability.types.NONE { bleedability.arena.detach(mut d, gone) }
@@ -571,7 +542,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         if thread == bleedability.types.NONE { put_back(mut d, gone) }
     }
     let lost: u64 = 0
-    let to_score = select(mut d, f, title, mut found, mut titled, mut lost, mut dropped)
+    let to_score = select(mut d, f, title, mut found, mut titled, mut lost, spared, mut dropped)
     // Comments that stand apart are kept out of the search for the article and added after it.
     let remarks = bleedability.types.NONE
     if apart && within(d, thread, page) {
@@ -653,7 +624,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    let listed = rows && !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && keep_rows(mut d, f, article, holder)
+    let listed = spared == bleedability.types.NONE && !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE && keep_rows(mut d, f, article, holder)
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
@@ -1092,9 +1063,22 @@ priv fn alnum(s: str) -> str {
     out.to_str() ?? ""
 }
 
+/// Whether a block that is dropped for its `names` may still hold the article: only "banner" speaks against it, and
+/// it stands in the main part of the page, where notices about cookies and offers do not.
+priv fn may_hold_article(d: bleedability.types.Doc, n: u32, names: str) -> bool {
+    let low = bleedability.heuristics.lower(names)
+    if !low.contains("banner") || bleedability.heuristics.is_unlikely(low.replace("banner", "")) { return false }
+    let a = n
+    while a != bleedability.types.NONE && !bleedability.arena.is_any(d, a, "|footer|aside|nav|") {
+        if bleedability.arena.is_tag(d, a, "main") { return true }
+        a = bleedability.arena.parent(d, a)
+    }
+    false
+}
+
 /// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score. `lost` counts the text
 /// of dropped blocks that may be the main column (see `column_prose`).
-priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64, mut dropped: u64) -> Vec<u32> {
+priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64, spared: u32, mut dropped: Dropped) -> Vec<u32> {
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
@@ -1185,13 +1169,14 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                         }
                         lost += column_prose(d, node, match_string, page_text)
                     }
-                    if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") {
-                        let described = described_prose(d, node)
-                        lost += described
-                        // A retry gives the block back whole, the remarks with the description.
-                        if described > 0 { dropped += bleedability.clean.prose_len(d, node) }
-                    } else if !kept && !bleedability.heuristics.has_any(match_string, "ooter|idebar|ookie|onsent") {
-                        dropped += bleedability.clean.prose_len(d, node)
+                    if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
+                    if !kept && node == spared {
+                        kept = true
+                        // Its name must not count against it later either.
+                        bleedability.arena.remove_attr(mut d, node, "class")
+                    } else if !kept && may_hold_article(d, node, match_string) {
+                        let prose = bleedability.clean.prose_len(d, node)
+                        if prose > dropped.prose { dropped = Dropped { block: node, prose } }
                     }
                 }
             }
