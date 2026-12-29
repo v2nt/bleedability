@@ -39,49 +39,76 @@ pub fn has_any(s: str, alts: str) -> bool {
         before = b
     }
     let from: u64 = 0
-    while from <= a.len() {
-        let to = from
-        while to < a.len() && a[to] != '|' { to += 1 }
+    let at: u64 = 0
+    // The bars at or after `at`, sixteen places at a time.
+    let bars: u32 = 0
+    loop {
+        while bars == 0 && at + 16 <= a.len() {
+            bars = std.simd.boolx16.bitmask(std.simd.u8x16.load(a, at) == std.simd.u8x16.splat(124))
+            if bars == 0 { at += 16 }
+        }
+        let to = a.len()
+        if bars != 0 {
+            to = at + std.u32.trailing_zeros(bars).to_u64()
+            bars &= bars - 1
+            if bars == 0 { at += 16 }
+        } else {
+            while at < a.len() && a[at] != '|' { at += 1 }
+            to = at
+            at += 1
+        }
         if to == from { return true }
         if (seen >> (a[from] & 63).to_u32()) & 1 == 1 {
             let pair = if to - from == 1 { 0u8 } else { ((a[from] << 2) ^ (a[from] >> 3) ^ a[from + 1]) & 63 }
             if (to - from == 1 || (pairs >> pair.to_u32()) & 1 == 1) && holds(t, a[from..to]) { return true }
         }
+        if to == a.len() { return false }
         from = to + 1
     }
-    false
 }
 
 /// Whether the non-empty `word` occurs in `t`.
-priv const UNLIKELY: [str; 31] = ["-ad-", "ai2html", "banner", "breadcrumbs", "combx", "comment", "community", "cover-wrap", "disqus", "extra", "footer", "gdpr", "header", "legends", "menu", "related", "remark", "replies", "rss", "shoutbox", "sidebar", "skyscraper", "social", "sponsor", "supplemental", "ad-break", "agegate", "pagination", "pager", "popup", "yom-remote"]
-priv const OK_MAYBE: [str; 8] = ["and", "article", "body", "column", "content", "main", "mathjax", "shadow"]
-priv const BYLINE: [str; 5] = ["byline", "author", "dateline", "writtenby", "p-author"]
-priv const NEGATIVE: [str; 24] = ["-ad-", "hidden", "banner", "combx", "comment", "com-", "contact", "footer", "gdpr", "masthead", "media", "meta", "outbrain", "promo", "related", "scroll", "share", "shoutbox", "sidebar", "skyscraper", "sponsor", "shopping", "tags", "widget"]
-priv const POSITIVE: [str; 13] = ["article", "body", "content", "entry", "hentry", "h-entry", "main", "page", "pagination", "post", "text", "blog", "story"]
+pub const UNLIKELY: [str; 31] = ["-ad-", "ai2html", "banner", "breadcrumbs", "combx", "comment", "community", "cover-wrap", "disqus", "extra", "footer", "gdpr", "header", "legends", "menu", "related", "remark", "replies", "rss", "shoutbox", "sidebar", "skyscraper", "social", "sponsor", "supplemental", "ad-break", "agegate", "pagination", "pager", "popup", "yom-remote"]
+pub const OK_MAYBE: [str; 8] = ["and", "article", "body", "column", "content", "main", "mathjax", "shadow"]
+pub const BYLINE: [str; 5] = ["byline", "author", "dateline", "writtenby", "p-author"]
+pub const NEGATIVE: [str; 24] = ["-ad-", "hidden", "banner", "combx", "comment", "com-", "contact", "footer", "gdpr", "masthead", "media", "meta", "outbrain", "promo", "related", "scroll", "share", "shoutbox", "sidebar", "skyscraper", "sponsor", "shopping", "tags", "widget"]
+pub const POSITIVE: [str; 13] = ["article", "body", "content", "entry", "hentry", "h-entry", "main", "page", "pagination", "post", "text", "blog", "story"]
 
-/// `has_any` for a list that is split already, of literals without a lone space.
-priv fn has_one(s: str, words: [str]) -> bool {
+/// The same for a word that only contains the name of page furniture (`whole_words`).
+pub const TRIMMED: [str; 11] = ["commentar", "commentat", "nrelated", "rrelated", "autopagerize", "-promoted", "_promoted", "extrabold", "extra-bold", "extralight", "extra-light"]
+
+/// Where the words of each list above can begin. Bit `w` of entry `32 * k + c` is set if the byte at place `k` of word
+/// `w` is `c` in its low five bits, for the first three places. A test makes each table
+/// from its list (`starts`) and compares the two.
+pub const UNLIKELY_AT: [u32; 96] = [0, 100663298, 12, 240, 256, 512, 1024, 2048, 4096, 0, 0, 0, 8192, 16385, 0, 0, 939524096, 0, 491520, 33030144, 0, 0, 0, 0, 0, 1073741824, 0, 0, 0, 0, 0, 0, 0, 402653189, 0, 0, 33556480, 258048, 0, 67108864, 524288, 1048834, 0, 2097152, 0, 0, 0, 1614808304, 8388608, 0, 8, 262144, 0, 16777216, 0, 0, 512, 0, 0, 0, 0, 0, 0, 0, 0, 4096, 0, 4194304, 1048577, 67108872, 0, 402661376, 0, 0, 0, 0, 32768, 1107361904, 16388, 8913920, 553781248, 0, 2, 262400, 512, 0, 128, 0, 0, 2097152, 0, 0, 0, 0, 0, 0]
+pub const OK_MAYBE_AT: [u32; 96] = [0, 3, 4, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 1, 28, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 5, 0, 0, 0, 0, 32, 0, 0, 8, 0, 16, 0, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+pub const BYLINE_AT: [u32; 96] = [0, 2, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 8, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+pub const NEGATIVE_AT: [u32; 96] = [0, 0, 4, 120, 0, 0, 128, 256, 2, 0, 0, 0, 0, 3585, 0, 4096, 8192, 0, 16384, 4161536, 4194304, 0, 0, 8388608, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4194821, 0, 32768, 256, 19456, 0, 0, 2293760, 8650754, 0, 524288, 0, 0, 0, 248, 1048576, 0, 8192, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65536, 0, 0, 8651779, 0, 0, 4194304, 0, 0, 0, 0, 16384, 56, 68, 3285120, 256, 0, 32768, 512, 6144, 0, 0, 0, 0, 524288, 0, 0, 0, 0, 0, 0]
+pub const POSITIVE_AT: [u32; 96] = [0, 1, 2050, 4, 0, 8, 0, 0, 48, 0, 0, 0, 0, 64, 0, 0, 896, 0, 0, 4096, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 448, 0, 0, 0, 1040, 0, 0, 0, 0, 0, 0, 2048, 32, 8, 518, 0, 0, 1, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 384, 0, 64, 0, 0, 0, 0, 20, 6144, 0, 0, 0, 512, 9, 0, 0, 0, 1024, 0, 0, 0, 0, 0, 0, 0]
+pub const TRIMMED_AT: [u32; 96] = [0, 16, 0, 3, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 32, 4, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 96, 0, 12, 0, 0, 16, 0, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 96, 0, 1936, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+/// `has_any` for a list with a table, on the lowercase form of `s`: the low five bits of a letter are the same in both
+/// cases, so nothing is copied, and the few places where a word can begin are compared.
+priv fn has_one(s: str, words: [str], at: [u32; 96]) -> bool {
     let t: [u8] = s
-    if t.len() < 2 { return false }
-    let seen: u64 = 0
-    // The same for each two bytes in a row, which rules out most of the literals that are left.
-    let pairs: u64 = 0
-    let before: u8 = 0
-    for i in 0..t.len() {
-        let b = t[i]
-        seen |= 1u64 << (b & 63).to_u32()
-        pairs |= 1u64 << (((before << 2) ^ (before >> 3) ^ b) & 63).to_u32()
-        before = b
-    }
-    for i in 0..words.len() {
-        let w: [u8] = words[i]
-        if (seen >> (w[0] & 63).to_u32()) & 1 == 1 {
-            let pair = if w.len() == 1 { 0u8 } else { ((w[0] << 2) ^ (w[0] >> 3) ^ w[1]) & 63 }
-            if (w.len() == 1 || (pairs >> pair.to_u32()) & 1 == 1) && holds(t, w) { return true }
+    let i: u64 = 0
+    while i + 2 < t.len() {
+        let hits = at[(t[i] & 31).to_u64()] & at[32 + (t[i + 1] & 31).to_u64()] & at[64 + (t[i + 2] & 31).to_u64()]
+        while hits != 0 {
+            let w: [u8] = words[std.u32.trailing_zeros(hits).to_u64()]
+            if i + w.len() <= t.len() {
+                let k: u64 = 0
+                while k < w.len() && small(t[i + k]) == w[k] { k += 1 }
+                if k == w.len() { return true }
+            }
+            hits &= hits - 1
         }
+        i += 1
     }
     false
 }
+
+priv fn small(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
 
 priv fn holds(t: [u8], word: [u8]) -> bool {
     let i: u64 = 0
@@ -99,7 +126,7 @@ priv fn holds(t: [u8], word: [u8]) -> bool {
 /// `names` without the words that only contain the name of page furniture: a commentary is no comment, and
 /// "unrelated" is not related.
 pub fn whole_words(names: str) -> str {
-    if !has_one_case(names, ["commentar", "commentat", "nrelated", "rrelated", "autopagerize", "-promoted", "_promoted", "extrabold", "extra-bold", "extralight", "extra-light"]) { return names.clone() }
+    if !has_one(names, TRIMMED, TRIMMED_AT) { return names.clone() }
     let low = lower(names)
     // Blogs mark their main column "autopagerize_page_element" for scripts that load the next page.
     low = low.replace("autopagerize", "words")
@@ -119,17 +146,8 @@ pub fn whole_words(names: str) -> str {
 
 /// REGEXPS.unlikelyCandidates over class+id text.
 pub fn is_unlikely(s: str) -> bool {
-    has_one_case(s, UNLIKELY)
+    has_one(s, UNLIKELY, UNLIKELY_AT)
 }
-/// `has_one` on the lowercase form of `s`, which is copied only when it has a capital.
-priv fn has_one_case(s: str, words: [str]) -> bool {
-    let t: [u8] = s
-    for i in 0..t.len() {
-        if t[i] >= 65 && t[i] <= 90 { return has_one(lower(s), words) }
-    }
-    has_one(s, words)
-}
-
 /// Whether the lowercase form of `s` contains `word`, which is lowercase and not empty.
 pub fn contains_any_case(s: str, word: str) -> bool {
     if s.contains(word) { return true }
@@ -168,9 +186,9 @@ pub fn contains_any_case(s: str, word: str) -> bool {
 priv fn fold(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
 
 /// REGEXPS.okMaybeItsACandidate.
-pub fn is_ok_maybe(s: str) -> bool { has_one_case(s, OK_MAYBE) }
+pub fn is_ok_maybe(s: str) -> bool { has_one(s, OK_MAYBE, OK_MAYBE_AT) }
 /// REGEXPS.byline.
-pub fn is_byline(s: str) -> bool { has_one_case(s, BYLINE) }
+pub fn is_byline(s: str) -> bool { has_one(s, BYLINE, BYLINE_AT) }
 
 priv fn is_alnum(b: u8) -> bool { (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
 
@@ -273,7 +291,7 @@ pub fn scrub_class(s: str) -> str {
 priv fn is_gap(b: u8) -> bool { b == 32 || b == 9 || b == 10 || b == 12 || b == 13 }
 
 priv fn negative(s: str) -> bool {
-    s == "hid" || s.ends_with(" hid") || s.starts_with("hid ") || s.contains(" hid ") || has_one(s, NEGATIVE)
+    s == "hid" || s.ends_with(" hid") || s.starts_with("hid ") || s.contains(" hid ") || has_one(s, NEGATIVE, NEGATIVE_AT)
 }
 
 priv fn name_weight(s: str) -> f64 {
@@ -281,7 +299,7 @@ priv fn name_weight(s: str) -> f64 {
     let l = lower(s)
     let w = 0.0
     if negative(l) { w -= 25.0 }
-    if has_one(l, POSITIVE) { w += 25.0 }
+    if has_one(l, POSITIVE, POSITIVE_AT) { w += 25.0 }
     w
 }
 
