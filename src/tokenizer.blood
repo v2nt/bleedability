@@ -9,15 +9,23 @@ pub struct Token {
     pub closed: bool = false
 }
 
+/// Reads a page it does not own: pages are large, and most need no change first (see [`line_feeds`]).
 pub struct Lexer {
-    pub src: str
+    pub src: view str
     pub pos: u64 = 0
 }
 
-pub fn lexer(src: str) -> bleedability.tokenizer.Lexer {
-    let s = if src.contains("\r") { src.replace("\r\n", "\n").replace("\r", "\n") } else { src.clone() }
-    let pos: u64 = if s.starts_with("\u{FEFF}") { 3 } else { 0 }
-    bleedability.tokenizer.Lexer { src: s, pos }
+/// `src` with each CRLF or CR as one LF, or `.None` when it has no CR.
+pub fn line_feeds(src: str) -> Option<str> {
+    if !src.contains("\r") { return .None }
+    let s = src.replace("\r\n", "\n")
+    .Some(if s.contains("\r") { s.replace("\r", "\n") } else { s })
+}
+
+/// A lexer for a page without CR.
+pub fn lexer(src: view str) -> bleedability.tokenizer.Lexer {
+    let pos: u64 = if src.starts_with("\u{FEFF}") { 3 } else { 0 }
+    bleedability.tokenizer.Lexer { src, pos }
 }
 
 priv fn ws(c: u8) -> bool { c == 32 || c == 10 || c == 9 || c == 12 }

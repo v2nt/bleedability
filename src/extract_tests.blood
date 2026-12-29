@@ -1285,3 +1285,47 @@ test "compat: a line break in a drawing's text is written without an end tag" {
     let math = "<title>Rivers and towns here</title><div class=sidebar><p>a<math><annotation-xml encoding=\"text/html\">one<br>two</annotation-xml></math> tail text</p>"
     assert run_compat(math).content.contains("one<br>two</annotation-xml>")
 }
+
+/// A page whose article is widened from one block to its neighbours, with `side` in a block that the first attempt drops.
+priv fn widened(side: str) -> str {
+    let w = sentence().repeat(4)
+    let names = ""
+    for i in 0..5 { names.push("<p>Name $i, of Town $i, in Country $i, joined</p>") }
+    bare("<div class=\"sidebar\">${side}</div><div class=\"top\"><div class=\"lead\"><blockquote>FIRST $w</blockquote></div><div class=\"names\">${names}</div><div class=\"more\"><blockquote>LAST $w</blockquote></div></div>")
+}
+
+test "the signature a widened page dropped is found at the first attempt and when every retry follows" {
+    for threshold in [500u64, 100000] {
+        let o = bleedability.types.Options { char_threshold: threshold }
+        let signed = bleedability.extract.extract(widened("<span class=\"author\">Ann Lee</span>"), o)
+        assert signed.byline == "Ann Lee"
+        assert signed.text_content.contains("FIRST") && signed.text_content.contains("LAST")
+        for side in ["<a REL=author>Ann Lee</a>", "<span itemprop=\"author name\">Ann Lee</span>", "<span id=\"By&#76;ine\">Ann Lee</span>"] {
+            assert bleedability.extract.extract(widened(side), o).byline == "Ann Lee"
+        }
+        assert bleedability.extract.extract(widened("<span>Ann Lee</span>"), o).byline == ""
+        assert bleedability.extract.extract(widened("<span class=\"author\"></span>"), o).byline == ""
+    }
+}
+
+test "every retry starts from the unchanged page" {
+    // The first attempt drops the sidebar and later ones clean the list; the last gives all of it.
+    for times in [1u64, 12] {
+        let page = "<body><div class=\"sidebar\"><ul><li><a href=\"/a\">Link one</a></li><li><a href=\"/b\">Link two</a></li></ul><p>${sentence().repeat(times)}</p></div></body>"
+        for compat in [false, true] {
+            let o = bleedability.types.Options { url: "https://x.test/", char_threshold: 5000, tune: bleedability.types.Tune { compat: compat } }
+            let a = bleedability.extract.extract(page, o)
+            assert a.text_content.contains("to be scored")
+            assert a.content.contains("https://x.test/a") && a.content.contains("https://x.test/b")
+        }
+    }
+}
+
+test "a fallback that changes nothing leaves the result, and a later one is still tried" {
+    let body = "${prose("Recovered")}${prose("Further")}${prose("Again")}"
+    // The `noscript` in the head is not opened; the hidden block then gives the article.
+    let a = run("<html><head><noscript><link rel=stylesheet href=/a.css></noscript></head><body><p>Loading</p><div hidden>${body}</div></body></html>")
+    assert a.text_content.contains("Recovered")
+    let b = run("<html><head><noscript><link rel=stylesheet href=/a.css></noscript></head><body><p>Loading, one moment.</p></body></html>")
+    assert b.text_content.contains("Loading, one moment.")
+}

@@ -1466,12 +1466,19 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
 /// Only a `frameset` that replaces the body takes elements out of the tree, so passing the limit settles it
 /// unless one can still come.
 pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) -> bleedability.types.Doc {
-    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
+    let unix = bleedability.tokenizer.line_feeds(src) ?? ""
+    let page: view str = if unix.is_empty() { src } else { unix }
+    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(page), budget: 4194304 + 8 * src.len(), shadow: shadow }
     // Real pages hold about 115 bytes of source per node; denser ones grow the arena as usual. On a large page growing
-    // costs memory, so there the `<` are counted: at most an element and a text come with each, mostly only one. The
-    // second bound keeps a page of bare `<` from reserving many times its size.
+    // costs memory, so count the `<` first. Only dense pages need the closer count that distinguishes bare `<` from tags.
     let nodes = src.len() / 100
-    if src.len() >= 1048576 { nodes = std.num.min(std.bytes.count_byte(src, 60) * 3 / 2 + 16, src.len() / 32) }
+    if src.len() >= 1048576 {
+        nodes = std.bytes.count_byte(src, 60) * 3 / 2 + 16
+        if nodes > src.len() / 32 { nodes = bleedability.arena.expected_nodes(src) }
+    }
+    // The last tag before a limit stops the page may add a few more nodes.
+    if max_nodes != 0 && nodes > max_nodes { nodes = max_nodes + 64 }
+    if max_elements != 0 && nodes / 2 > max_elements { nodes = max_elements * 2 + 64 }
     p.d.nodes.reserve(nodes)
     let frames = max_elements != 0 && bleedability.heuristics.lower(src).contains("<frameset")
     loop {
