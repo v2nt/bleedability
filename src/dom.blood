@@ -1466,7 +1466,9 @@ pub fn parse_with(src: str, max_nodes: u64, shadow: bool) -> bleedability.types.
 /// Only a `frameset` that replaces the body takes elements out of the tree, so passing the limit settles it
 /// unless one can still come.
 pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) -> bleedability.types.Doc {
-    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(src), budget: 4194304 + 8 * src.len(), shadow: shadow }
+    let unix = bleedability.tokenizer.line_feeds(src) ?? ""
+    let page: view str = if unix.is_empty() { src } else { unix }
+    let p = P { d: bleedability.arena.new_doc(), x: bleedability.tokenizer.lexer(page), budget: 4194304 + 8 * src.len(), shadow: shadow }
     // Real pages hold about 115 bytes of source per node; denser ones grow the arena as usual. On a large page growing
     // costs memory, so there the `<` are counted: at most an element and a text come with each, mostly only one. The
     // second bound keeps a page of bare `<` from reserving many times its size.

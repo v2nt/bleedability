@@ -185,3 +185,8 @@ test "select and quirks follow the standard" {
         assert(bleedability.arena.tag_of(d, bleedability.arena.parent(d, t)) == holder)
     }
 }
+
+test "CR and CRLF parse as LF" {
+    assert(dump("\u{FEFF}<p\r\nid=a>x\r\ny\rz<pre>\r\nq</pre>") == dump("\u{FEFF}<p\nid=a>x\ny\nz<pre>\nq</pre>"))
+    assert(dump("<p>x\r\ny\rz") == "<html><head><body><p>'x\ny\nz'")
+}

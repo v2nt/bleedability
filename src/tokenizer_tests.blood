@@ -31,3 +31,23 @@ test "script content ends only at its own end tag" {
         assert t == body
     }
 }
+
+test "names are lowercased and keep unusual bytes" {
+    let x = bleedability.tokenizer.lexer("<dIv\0É DATA-Id=1 =x=2 a\0B plain/Q>")
+    let t = bleedability.tokenizer.next(mut x, false)
+    assert t.name == "div\u{FFFD}É"
+    let names = ["data-id", "=x", "a\u{FFFD}b", "plain", "q"]
+    assert t.attrs.len() == names.len()
+    for i in 0..names.len() { assert t.attrs[i].name == names[i] }
+    assert t.attrs[1].value == "2"
+    // A name cut off by the end of the page is no tag.
+    for page in ["<div", "<div cla"] {
+        let y = bleedability.tokenizer.lexer(page)
+        assert bleedability.tokenizer.next(mut y, false).kind == 0
+    }
+}
+
+test "line feeds are only rewritten in a page with CR" {
+    assert bleedability.tokenizer.line_feeds("a\nb").is_none()
+    assert (bleedability.tokenizer.line_feeds("a\r\nb\rc\r\r\n\n") ?? "") == "a\nb\nc\n\n\n"
+}
