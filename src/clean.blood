@@ -159,6 +159,55 @@ priv fn holds_block(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
+priv const RUNNING: str = "|a|abbr|b|bdi|cite|code|em|font|i|label|mark|small|span|strong|time|u|"
+
+/// The character next to `n` on its line, before it or after it, or 0. A block or a line break ends the line.
+priv fn beside(d: bleedability.types.Doc, n: u32, back: bool) -> u32 {
+    let c = n
+    let inside = false
+    for _ in 0..24 {
+        let s = if inside { if back { bleedability.arena.last_child(d, c) } else { bleedability.arena.first_child(d, c) } } else if back { bleedability.arena.prev_sibling(d, c) } else { bleedability.arena.next_sibling(d, c) }
+        if s == bleedability.types.NONE {
+            if !inside {
+                c = bleedability.arena.parent(d, c)
+                if c == bleedability.types.NONE || !bleedability.arena.is_any(d, c, RUNNING) { return 0 }
+            }
+            inside = false
+            continue
+        }
+        c = s
+        inside = false
+        if bleedability.arena.is_text(d, c) {
+            let t: view str = d.nodes[c.to_u64()].text
+            if t.len() > 0 {
+                let i: u64 = if back { t.len() - 1 } else { 0 }
+                while i > 0 && (t.byte(i) & 192) == 128 { i -= 1 }
+                for ch in t[i..].chars() { return ch + 0 }
+            }
+        } else if bleedability.arena.is_element(d, c) {
+            if !bleedability.arena.is_any(d, c, RUNNING) { return 0 }
+            inside = true
+        }
+    }
+    0
+}
+
+/// Letters and digits in common space-separated scripts. Leave CJK and punctuation alone.
+priv fn in_word(c: u32) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xc0 && c <= 0x2af && c != 0xd7 && c != 0xf7) || (c >= 0x391 && c <= 0x481)
+}
+
+/// Before `n` is taken out: leaves a space when it is all that parts two words.
+pub fn part_words(mut d: bleedability.types.Doc, n: u32) {
+    if d.tune.compat || !bleedability.arena.is_any(d, n, "|span|i|em|b|small|svg|img|input|select|button|") { return }
+    if bleedability.arena.first_child(d, n) == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|span|i|em|b|small|") { return }
+    let p = bleedability.arena.parent(d, n)
+    if p == bleedability.types.NONE || !in_word(beside(d, n, true)) || !in_word(beside(d, n, false)) { return }
+    if bleedability.heuristics.has_ancestor(d, n, "code", SMALL) || bleedability.heuristics.has_ancestor(d, n, "pre", SMALL) { return }
+    let gap = bleedability.arena.new_text(mut d, " ")
+    bleedability.arena.insert_before(mut d, p, gap, n)
+}
+
 /// Readability _replaceBrs.
 priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
     for br in elements(d, body, "|br|") {
@@ -174,6 +223,9 @@ priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
             next = sibling
         }
         if !replaced || bleedability.arena.parent(d, br) == bleedability.types.NONE { continue }
+        // A trailing run inside inline markup separates its text from the next sibling.
+        // Replacing it with an empty paragraph would remove the break altogether.
+        if !d.tune.compat && next == bleedability.types.NONE && bleedability.arena.is_any(d, bleedability.arena.parent(d, br), RUNNING) { continue }
         let p = bleedability.arena.new_element(mut d, "p")
         bleedability.arena.replace(mut d, br, p)
         next = bleedability.arena.next_sibling(d, p)
@@ -451,6 +503,7 @@ priv fn clean_tag(mut d: bleedability.types.Doc, root: u32, tag: str) {
         i -= 1
         let n = found.get_cloned(i) ?? bleedability.types.NONE
         if bleedability.arena.parent(d, n) == bleedability.types.NONE || (embed && is_allowed_embed(d, n)) { continue }
+        if !embed { part_words(mut d, n) }
         bleedability.arena.detach(mut d, n)
     }
 }

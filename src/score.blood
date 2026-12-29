@@ -114,7 +114,7 @@ priv fn is_alike(d: bleedability.types.Doc, a: u32, b: u32) -> bool {
 }
 
 /// The text of the children of `n` that are entries of one list, such as the cards of a shop or a directory:
-/// alike, five or more, at most `most` bytes long on average, and most of what `n` says. 0 without them.
+/// alike, five or more, at most `most` characters long on average, and most of what `n` says. 0 without them.
 priv fn row_text(d: bleedability.types.Doc, text: Vec<u64>, plain: Vec<u64>, n: u32, most: u64) -> u64 {
     // The kind that most children have, found in one pass by letting unlike ones cancel out.
     let kind = bleedability.types.NONE
@@ -173,6 +173,18 @@ priv fn in_post(d: bleedability.types.Doc, text: Vec<u64>, article: u32) -> bool
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
 /// that is mostly prose has no such rows, only related posts.
 priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32) {
+    // At least three of five entries must have links. Avoid allocating per-node
+    // counters for plain prose and for large pages of unlinked markup.
+    let links: u64 = 0
+    let item = bleedability.arena.next_in(d, article, article)
+    while item != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, item, "a") {
+            links += 1
+            if links == 3 { break }
+        }
+        item = bleedability.arena.next_in(d, article, item)
+    }
+    if links < 3 { return }
     let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
     let all = text[article.to_u64()]
     if all < 300 { return }
@@ -579,7 +591,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    if !d.tune.compat && thread == bleedability.types.NONE { keep_rows(mut d, f, article) }
+    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE { keep_rows(mut d, f, article) }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
@@ -1022,6 +1034,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
+            bleedability.clean.part_words(mut d, node)
             node = remove_and_next(mut d, node)
             continue
         }

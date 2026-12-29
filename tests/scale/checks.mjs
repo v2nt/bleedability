@@ -223,16 +223,36 @@ export function checkOutline(outline, md) {
   return out;
 }
 
+// If the first link or picture will not fit, the renderer can show just the
+// opening line's text. Check that text independently with markdown-it.
+function openingText(body, md, room) {
+  if (!body || body.includes("\n") || room <= 0) return false;
+  let linked = false;
+  for (const line of md.split("\n")) {
+    if (!line.trim() || /^(---|___)$/.test(line)) continue;
+    if (line.includes("](") && [...line].length > room) linked = true;
+    if (!linked) return false;
+    const root = fragment(SAFE.render(line));
+    const text = visible(root, true).replace(/\s+/g, " ").trim();
+    if (text) return body === text || ([...body].length >= room - 2 && text.startsWith(body));
+  }
+  return false;
+}
+
 export function checkMax(cut, md, limit) {
   const out = [], n = [...cut.trimEnd()].length;
   if (n > limit) out.push(["max:too long", `${n} > ${limit}`]);
   const m = /\n*\[Cut: the first (\d+) of (\d+) characters are shown\.\]\s*$/.exec(cut);
   // Too short a limit for the note (under about 100 characters) leaves it out.
-  if (!m) { if (cut.trimEnd() !== md.trimEnd() && !(limit < 110 && md.startsWith(cut.trimEnd()))) out.push(["max:no note but different", ""]); return out; }
+  if (!m) {
+    const body = cut.trimEnd();
+    if (body !== md.trimEnd() && !(limit < 110 && (md.startsWith(body) || openingText(body, md, limit)))) out.push(["max:no note but different", ""]);
+    return out;
+  }
   const body = cut.slice(0, m.index).trimEnd();
   // The marks that close cut emphasis are added, not counted.
   const added = /[*~`]*$/.exec(body)[0].length;
-  if (!md.startsWith(body) && !md.startsWith(body.slice(0, body.length - added))) out.push(["max:not a prefix", ""]);
+  if (!md.startsWith(body) && !md.startsWith(body.slice(0, body.length - added)) && !openingText(body, md, limit - m[0].length)) out.push(["max:not a prefix", ""]);
   // Only where the blocks before it would leave more than half of the room empty is a block cut.
   else if (body.lastIndexOf("\n\n") * 2 >= limit - m[0].trim().length - 2 && md[body.length] !== "\n") out.push(["max:cut inside a line", clip(body.slice(-60))]);
   if (+m[1] > [...body].length + 2 || +m[1] < [...body].length - added - 2) out.push(["max:note count", `${m[1]} != ${[...body].length}`]);

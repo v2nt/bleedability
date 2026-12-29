@@ -24,7 +24,11 @@ const good = { json: json(() => {}), html: html(""), md: md((m) => m), outline: 
 // What the checks once took for faults. Each is right as it stands.
 const about = (m, t, h) => C.checkMarkdown(m, t, C.fragment(h)), long = "word ".repeat(60).trim();
 const cutAt = (shown, n, whole, limit) => C.checkMax(`${shown}\n\n[Cut: the first ${n} of 9999 characters are shown.]\n`, whole, limit);
+const urlTooLong = "https://example.org/" + "x".repeat(320);
 Object.assign(good, {
+  "short link label": C.checkMax("First link\n", `[First link](${urlTooLong})`, 60),
+  "linked image": cutAt("A view", 6, `[![A view](${urlTooLong})](${urlTooLong})`, 300),
+  "text after empty image": cutAt("Page title", 10, `![](${urlTooLong})\n\n---\n\n## Page title`, 300),
   "raised heading": about("## The 1^er *day*[^1]\n\n[^1]: Note", "The 1er day[1]\n\n[1]: Note", "<h2>The 1<sup>er</sup> <i>day</i><sup>1</sup></h2>"),
   "heading in a listing": about("```\nTitle\n```", "Title", "<pre><h3>Title</h3></pre>"),
   "listing in a cell": about("| A | B |\n| --- | --- |\n| `x = 1` | y |", "A\tB\nx = 1\ty", "<table><tr><th>A</th><th>B</th></tr><tr><td><pre>x = 1</pre></td><td>y</td></tr></table>"),
@@ -44,6 +48,8 @@ good["underscores and marks"] = marked("period_id __init__ m^2 H_2O x_max a [ima
 const words = (t) => C.checkWords({ ...j, textContent: t }, t, c, page, doc);
 const cat = "![A cat](https://example.org/a.png)";
 const broken = [
+  ["max:not a prefix", cutAt("Other", 5, `[First](${urlTooLong})\n\nOther`, 300)],
+  ["max:no note but different", C.checkMax("First", `[First link](${urlTooLong})`, 60)],
   ["json:length", json((k) => k.length++)], ["json:keys", json((k) => delete k.dir)], ["json:type", json((k) => (k.title = 5))], ["json:ok flag", json((k) => (k.ok = false))],
   ["json:reading time", json((k) => (k.readingTimeMin = 0))], ["json:metadata-only differs", json((k) => (k.title += "x"))], ["json:markdown differs", json((k) => (k.markdown += "x"))],
   ["html:<script>", html("<script>1</script>")], ["html:event handler", html("<b onclick=x>b</b>")], ["html:unsafe href", html("<a href=' java&#10;script:x'>b</a>")], ["html:unsafe href data", html("<a href='data:text/html,x'>b</a>")],

@@ -495,6 +495,28 @@ priv const PROSE: str = "<p>This paragraph of the article is long enough to coun
 /// The whole pipeline on a page whose article is `body` between paragraphs.
 priv fn page(body: str) -> bleedability.types.Article { page_with(body, "", false) }
 
+test "a word next to a dropped separator, icon or control stays apart" {
+    for gap in ["<span aria-hidden=\"true\">/</span>", "<span style=\"display:none\">x</span>", "<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>", "<input type=\"text\">", "<select><option>1</option></select>", "<button>Go</button>"] {
+        let body = "<p><span>Alpha</span>$gap<span>Beta</span> end.</p>"
+        assert page(body).text_content.contains("Alpha Beta end.")
+        assert page_with(body, "", true).text_content.contains("AlphaBeta end.")
+        assert page("<p><span>Alpha</span>$gap<span>, beta</span> end.</p>").text_content.contains("Alpha, beta end.")
+    }
+}
+
+test "dropped markup leaves punctuation, code and unspaced writing alone" {
+    let gap = "<span aria-hidden=\"true\">/</span>"
+    let got = page("<p>Café${gap}Été. 東京${gap}駅. A。${gap}B. inter<span hidden></span>nal. <code>user${gap}Name</code></p>")
+    assert got.text_content.contains("Café Été. 東京駅. A。B. internal. userName")
+}
+
+test "trailing breaks in an inline element still separate words" {
+    let body = "<p>Read <b>Alpha<br><br></b>Beta now.</p>"
+    assert page(body).content.contains("Alpha<br></b>Beta")
+    assert !page(body).text.contains("AlphaBeta")
+    assert page_with(body, "", true).content.contains("Alpha</b>Beta")
+}
+
 priv fn page_with(body: str, outside: str, compat: bool) -> bleedability.types.Article {
     let o = bleedability.types.Options { url: "https://site.test/post" }
     o.tune.compat = compat

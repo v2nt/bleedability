@@ -52,7 +52,7 @@ The time for the small page varies: another run gave 1.5 ms for bleedability and
 
 ## Release
 
-A pushed tag `v*` runs `ci.yml` and then `release.yml`, which creates the GitHub release with:
+On a push of a `v*` tag, `release.yml` checks that the version matches `package.blood`, then calls `ci.yml`. The Linux jobs install Clang 16 from the LLVM package repository for Ubuntu 22.04. Once the checks pass, the workflow creates the GitHub release with the following files.
 
 - one archive each for `linux-x86_64`, `linux-arm64`, `macos-arm64` and `windows-x86_64`;
 - the npm package, `install.sh` and `install.ps1`;
@@ -81,7 +81,7 @@ Both accept a version and download the archive and `SHA256SUMS.txt` from the Git
 
 ## Not tested yet
 
-- The workflows have only been checked with `actionlint`. They have never run on GitHub, so the `linux-arm64` build and the macOS install test have never run either.
+- The full workflows have yet to run on GitHub. Local tests covered staged archives, checksums and installation of the real binary on Windows x64 and Ubuntu 22.04 x64.
 - The Homebrew formula and the Scoop manifest have not been used with `brew` or `scoop`.
 - `install.ps1` ran in Windows PowerShell 5.1, not in PowerShell 7. `install.sh` ran on Ubuntu 22.04 only.
-- The npm package was tested in Node 24 on Windows and Node 22 on Linux, and briefly in headless Microsoft Edge. Node 20 has not been run. The entries for Bun and Cloudflare Workers have not been run.
+- The npm package was tested in Node 24 and 26 on Windows, Node 20 and 22 on Linux, and briefly in headless Microsoft Edge. The entries for Bun and Cloudflare Workers have not been run.

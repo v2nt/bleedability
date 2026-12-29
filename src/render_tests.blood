@@ -94,9 +94,13 @@ test "an outline gives the place of each heading in the full output" {
 }
 
 test "a character limit never shows a thematic break alone" {
-    let a = bleedability.types.Article { ok: true, markdown: "---\n\n${"word ".repeat(50).trim()}\n" }
-    assert render(a, .Md, false, Shape { max_chars: 5 }) == "word\n"
-    assert render(a, .Md, false, Shape { max_chars: 14 }).starts_with("---\n\nword")
+    let html = "<html><body><article><hr><p>${"word ".repeat(150)}</p></article></body></html>"
+    for opts in [bleedability.types.Options {}, compat()] {
+        let a = bleedability.extract.extract(html, opts)
+        assert a.markdown.starts_with("---\n\nword")
+        assert render(a, .Md, false, Shape { max_chars: 5 }) == "word\n"
+        assert render(a, .Md, false, Shape { max_chars: 14 }).starts_with("---\n\nword")
+    }
 }
 
 test "a character limit cuts between blocks and counts its note" {
