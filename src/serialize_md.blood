@@ -71,6 +71,8 @@ priv struct Writer {
     gap: bool = false
     /// A picture that left no text ended here: it kept the words around it apart.
     pictured: bool = false
+    /// The last word ended in a script that puts no spaces between words, as in `2年`.
+    unspaced: bool = false
     /// The last word written ended in a letter or digit, whatever markers have closed since.
     lettered: bool = false
     /// Closers written before another marker, and where they end: what follows them is not known yet.
@@ -441,10 +443,14 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
                 w.oneline += 1
             }
         },
-        "strong" | "b" => push_mark(mut w, 1, "**", "**", n),
+        "strong" | "b" => {
+            if !goes_on(mut w, d, n, 1, 2) { push_mark(mut w, 1, "**", "**", n) }
+        },
         // An empty one is an icon.
         "em" | "i" if !d.tune.compat && bleedability.arena.first_child(d, n) == bleedability.types.NONE => w.pictured = true,
-        "em" | "i" => push_mark(mut w, 2, "*", "*", n),
+        "em" | "i" => {
+            if !goes_on(mut w, d, n, 2, 1) { push_mark(mut w, 2, "*", "*", n) }
+        },
         "del" | "s" | "strike" => {
             if w.plain { push_mark(mut w, 3, "[deleted: ", "]", n) } else { push_mark(mut w, 3, "~~", "~~", n) }
         },
@@ -457,6 +463,9 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "a" => {
+            // Two links that touch are two things, unless they are halves of one.
+            let prev = bleedability.arena.prev_sibling(d, n)
+            if !d.tune.compat && prev != bleedability.types.NONE && bleedability.arena.is_tag(d, prev, "a") && bleedability.arena.attr(d, prev, "href") != bleedability.arena.attr(d, n, "href") { w.pictured = true }
             let url = target(w, d, n)
             if url.len() > 0 && !w.plain {
                 let title = title_of(bleedability.arena.attr(d, n, "title"))
@@ -465,6 +474,11 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             }
         },
         "code" | "kbd" | "samp" | "tt" => {
+            // Keys side by side are drawn apart; `<kbd>F</kbd>ile` is one word.
+            if tag == "kbd" && !d.tune.compat {
+                let prev = bleedability.arena.prev_sibling(d, n)
+                if (prev == bleedability.types.NONE || bleedability.arena.is_element(d, prev)) && w.lettered && !w.bol && !w.br && w.want == 0 { w.space = true }
+            }
             if !w.plain && has_text(d, n) {
                 // An element never closed holds whole sections, which one line of code would glue.
                 if holds_sections(d, n) { return true }
@@ -483,6 +497,12 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             let prev = bleedability.arena.prev_element(d, n)
             if prev != bleedability.types.NONE && bleedability.arena.next_sibling(d, prev) == n && bleedability.arena.tag_of(d, prev) == tag { w.space = true }
         },
+        // A date is a word of its own; small print beside another element is a note to it.
+        "time" if !d.tune.compat => w.pictured = true,
+        "small" if !d.tune.compat => {
+            let prev = bleedability.arena.prev_sibling(d, n)
+            if prev != bleedability.types.NONE && bleedability.arena.is_element(d, prev) && !is_ordinal(short_text(d, n, true)) { w.pictured = true }
+        },
         "img" => {
             let before = w.out.len()
             if images || w.plain { image(mut w, d, n) }
@@ -499,7 +519,9 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             if !w.plain { media(mut w, d, n) }
             return false
         },
-        _ => {},
+        _ => {
+            if is_part(d, n, tag, true) { w.pictured = true }
+        },
     }
     true
 }
@@ -556,6 +578,8 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
             if w.oneline == 0 { pop_frame(mut w) }
         },
         "code" => w.coded = true,
+        "time" if !d.tune.compat => w.pictured = true,
+        _ if is_part(d, n, tag, false) => w.pictured = true,
         "rt" => {
             if !bleedability.arena.text_content(d, n).is_empty() {
                 w.space = false
@@ -759,7 +783,17 @@ priv fn head_line(mut w: Writer, d: bleedability.types.Doc, tr: u32) {
 priv fn wraps_list(d: bleedability.types.Doc, n: u32) -> bool {
     if d.tune.compat || !is_list(d, n) { return false }
     let li = only_child(d, n)
-    li != bleedability.types.NONE && bleedability.arena.is_tag(d, li, "li") && is_list(d, only_child(d, li))
+    li != bleedability.types.NONE && bleedability.arena.is_tag(d, li, "li") && is_list(d, only_block(d, li))
+}
+
+/// `only_child`, looked for through `div`s that hold nothing else.
+priv fn only_block(d: bleedability.types.Doc, n: u32) -> u32 {
+    let c = only_child(d, n)
+    for _ in 0..8 {
+        if c == bleedability.types.NONE || !bleedability.arena.is_tag(d, c, "div") { return c }
+        c = only_child(d, c)
+    }
+    c
 }
 
 priv fn is_list(d: bleedability.types.Doc, n: u32) -> bool {
@@ -887,7 +921,11 @@ priv fn push_bullet(mut w: Writer) {
 /// Writes an owed label on its own line, so a block that must start a line still can.
 priv fn flush_label(mut w: Writer) {
     if w.label.is_empty() { return }
+    // A link or emphasis around the block opens in the block, not after the label.
+    let held = w.hold
+    w.hold = true
     raw(mut w, "")
+    w.hold = held
     brk(mut w, 1)
 }
 
@@ -1033,7 +1071,7 @@ priv fn holds_blocks(d: bleedability.types.Doc, cell: u32) -> bool {
 /// Whether a cell holds only a list that no other cell's list or bullet can run into: it is the
 /// only cell of its row, or the second of two after one that is plain text.
 priv fn alone_list(d: bleedability.types.Doc, cell: u32) -> bool {
-    if bleedability.arena.next_element(d, cell) != bleedability.types.NONE || !is_list(d, only_child(d, cell)) { return false }
+    if bleedability.arena.next_element(d, cell) != bleedability.types.NONE || !is_list(d, only_block(d, cell)) { return false }
     let name = bleedability.arena.prev_element(d, cell)
     if name == bleedability.types.NONE { return true }
     bleedability.arena.prev_element(d, name) == bleedability.types.NONE && !holds_blocks(d, name) && !bleedability.arena.text_content(d, name).trim().is_empty()
@@ -1084,9 +1122,12 @@ priv fn script_mark(mut w: Writer, d: bleedability.types.Doc, n: u32, mark: str)
     }
     let t = short_text(d, n, true)
     if t.is_empty() || !is_alnum(t.byte(0)) { return }
-    if t == "st" || t == "nd" || t == "rd" || t == "th" { return }
+    if is_ordinal(t) { return }
     raw(mut w, mark)
 }
+
+/// The ending of an English ordinal number.
+priv fn is_ordinal(t: str) -> bool { t == "st" || t == "nd" || t == "rd" || t == "th" }
 
 /// The words of an SVG's `text` and `title` elements.
 priv fn drawing(mut w: Writer, d: bleedability.types.Doc, root: u32) {
@@ -1465,6 +1506,47 @@ priv fn flush_closers(mut w: Writer) {
     }
 }
 
+/// Whether all the text of `n` lies in children with one of `tags`. Bounded; more children are a no.
+priv fn holds_only(d: bleedability.types.Doc, n: u32, tags: str) -> bool {
+    let some = false
+    let c = bleedability.arena.first_child(d, n)
+    for _ in 0..64 {
+        if c == bleedability.types.NONE { return some }
+        if bleedability.arena.is_element(d, c) {
+            if !bleedability.arena.is_any(d, c, tags) { return false }
+            some = true
+        } else if bleedability.arena.is_text(d, c) && !d.nodes[c.to_u64()].text.trim().is_empty() {
+            return false
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    false
+}
+
+/// Whether a custom element or a label is a part of the page of its own, such as a button: an element
+/// stands right before it, or right after it. Next to text it may hold a piece of a word.
+priv fn is_part(d: bleedability.types.Doc, n: u32, tag: str, back: bool) -> bool {
+    if d.tune.compat || (tag != "label" && !tag.contains("-")) { return false }
+    let c = if back { bleedability.arena.prev_sibling(d, n) } else { bleedability.arena.next_sibling(d, n) }
+    if c == bleedability.types.NONE { tag == "label" } else { bleedability.arena.is_element(d, c) }
+}
+
+/// Whether `n` takes up the emphasis that just ended although its two marks are nested the other way
+/// round: `</em></strong><em><strong>` would write six stars in a row, which no reader takes apart.
+priv fn goes_on(mut w: Writer, d: bleedability.types.Doc, n: u32, kind: u8, other: u8) -> bool {
+    if d.tune.compat || w.plain || w.marks.len() < 2 { return false }
+    let top = w.marks.len() - 1
+    if w.marks[top].kind != kind || w.marks[top - 1].kind != other || !w.marks[top].closing || !w.marks[top - 1].closing { return false }
+    for j in 0..top - 1 {
+        if w.marks[j].closing { return false }
+    }
+    if !holds_only(d, n, if other == 1 { "|strong|b|" } else { "|em|i|" }) { return false }
+    w.marks[top].closing = false
+    w.marks[top].node = n
+    w.marks[top].written = w.marks[top].open
+    true
+}
+
 /// Opens a marker; one of each kind at most, and an identical neighbour is merged.
 priv fn push_mark(mut w: Writer, kind: u8, head: str, tail: str, node: u32) {
     if w.plain && kind != 3 { return }
@@ -1810,8 +1892,11 @@ priv fn words(mut w: Writer, s: str) {
 priv fn word(mut w: Writer, s: str, last: bool) {
     if w.formula && !w.bol && !w.br && w.want == 0 && s.len() > 0 && ((s.byte(0) >= 48 && s.byte(0) <= 57) || (w.gap && is_alnum(s.byte(0)))) { w.space = true }
     w.formula = false
-    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && spaced_script(s.byte(0)) { w.space = true }
+    if w.pictured && !w.bol && !w.br && w.want == 0 && s.len() > 0 && w.lettered && spaced_script(s.byte(0)) && !(w.unspaced && s.byte(0) >= 48 && s.byte(0) <= 57) { w.space = true }
     w.lettered = s.len() > 0 && is_alnum(s.byte(s.len() - 1))
+    let lead = s.len()
+    while lead > 0 && s.byte(lead - 1) >= 128 && s.byte(lead - 1) < 192 { lead -= 1 }
+    w.unspaced = lead > 0 && ((s.byte(lead - 1) >= 227 && s.byte(lead - 1) <= 233) || s.byte(lead - 1) == 239)
     if w.plain {
         raw(mut w, s)
         return
