@@ -305,6 +305,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Retry without dropping comment blocks when a dropped one holds an element with the id `description` whose paragraphs, at least 500 characters, are longer than the result | default | `a product description in a block named for comments is not lost to the related products` |
 | Keep groups of at least five similar entries when most link out, the groups hold at least half of the text, and little unlinked text sits outside them. A post with 500 characters of its own text keeps no such groups | default | `the entries of a list page all stay`, `the cards of a list page with a short introduction stay`, `related entries under an article still go`, `related cards do not drown out an article of short paragraphs` |
 | Leave a space when removing a visible separator, icon or control between words. Ignore hidden text inside a word | default | `a word next to a dropped separator, icon or control stays apart`, `invisible markup inside a word takes no space` |
 | Keep one trailing break inside inline markup when a run of breaks would become an empty paragraph | default | `trailing breaks in an inline element still separate words` |

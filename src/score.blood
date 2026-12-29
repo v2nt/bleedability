@@ -913,6 +913,21 @@ priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u
     if prose >= 500 && prose * 2 >= page_text { prose } else { 0 }
 }
 
+/// The length of the paragraphs in the first block of `n` whose id is "description", when `n` is about to go
+/// because its class or id says "comment"; 0 under 500. Shops put the description of a product and the
+/// remarks of its buyers in the tabs of one block.
+priv fn described_prose(d: bleedability.types.Doc, n: u32) -> u64 {
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, c, "|div|section|") && bleedability.arena.attr(d, c, "id") == "description" {
+            let prose = bleedability.clean.prose_len(d, c)
+            return if prose >= 500 { prose } else { 0 }
+        }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    0
+}
+
 /// The length of the text below `n` that is not in links.
 priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
     let linked: u64 = 0
@@ -1128,6 +1143,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                         }
                         lost += column_prose(d, node, match_string, page_text)
                     }
+                    if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
                 }
             }
             if (unlikely && !kept) || role {
