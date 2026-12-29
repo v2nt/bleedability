@@ -103,9 +103,10 @@ pub fn whole_words(names: str) -> str {
     let low = lower(names)
     // Blogs mark their main column "autopagerize_page_element" for scripts that load the next page.
     low = low.replace("autopagerize", "words")
-    // Drupal marks each post that may stand on its front page "node-promoted": that is no promotion. A longer
-    // name, such as "node-promoted-content", is one.
-    if low.contains("promoted") {
+    // Drupal marks each post that may stand on its front page "node-promoted": that is no promotion. A teaser of
+    // such a post is one, and so is a longer name, such as "node-promoted-content".
+    if low.contains("promoted") && !low.contains("teaser") {
+        for space in ["\t", "\n", "\r"] { low = low.replace(space, " ") }
         low = "$low "
         for word in ["node--promoted ", "node-promoted ", "node_promoted "] { low = low.replace(word, "node ") }
         low = low.trim()
