@@ -93,24 +93,29 @@ const series = [
   ["defuddle", "Defuddle + linkedom"],
 ];
 assert.equal(times.size, series.length);
-function compare([bg, ink, quiet, red, line, gray]) {
+function compare([bg, ink, , red, line, gray]) {
+  const width = 440;
+  const height = 404;
+  const inset = 20;
+  const rowWidth = width - 2 * inset;
   const parts = [
-    rect(0, 0, 760, 408, bg), rect(0, 0, 760, 4, red),
-    text(24, 43, 24, ink, "HTML extraction", "start", 700),
-    mono(736, 42, 17, quiet, "Median time · lower is better", "end"),
+    rect(0, 0, width, height, bg), rect(0, 0, width, 4, red),
+    text(inset, 39, 24, ink, "Median HTML extraction time", "start", 700),
   ];
   const max = Math.max(...times.values());
   for (const [i, [key, name]] of series.entries()) {
     const ms = times.get(key);
     assert(ms > 0, key);
-    const y = 92 + i * 48;
-    const color = i === 0 ? red : ink;
-    parts.push(rect(24, y - 31, 712, 1, line),
-      text(24, y, 20, color, name, "start", i === 0 ? 700 : 400),
-      rect(293, y - 13, (320 * ms / max).toFixed(2), 12, i === 0 ? red : gray),
-      mono(736, y, 20, color, ms + " ms", "end", i === 0 ? 700 : 400));
+    const y = 84 + i * 48;
+    const highlight = i === 0;
+    const color = highlight ? red : ink;
+    const weight = highlight ? 700 : 400;
+    parts.push(rect(inset, y - 29, rowWidth, 1, line),
+      text(inset, y, 22, color, name, "start", weight),
+      mono(width - inset, y, 22, color, ms + " ms", "end", weight),
+      rect(inset, y + 8, (rowWidth * ms / max).toFixed(2), 7, highlight ? red : gray));
   }
-  return svg(760, 408, "Median HTML extraction time on 130 Mozilla fixtures in a single stream", parts);
+  return svg(width, height, "Median HTML extraction time on 130 Mozilla fixtures in a single stream", parts);
 }
 for (const [mode, palette] of Object.entries(themes)) {
   asset("bench-" + mode + ".svg", chart(palette));
