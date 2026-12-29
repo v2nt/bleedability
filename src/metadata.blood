@@ -935,7 +935,7 @@ priv fn author_name(d: bleedability.types.Doc, author: std.json.Value) -> Option
     let plain_name = string(author)
     if d.tune.compat || plain_name.is_none() { return string(field(author, "name")) }
     let name = js_trim(plain_name ?? "")
-    if name.is_empty() || name.contains("://") { .None } else { .Some(name) }
+    if name.is_empty() || name.contains("://") || name.starts_with("/") || bleedability.heuristics.lower(name).starts_with("mailto:") { .None } else { .Some(name) }
 }
 
 priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: Vec<std.json.Value>, publisher: std.json.Value) -> Ld {

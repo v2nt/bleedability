@@ -355,6 +355,8 @@ test "json-ld authors given as plain names are found, not in compat" {
     assert bleedability.extract.extract(page.replace("AUTHOR", "[\"Ann Lee\",\" Bo Ray \"]"), o).byline == "Ann Lee, Bo Ray"
     assert bleedability.extract.extract(page.replace("AUTHOR", "\"Ann Lee\""), o).byline == "Ann Lee"
     assert bleedability.extract.extract(page.replace("AUTHOR", "\"https://example.test/ann\""), o).byline == ""
+    assert bleedability.extract.extract(page.replace("AUTHOR", "\"/authors/ann\""), o).byline == ""
+    assert bleedability.extract.extract(page.replace("AUTHOR", "\"mailto:ann@example.test\""), o).byline == ""
     o.tune.compat = true
     assert bleedability.extract.extract(page.replace("AUTHOR", "[\"Ann Lee\"]"), o).byline == ""
 }

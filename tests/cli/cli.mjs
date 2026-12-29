@@ -102,7 +102,7 @@ try {
   put("letters.html", `BM, MZ and RIFF are signatures, and so is SQLite format 3. ${page()}`);
   check("text may start with the letters of a signature", run("letters.html").status === 0);
 
-  for (const host of ["media.example:8443", "https://media.example", "media.example/v"]) {
+  for (const host of ["[::1]:8443", "media.example?x=1", "media.example#f", "user@media.example", "media.example:8443", "https://media.example", "media.example/v"]) {
     r = run("a.html", "--video-host", host);
     check(`--video-host refuses ${host}`, r.status === 2 && r.stderr.includes("without scheme, port or path"), r.stderr);
   }

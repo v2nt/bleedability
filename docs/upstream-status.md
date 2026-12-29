@@ -345,6 +345,12 @@ Listed: every issue, and every pull request that was open or closed without merg
 | A `<base>` in a shadow tree does not change the page's addresses | default | `a base in a shadow tree is not the page's` |
 | JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
 | JSON-LD authors given as plain names, not as objects, make the byline | default | `json-ld authors given as plain names are found, not in compat` |
+| A frame written into the page with `srcdoc` leaves no empty `<iframe>` once `srcdoc` is removed | default | `a frame written into the page itself does not leave an empty frame` |
+| Words stay apart where an icon, a control or a hidden element between them was dropped | default | `words of any spaced script stay apart where an icon or control was` |
+| A mark that divides one word (a soft break or a syllable mark) leaves no space behind | default | `a mark that divides one word leaves no space, and a separator does` |
+| Touching links, dates, small print, keys and pictures are separate words in Markdown and text | default | `links, dates, small print and custom elements that touch are separate words` |
+| Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
+| A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |

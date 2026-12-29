@@ -842,3 +842,24 @@ test "a digit after a script without word spaces takes no space" {
     assert a.text.contains("明治2年7月調べ and May 7 on.")
     assert page("<p>投稿日：<time>2022年10月17日</time> on.</p>").text.contains("投稿日：2022年10月17日")
 }
+
+priv fn whole(body: str, compat: bool) -> str {
+    let o = bleedability.types.Options { url: "https://example.test/a/" }
+    o.tune.compat = compat
+    let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
+    bleedability.extract.extract("<html><body><article>$text$body$text</article></body></html>", o).content
+}
+
+test "a frame written into the page itself does not leave an empty frame" {
+    let frame = "<iframe title=\"V\" srcdoc=\"&lt;a href=https://www.youtube.com/embed/abc&gt;\"></iframe>"
+    assert !whole(frame, false).contains("<iframe")
+    // As in Readability, whose test for allowed videos reads every attribute.
+    assert whole(frame, true).contains("<iframe")
+    assert whole("<iframe srcdoc=\"&lt;p&gt;x\" src=\"https://www.youtube.com/embed/abc\"></iframe>", false).contains("src=\"https://www.youtube.com/embed/abc\"")
+}
+
+test "compat: an empty image address is not filled from another attribute" {
+    let image = "<p>See <img src=\"\" data-src=\"/a.jpg\"> here.</p>"
+    assert whole(image, false).contains("src=\"https://example.test/a.jpg\"")
+    assert !whole(image, true).contains(" src=\"https://example.test/a.jpg\"")
+}

@@ -9,7 +9,7 @@ priv const MAX_CARD: u64 = 350
 /// Fewer cards than this may be a short post and its neighbours, so they still count.
 priv const MIN_CARDS: u64 = 3
 
-/// Shorter lines between double breaks are labels, addresses or menu entries.
+/// Shorter lines between double breaks are labels, addresses or menu entries. In bytes, like every length here.
 priv const MIN_SENTENCE: u64 = 50
 
 /// `isProbablyReaderable` from Readability-readerable.js, for the parsed, unprepared document: an exact port

@@ -496,7 +496,9 @@ priv fn fix_lazy_images(mut d: bleedability.types.Doc, root: u32) {
                 .None => {}
             }
             let srcset: view str = bleedability.arena.attr(d, elem, "srcset")
-            if (bleedability.arena.attr(d, elem, "src") != "" || (srcset != "" && srcset != "null")) && !bleedability.heuristics.lower(bleedability.arena.attr(d, elem, "class")).contains("lazy") { continue }
+            // In Readability an empty `src` counts as one, since the browser reads it as the page's own address.
+            let has_src = if d.tune.compat { bleedability.arena.has_attr(d, elem, "src") } else { bleedability.arena.attr(d, elem, "src") != "" }
+            if (has_src || (srcset != "" && srcset != "null")) && !bleedability.heuristics.lower(bleedability.arena.attr(d, elem, "class")).contains("lazy") { continue }
         }
         let j: u64 = 0
         while j < d.nodes[at].attrs.len() {
@@ -1847,7 +1849,15 @@ priv fn sanitize(mut d: bleedability.types.Doc, article: u32) {
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) {
             let tag = d.nodes[n.to_u64()].tag.clone()
+            let written = !d.tune.compat && tag == "iframe" && bleedability.arena.has_attr(d, n, "srcdoc")
             d.nodes[n.to_u64()].attrs.retain({ a => is_safe_attr(tag, a.name, a.value) })
+            // Without its `srcdoc`, a frame that has no address either shows nothing.
+            if written && n != article && bleedability.arena.attr(d, n, "src") == "" && !has_video_attr(d, n) {
+                let next = bleedability.arena.next_skip(d, article, n)
+                bleedability.arena.detach(mut d, n)
+                n = next
+                continue
+            }
         }
         n = bleedability.arena.next_in(d, article, n)
     }
