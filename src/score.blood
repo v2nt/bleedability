@@ -169,10 +169,21 @@ priv fn in_post(d: bleedability.types.Doc, text: Vec<u64>, article: u32) -> bool
     false
 }
 
+/// Whether `n` or a block around it, below the body, is marked as a post.
+priv fn from_post(d: bleedability.types.Doc, n: u32) -> bool {
+    let a = n
+    while a != bleedability.types.NONE && !bleedability.arena.is_any(d, a, "|body|html|") {
+        if is_story(d, a) || !body_name(d, a).is_empty() { return true }
+        a = bleedability.arena.parent(d, a)
+    }
+    false
+}
+
 /// On a page that is a list, cleaning takes the entries for menus: they are short and full of links. When rows
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
-/// that is mostly prose has no such rows, only related posts.
-priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32) {
+/// that is mostly prose, or has enough of it to stand alone, has no such rows, only related posts. `holder` is
+/// where `article` came from: a post whose blocks were merged into `article` is still a post.
+priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) {
     // At least three of five entries must have links. Avoid allocating per-node
     // counters for plain prose and for large pages of unlinked markup.
     let links: u64 = 0
@@ -193,18 +204,28 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
     let most: u64 = if post { 600 } else { 1000 }
     let rows: Vec<u32> = []
     let held: u64 = 0
-    let beside = long[article.to_u64()]
+    // The unlinked text of the paragraphs outside the rows, however short each one is.
+    let beside: u64 = 0
+    // Where the paragraph that was counted last ends: what is nested in it must not count again.
+    let inside = false
+    let end = bleedability.types.NONE
     let n = bleedability.arena.next_in(d, article, article)
     while n != bleedability.types.NONE {
+        if n == end { inside = false }
         let mine = if bleedability.arena.is_element(d, n) && text[n.to_u64()] >= 60 { row_text(d, text, plain, n, most) } else { 0 }
         if mine > 0 {
             rows.push(n)
             held += mine
-            beside -= long[n.to_u64()]
+        } else if !inside && bleedability.arena.is_any(d, n, "|p|li|blockquote|") && (text[n.to_u64()] - plain[n.to_u64()]) * 4 < text[n.to_u64()] {
+            beside += plain[n.to_u64()]
+            inside = true
+            end = bleedability.arena.next_skip(d, article, n)
         }
         n = if mine > 0 || text[n.to_u64()] == 0 { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
     }
     if held * 2 < all || beside * 4 >= held { return }
+    // From 500 characters on, the text of a post is an article without its rows.
+    if beside >= 500 && (post || from_post(d, holder)) { return }
     for i in 0..rows.len() {
         let a = bleedability.arena.parent(d, rows[i])
         while a != article && !bleedability.heuristics.is_thread(d, a) {
@@ -591,7 +612,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         whole = bleedability.heuristics.inner_len(d, main)
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
-    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE { keep_rows(mut d, f, article) }
+    if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE { keep_rows(mut d, f, article, holder) }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
