@@ -1,6 +1,7 @@
-# Prints the peak working set in KiB of one run of $env:BENCH_EXE with $env:BENCH_ARGS.
+# Prints the peak working set in KiB of one run of $env:BENCH_EXE with $env:BENCH_ARGS. -Commit adds the peak
+# committed memory, which also counts what was reserved and never used: process memory limits go by that.
 # The counter is read from the process handle after exit, so short runs are not missed.
-param([switch]$ExpectNodeLimit)
+param([switch]$ExpectNodeLimit, [switch]$Commit)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -29,3 +30,4 @@ if ($ExpectNodeLimit) {
 $c = New-Object Mem+Counters
 if (-not [Mem]::K32GetProcessMemoryInfo($handle, [ref]$c, [Runtime.InteropServices.Marshal]::SizeOf($c))) { throw 'no memory counters' }
 [long]($c.PeakWorkingSetSize.ToUInt64() / 1024)
+if ($Commit) { [long]($c.PeakPagefileUsage.ToUInt64() / 1024) }

@@ -365,3 +365,11 @@ test "an icon at the start of a cell adds no space" {
     assert a.text.contains("Name\tSize\na\t2\nb\t3")
     assert a.markdown.contains("| Name | Size |")
 }
+
+test "pictures that touch keep their words apart when a block is cut" {
+    let far = "https://e.example/${"long-".repeat(60)}"
+    let prose = "<p>The river rose again in the night, and by morning, when the keeper came down, the lower field was gone, the fence with it, and the road.</p>".repeat(6)
+    let a = bleedability.extract.extract("<html><body><article><p><a href=\"/\"><img src=\"$far\" alt=\"logo one\"><img src=\"$far\" alt=\"logo two\"></a></p>${prose}</article></body></html>", bleedability.types.Options {})
+    assert render(a, .Md, false, Shape { max_chars: 200 }).starts_with("logo one logo two")
+    assert opening("[![]($far)![]($far)One word](u)\n", 200, true).closers == "One word"
+}

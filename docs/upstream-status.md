@@ -344,10 +344,20 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Each shadow host fills only its own slots | default | `each shadow host fills its own slots` |
 | A `<base>` in a shadow tree does not change the page's addresses | default | `a base in a shadow tree is not the page's` |
 | JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
+| JSON-LD authors given as plain names, not as objects, make the byline when the page has no `<meta>` author; addresses, fillers such as `null` and the publisher's name do not | default | `json-ld authors given as plain names are found, not in compat` |
+| A frame written into the page with `srcdoc` leaves no empty `<iframe>` once `srcdoc` is removed | default | `a frame written into the page itself does not leave an empty frame` |
+| Words stay apart where an icon, a control or a hidden element between them was dropped | default | `words of any spaced script stay apart where an icon or control was` |
+| A mark that divides one word (a soft break or a syllable mark) leaves no space behind | default | `a mark that divides one word leaves no space, and a separator does` |
+| Touching links, dates, small print, keys and pictures are separate words in Markdown and text | default | `links, dates, small print and custom elements that touch are separate words` |
+| Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
+| A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
+| A main column marked for automatic paging (`autopagerize_page_element`) is not taken for a pager | default | `a main column marked for automatic paging is not taken for a pager` |
+| A post that Drupal marks `node-promoted` is not taken for a promotion, unless it is a teaser or a card | default | `a part of the text that Drupal marks as promoted is no promotion` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |
 | Before each retry the body is written out and parsed again, as Readability does | compat | `compat: a rule inside bold text ends the paragraph made around it when the page is read again` |
+| `--check` accepts an essay set in one `font`, table cell or similar and parted by double breaks: three paragraphs of 100 characters, or ten of 50 | default | `an essay parted by double breaks in a font or a cell is readerable, not in compat`, `an essay of one sentence paragraphs in a font or a cell is readerable, not in compat` |
 | A charset name in a `<meta>` that byte 1024 cuts in two is read whole | both | `a charset name that byte 1024 cuts in two is read whole` |
 
 ## Already covered (301)

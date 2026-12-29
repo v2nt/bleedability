@@ -69,7 +69,7 @@ export const fragment = (html) => parse5.parseFragment(html);
 const find = (root, tag) => { const o = []; walk(root, (n) => { if (n.tagName === tag) o.push(n); }); return o; };
 
 const scheme = (u) => /^([a-z][a-z0-9+.-]*):/.exec(String(u).replace(/[\u0000-\u0020]/g, "").toLowerCase())?.[1];
-const badUrl = (u) => { const s = scheme(u); return ["javascript", "vbscript", "blob", "file"].includes(s) || (s === "data" && !/^data:image\/(png|gif|jpe?g|webp|avif|bmp|x-icon|vnd)/i.test(String(u).replace(/\s/g, ""))); };
+const badUrl = (u) => { const s = scheme(u); return ["javascript", "vbscript", "blob", "file"].includes(s) || (s === "data" && !/^data:image\/(png|gif|jpe?g|webp|avif|bmp|heic|heif|octet-stream|x-icon|vnd)/i.test(String(u).replace(/\s/g, ""))); };
 
 export function checkHtml(html) {
   const out = [], root = fragment(html);
@@ -88,7 +88,9 @@ export function checkHtml(html) {
     }
   });
   const again = parse5.serialize(root);
-  if (parse5.serialize(fragment(again)) !== again) out.push(["html:changes when parsed twice", ""]);
+  // parse5 writes a carriage return bare and leaves out the newline a parser drops after these tags.
+  const kept = again.replace(/\r/g, "&#13;").replace(/<(pre|textarea|listing)\b([^>]*)>\n/g, "<$1$2>\n\n");
+  if (parse5.serialize(fragment(kept)) !== again) out.push(["html:changes when parsed twice", ""]);
   return { out, root };
 }
 

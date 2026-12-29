@@ -161,7 +161,52 @@ priv fn holds_block(d: bleedability.types.Doc, n: u32) -> bool {
 
 priv const RUNNING: str = "|a|abbr|b|bdi|cite|code|em|font|i|label|mark|small|span|strong|time|u|"
 
-/// The character next to `n` on its line, before it or after it, or 0. A block or a line break ends the line.
+/// Whether text runs through this element: an inline one, or a custom one, which is inline without a style.
+priv fn runs_on(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_any(d, n, RUNNING) || bleedability.arena.tag_of(d, n).contains("-")
+}
+
+/// Whether a browser shows nothing of this element, not even a gap.
+priv fn takes_no_space(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.has_attr(d, n, "hidden") || bleedability.heuristics.displays_none(bleedability.arena.attr(d, n, "style")) { return true }
+    if bleedability.arena.is_tag(d, n, "input") { return bleedability.heuristics.lower(bleedability.arena.attr(d, n, "type")) == "hidden" }
+    if bleedability.arena.is_tag(d, n, "svg") { return bleedability.arena.first_child(d, n) == bleedability.types.NONE }
+    if only_marks(d, n, false) { return true }
+    let style = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "style"))
+    style.contains("absolute") && style.contains("clip")
+}
+
+/// Whether `n` holds only a few soft hyphens and zero-width characters, or, for `dots`, only middle
+/// dots or hyphenation points.
+priv fn only_marks(d: bleedability.types.Doc, n: u32, dots: bool) -> bool {
+    let c = bleedability.arena.first_child(d, n)
+    if c == bleedability.types.NONE || !bleedability.arena.is_text(d, c) || bleedability.arena.next_sibling(d, c) != bleedability.types.NONE { return false }
+    let t: view str = d.nodes[c.to_u64()].text
+    if t.is_empty() || t.len() > 12 { return false }
+    let i: u64 = 0
+    while i < t.len() {
+        let a = t.byte(i)
+        let b: u8 = if i + 1 < t.len() { t.byte(i + 1) } else { 0 }
+        if a == 0xc2 && b == (if dots { 0xb7 } else { 0xad }) {
+            i += 2
+            continue
+        }
+        if a != 0xe2 || i + 2 >= t.len() { return false }
+        let e = t.byte(i + 2)
+        let known = if dots { b == 0x80 && e == 0xa7 } else { (b == 0x80 && e >= 0x8b && e <= 0x8d) || (b == 0x81 && e == 0xa0) }
+        if !known { return false }
+        i += 3
+    }
+    true
+}
+
+/// A lower-case letter of Latin, Greek or Cyrillic.
+pub fn is_small(c: u32) -> bool {
+    (c >= 97 && c <= 122) || (c >= 0xdf && c <= 0xff && c != 0xf7) || (c >= 0x3ac && c <= 0x3ce) || (c >= 0x430 && c <= 0x45f)
+}
+
+/// The character next to `n` on its line, before it or after it, or 0. A block or a line break ends the line,
+/// and what is not shown is passed over. Bounded, so long runs of such elements stay linear.
 priv fn beside(d: bleedability.types.Doc, n: u32, back: bool) -> u32 {
     let c = n
     let inside = false
@@ -170,7 +215,7 @@ priv fn beside(d: bleedability.types.Doc, n: u32, back: bool) -> u32 {
         if s == bleedability.types.NONE {
             if !inside {
                 c = bleedability.arena.parent(d, c)
-                if c == bleedability.types.NONE || !bleedability.arena.is_any(d, c, RUNNING) { return 0 }
+                if c == bleedability.types.NONE || !runs_on(d, c) { return 0 }
             }
             inside = false
             continue
@@ -185,27 +230,34 @@ priv fn beside(d: bleedability.types.Doc, n: u32, back: bool) -> u32 {
                 for ch in t[i..].chars() { return ch + 0 }
             }
         } else if bleedability.arena.is_element(d, c) {
-            if !bleedability.arena.is_any(d, c, RUNNING) { return 0 }
+            if takes_no_space(d, c) { continue }
+            if !runs_on(d, c) { return 0 }
             inside = true
         }
     }
     0
 }
 
-/// Letters and digits in common space-separated scripts. Leave CJK and punctuation alone.
-priv fn in_word(c: u32) -> bool {
-    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xc0 && c <= 0x2af && c != 0xd7 && c != 0xf7) || (c >= 0x391 && c <= 0x481)
+/// Letters and digits in scripts that put spaces between words, raised digits (`m²`) and combining accents included. Chinese,
+/// Japanese, Thai and punctuation are left alone.
+pub fn in_word(c: u32) -> bool {
+    if c >= 0x531 {
+        if c == 0x589 || c == 0x58a || c == 0x5be || c == 0x60c || c == 0x61b || c == 0x61f || c == 0x6d4 || c == 0x964 || c == 0x965 { return false }
+        return c <= 0xdff || (c >= 0x10a0 && c <= 0x10ff) || (c >= 0x1e00 && c <= 0x1fff) || (c >= 0xac00 && c <= 0xd7a3)
+    }
+    c == 0xb2 || c == 0xb3 || c == 0xb9 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xc0 && c <= 0x2af && c != 0xd7 && c != 0xf7) || (c >= 0x300 && c <= 0x36f) || (c >= 0x391 && c <= 0x487) || (c >= 0x48a && c <= 0x52f)
 }
 
 /// Before `n` is taken out: leaves a space when it is all that parts two words.
 pub fn part_words(mut d: bleedability.types.Doc, n: u32) {
-    if d.tune.compat || !bleedability.arena.is_any(d, n, "|span|i|em|b|small|svg|img|input|select|button|") { return }
+    if d.tune.compat || !bleedability.arena.is_any(d, n, "|span|i|em|b|small|svg|img|input|select|button|br|") { return }
     // Only a separator that occupied space can leave a gap in the visible text.
-    if bleedability.arena.has_attr(d, n, "hidden") || bleedability.heuristics.displays_none(bleedability.arena.attr(d, n, "style")) { return }
-    if bleedability.arena.is_tag(d, n, "input") && bleedability.heuristics.lower(bleedability.arena.attr(d, n, "type")) == "hidden" { return }
+    if takes_no_space(d, n) { return }
     if bleedability.arena.first_child(d, n) == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|span|i|em|b|small|") { return }
     let p = bleedability.arena.parent(d, n)
     if p == bleedability.types.NONE || !in_word(beside(d, n, true)) || !in_word(beside(d, n, false)) { return }
+    // `Bundes·tag` is one divided word, `Home·About` are two: only a word's own dot goes on in lower case.
+    if is_small(beside(d, n, false)) && only_marks(d, n, true) { return }
     if bleedability.heuristics.has_ancestor(d, n, "code", SMALL) || bleedability.heuristics.has_ancestor(d, n, "pre", SMALL) { return }
     let gap = bleedability.arena.new_text(mut d, " ")
     bleedability.arena.insert_before(mut d, p, gap, n)
@@ -229,6 +281,9 @@ priv fn replace_brs(mut d: bleedability.types.Doc, body: u32) {
         // A trailing run inside inline markup separates its text from the next sibling.
         // Replacing it with an empty paragraph would remove the break altogether.
         if !d.tune.compat && next == bleedability.types.NONE && bleedability.arena.is_any(d, bleedability.arena.parent(d, br), RUNNING) { continue }
+        // So would one before a `font`, which Readability does not count as text. Only in a `div`,
+        // or a `p` that becomes one, do the parts beside it get paragraphs of their own.
+        if !d.tune.compat && next != bleedability.types.NONE && bleedability.arena.is_tag(d, next, "font") && !bleedability.arena.is_any(d, bleedability.arena.parent(d, br), "|div|p|") { continue }
         let p = bleedability.arena.new_element(mut d, "p")
         bleedability.arena.replace(mut d, br, p)
         next = bleedability.arena.next_sibling(d, p)
@@ -441,7 +496,9 @@ priv fn fix_lazy_images(mut d: bleedability.types.Doc, root: u32) {
                 .None => {}
             }
             let srcset: view str = bleedability.arena.attr(d, elem, "srcset")
-            if (bleedability.arena.attr(d, elem, "src") != "" || (srcset != "" && srcset != "null")) && !bleedability.heuristics.lower(bleedability.arena.attr(d, elem, "class")).contains("lazy") { continue }
+            // In Readability an empty `src` counts as one, since the browser reads it as the page's own address, if it has one.
+            let has_src = bleedability.arena.attr(d, elem, "src") != "" || (d.tune.compat && !d.base.is_empty() && bleedability.arena.has_attr(d, elem, "src"))
+            if (has_src || (srcset != "" && srcset != "null")) && !bleedability.heuristics.lower(bleedability.arena.attr(d, elem, "class")).contains("lazy") { continue }
         }
         let j: u64 = 0
         while j < d.nodes[at].attrs.len() {
@@ -1792,7 +1849,15 @@ priv fn sanitize(mut d: bleedability.types.Doc, article: u32) {
     while n != bleedability.types.NONE {
         if bleedability.arena.is_element(d, n) {
             let tag = d.nodes[n.to_u64()].tag.clone()
+            let written = !d.tune.compat && tag == "iframe" && bleedability.arena.has_attr(d, n, "srcdoc")
             d.nodes[n.to_u64()].attrs.retain({ a => is_safe_attr(tag, a.name, a.value) })
+            // Without its `srcdoc`, a frame that has no address either shows nothing.
+            if written && n != article && bleedability.arena.attr(d, n, "src") == "" && !has_video_attr(d, n) {
+                let next = bleedability.arena.next_skip(d, article, n)
+                bleedability.arena.detach(mut d, n)
+                n = next
+                continue
+            }
         }
         n = bleedability.arena.next_in(d, article, n)
     }

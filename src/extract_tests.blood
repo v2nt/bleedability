@@ -1338,3 +1338,149 @@ test "a product description in a block named for comments is not lost to the rel
     let page = "<html><head><title>A mixer for the kitchen</title></head><body><div class=\"row\"><div class=\"product-comment\"><div id=\"description\">$about</div></div><div class=\"list\">$cards</div></div></body></html>"
     assert run(page).content.contains("DESCRIBED part 5")
 }
+
+/// Eight linked cards of a list, over 500 characters together.
+priv fn eight_cards() -> str {
+    let cards = ""
+    for i in 0..8 { cards = "${cards}<div class=\"card\"><h4><a href=\"/p/$i\">Mixer number $i with a steel bowl, a whisk and a hook</a></h4><p>Ships within two days of the order</p></div>" }
+    cards
+}
+
+test "an attempt that loses to a list leaves no author behind" {
+    let about = ""
+    for i in 0..12 { about = "${about}<p>WRITTEN part $i. ${sentence()} ${sentence()}</p>" }
+    let a = run("<html><head><title>Mixers</title></head><body><main><div class=\"banner\"><p class=\"byline\">By Ann Example</p><aside>$about</aside></div><div class=\"list\">${eight_cards()}</div></main></body></html>")
+    assert a.text_content.contains("Mixer number 7")
+    assert a.byline.is_empty()
+}
+
+test "a short block with an unlikely name does not cost a list its entries" {
+    let a = run("<html><head><title>Mixers</title></head><body><div class=\"extra\"><p>${sentence()}</p></div><div class=\"list\">${eight_cards()}</div></body></html>")
+    assert a.text_content.contains("Mixer number 7")
+}
+
+test "a main column marked for automatic paging is not taken for a pager" {
+    let told = "<p>PAGED 0. ${sentence()}${sentence()}</p><p>PAGED 1. ${sentence()}${sentence()}</p>"
+    for name in ["autopagerize_page_element", "AUTOPAGERIZE_PAGE_ELEMENT"] {
+        let a = run("<html><head><title>Mixers</title></head><body><div class=\"$name\">$told</div><div class=\"list\">${eight_cards()}</div></body></html>")
+        assert a.text_content.contains("PAGED 1")
+    }
+}
+
+test "a part of the text that Drupal marks as promoted is no promotion" {
+    let line = "We take the part out and clean it and then we test it and put it back in the car. "
+    let told = ""
+    for i in 0..5 { told = "${told}<p>$line$line</p>" }
+    for name in ["node-promoted", "node_promoted", "node--promoted", "NODE-PROMOTED", "\tnode-promoted\tclearfix", "node-promoted\nclearfix"] {
+        let a = run("<html><head><title>Repairs</title></head><body><div class=\"wrapper\"><p>$line$line</p><div class=\"node $name\"><h2>Steps</h2><p>STEP 0 $line$line</p><p>STEP 1 $line$line</p><p>STEP 2 $line$line</p></div>$told</div></body></html>")
+        assert a.text_content.contains("STEP 2")
+    }
+}
+
+test "cards of posts that Drupal marks as promoted stay out of the article" {
+    let cards = ""
+    for i in 0..3 { cards = "$cards<article class=\"node node--type-article node--promoted node--view-mode-card\"><h2><a href=\"/n$i\">CARD $i about a boat</a></h2><p>The harbour office keeps a written record of every boat. It files them, one by one.</p></article>" }
+    let a = run("<html><head><title>Boats</title></head><body><main><article class=\"node node--promoted node--view-mode-full\">${boat_notes(6)}</article>$cards</main></body></html>")
+    assert a.text_content.contains("NOTE")
+    assert !a.text_content.contains("CARD")
+}
+
+/// `count` short cards, each with a linked title, in a grid.
+priv fn short_cards(count: u64) -> str {
+    let cards = ""
+    for i in 0..count { cards = "$cards<div class=\"card\"><h3><a href=\"/c$i\">CARD number $i about boats</a></h3><p>A short line about the boat.</p></div>" }
+    "<div class=\"grid\">$cards</div>"
+}
+
+/// `count` paragraphs of 180 characters.
+priv fn boat_notes(count: u64) -> str {
+    let told = ""
+    for i in 0..count { told = "$told<p>NOTE The harbour office keeps a written record of every boat, and each note says who came in, and why. The office reads them all again in winter, and then it files them, one by one.</p>" }
+    told
+}
+
+test "text in a block with an unlikely name does not cost a list its entries" {
+    for count in [12u64, 20] {
+        let cards = short_cards(count)
+        let last = "CARD number ${count - 1} about"
+        let below = run("<html><head><title>Boats</title></head><body><main><h1>Boats</h1>$cards<div class=\"category-footer\">${boat_notes(3)}</div></main></body></html>")
+        assert below.text_content.contains(last)
+        let above = run("<html><head><title>Boats</title></head><body><main><h1>Boats</h1><div class=\"collection-banner\">${boat_notes(3)}</div>$cards</main></body></html>")
+        assert above.text_content.contains(last)
+        let comments = run("<html><head><title>Boats</title></head><body><main><h1>Boats</h1><div class=\"collection-banner\">${boat_notes(1)}</div>$cards</main><div class=\"comments\">${boat_notes(3)}</div></body></html>")
+        assert comments.text_content.contains(last)
+    }
+}
+
+test "text in furniture does not cost a list its entries, however it is named" {
+    let list = "<div class=\"list\">${short_cards(12)}</div>"
+    for name in ["FOOTER", "SIDEBAR", "COMMENTS", "replies", "disqus", "shoutbox", "remarks", "gdpr", "popup", "social", "sponsor", "related", "menu", "header", "cookie-banner"] {
+        let a = run("<html><head><title>Boats</title></head><body><main><h1>Boats</h1>$list</main><div class=\"$name\">${boat_notes(5)}</div></body></html>")
+        assert a.text_content.contains("CARD number 11 about")
+    }
+    for tag in ["footer", "aside", "nav"] {
+        let a = run("<html><head><title>Boats</title></head><body><main><h1>Boats</h1>$list<$tag><div class=\"banner\">${boat_notes(5)}</div></$tag></main></body></html>")
+        assert a.text_content.contains("CARD number 11 about")
+    }
+}
+
+test "related cards stay out of a short post however many they are" {
+    for count in [20u64, 70, 100] {
+        let a = run("<html><head><title>Boats</title></head><body><article class=\"post\"><h1>Boats</h1><div class=\"text\">${boat_notes(3)}</div><div class=\"rel\">${short_cards(count)}</div></article></body></html>")
+        assert a.text_content.contains("NOTE The harbour")
+        assert !a.text_content.contains("CARD number")
+    }
+}
+
+/// `count` rows of a list, numbered from `first`, each a linked line of 40 characters and a date.
+priv fn dated_rows(first: u64, count: u64) -> str {
+    let rows = ""
+    for i in first..first + count { rows = "$rows<div class=\"item\"><a href=\"/r$i\">ROW $i a boat that came in from the north</a> <span>12 May</span></div>" }
+    rows
+}
+
+test "a list in sections with long headings keeps its rows" {
+    let heads = [
+        "The harbour office keeps a written record of every boat, and of who sailed it",
+        "Who came in from the north last winter, and what they had on board",
+        "Seven fishing crews share one crane, until the new quay opens in the spring",
+        "Old maps show where the first wooden pier stood, before the great flood",
+        "Repairs to the lighthouse stairs begin, once the storm season has ended",
+        "Visitors may walk along the outer wall, if the red flag is not flying there",
+        "Prices for diesel and ice are written on a board, beside the main gate",
+        "Lost ropes, nets and anchors wait in a shed, for anyone to claim them",
+    ]
+    for each in [5u64, 6] {
+        let sections = ""
+        for i in 0..8 { sections = "$sections<section><h2>Boats, ${heads[i]}.</h2><div class=\"list\">${dated_rows(i * each, each)}</div></section>" }
+        let a = run("<html><head><title>Harbour shop</title></head><body><main>$sections</main></body></html>")
+        assert a.text_content.contains("ROW 0 a")
+        assert a.text_content.contains("ROW ${each * 8 - 1} a")
+    }
+}
+
+test "a list beside a table of plain cells keeps its rows" {
+    let table = ""
+    for i in 0..8 { table = "$table<tr><td>west side of the long pier $i</td><td>open all of the day $i</td><td>depth of six metres $i</td><td>two boats at a time $i</td></tr>" }
+    for count in [20u64, 30] {
+        let a = run("<html><head><title>Boats</title></head><body><main><div class=\"list\">${dated_rows(0, count)}</div><table>$table</table></main></body></html>")
+        assert a.text_content.contains("ROW ${count - 1} a")
+    }
+}
+
+test "teasers of promoted posts stay out of the post they stand beside" {
+    let teasers = ""
+    for i in 0..20 { teasers = "$teasers<div class=\"node node-promoted node-teaser\"><h2><a href=\"/n$i\">TEASER $i of a boat that came in</a></h2><p>The harbour office keeps a written record of every boat, and each note says who came in, and why. The office reads them all again in winter, and then it files them, one by one, in the old book of the mill.</p><a href=\"/n$i\">Read more</a></div>" }
+    let a = run("<html><head><title>Boats</title></head><body><div class=\"content\"><div class=\"node node-promoted node-full\"><h1>Big boat</h1><div class=\"field-body\">${boat_notes(5)}</div></div><div class=\"view-content\">$teasers</div></div></body></html>")
+    assert a.text_content.contains("NOTE The harbour")
+    assert !a.text_content.contains("TEASER")
+}
+
+test "a list keeps its entries below a featured post" {
+    for count in [60u64, 90] {
+        for body in ["text", "entry-content"] {
+            let a = run("<html><head><title>Boats</title></head><body><main><article class=\"post featured\"><h2>First boat</h2><div class=\"$body\">${boat_notes(3)}</div></article><div class=\"list\">${short_cards(count)}</div></main></body></html>")
+            assert a.text_content.contains("CARD number ${count - 1} about")
+        }
+    }
+}

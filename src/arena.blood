@@ -47,6 +47,16 @@ pub fn expected_nodes(src: str) -> u64 {
     std.num.min(opens, closes) + std.num.min(texts, opens + ends) + 16
 }
 
+/// How many nodes the arena should have room for once it holds `have`. `seen` and `ahead` are the nodes counted in the
+/// source so far and in the rest of it (`tokenizer.count_nodes`), and `progress` is the size of the whole page if it
+/// goes on as it began. A page can still hold tags that make no nodes, so there is never room for more than `progress`
+/// promises or four times `have`. At least a quarter is added, so that a low count does not copy the arena every time.
+pub fn room_for(have: u64, seen: u64, ahead: u64, progress: u64) -> u64 {
+    let likely = have + ahead * have / std.num.max(seen, 1)
+    let most = std.num.max(have * 4, progress + progress / 4)
+    std.num.max(have + have / 4, std.num.min(likely + likely / 64, most)) + 64
+}
+
 /// Appends a detached element and returns its id.
 pub fn new_element(mut d: bleedability.types.Doc, tag: str) -> u32 {
     let id = d.nodes.len().to_u32()

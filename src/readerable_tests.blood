@@ -140,3 +140,11 @@ test "an index in a font or a cell is not readerable" {
     assert !page("<table><tr><td><font size=\"2\">$links</font></td></tr></table>", false)
     assert !page("<table><tr><td>$links</td></tr></table>", false)
 }
+
+test "an essay of one sentence paragraphs in a font or a cell is readerable, not in compat" {
+    let line = "${filler(6)}<br><br>\n"
+    let essay = "<table><tr><td><font>${line.repeat(20)}</font></td></tr></table>"
+    assert page(essay, false) && !page(essay, true)
+    // Labels and addresses stay short however many there are.
+    assert !page("<table><tr><td>${"${filler(4)}<br><br>".repeat(60)}</td></tr></table>", false)
+}

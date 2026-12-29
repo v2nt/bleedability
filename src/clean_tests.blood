@@ -504,6 +504,89 @@ test "a word next to a dropped separator, icon or control stays apart" {
     }
 }
 
+test "a hidden element beside a dropped separator is passed over, in either order" {
+    let icon = "<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>"
+    let bar = "<span aria-hidden=\"true\">/</span>"
+    for hidden in ["<span hidden>, </span>", "<span style=\"display:none\">(new tab)</span>", "<button hidden>Go</button>", "<input type=\"hidden\">"] {
+        for gap in [icon.clone(), bar.clone()] {
+            assert page("<p>Alpha${gap}${hidden}Beta end of it.</p>").text_content.contains("Alpha Beta end")
+            assert page("<p>Alpha${hidden}${gap}Beta end of it.</p>").text_content.contains("Alpha Beta end")
+            assert page_with("<p>Alpha${gap}${hidden}Beta end of it.</p>", "", true).text_content.contains("AlphaBeta end")
+            assert page("<p>Read the <a href=\"/g\">guide${gap}${hidden}</a>, then go on.</p>").text_content.contains("the guide, then")
+            assert page("<p>An AC${hidden}${gap}${hidden}/DC song.</p>").text_content.contains("An AC/DC song")
+        }
+    }
+}
+
+test "words of any spaced script stay apart where an icon or control was" {
+    for gap in ["<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>", "<input type=\"text\">"] {
+        for (a, b) in [("שלום", "עולם"), ("سلام", "دنیا"), ("실시간", "주간"), ("80 m²", "2 rooms")] {
+            let body = "<p><span>${a}</span>${gap}<span>${b}</span> end.</p>"
+            assert page(body).text_content.contains("${a} ${b} end.")
+            assert page_with(body, "", true).text_content.contains("${a}${b} end.")
+            assert page("<p><span>${a}</span><svg><path d=\"M0 0\"/></svg><span>${b}</span> end.</p>").text.contains("${a} ${b} end.")
+        }
+        assert page("<p>跳转到第${gap}页 end.</p>").text_content.contains("跳转到第页 end.")
+        let parts = "<p><x-field><label>Roles</label></x-field><x-field>${gap}<label>Other</label></x-field></p>"
+        assert page(parts).text_content.contains("Roles Other")
+    }
+}
+
+test "a double break before a font inside inline markup still breaks the line" {
+    let body = "<p><font><font>Alpha one</font><br><br> <font>Beta two.</font></font></p>"
+    let got = page(body)
+    assert got.markdown.contains("Alpha one\\\nBeta two.")
+    assert !got.text.contains("oneBeta")
+    assert page_with(body, "", true).text_content.contains("Alpha oneBeta two.")
+}
+
+test "links, dates, small print and custom elements that touch are separate words" {
+    let body = "<p><a href=\"/a\">News</a><a href=\"/b\">Artists</a> x <span><a href=\"/c\">Food</a></span><time>17 July</time>at x <span>Skirts</span><small>470</small> x <x-tab>Blog</x-tab><x-tab>Cars</x-tab> x <a href=\"/d\">super</a><a href=\"/d\">market</a> <span>4</span><small>th</small></p>"
+    let got = page(body)
+    for want in ["News Artists x Food 17 July at x Skirts 470 x Blog Cars x supermarket 4th"] { assert got.text.contains(want) }
+    assert got.markdown.contains("[News](https://site.test/a) [Artists](https://site.test/b)")
+    assert page_with(body, "", true).text.contains("NewsArtists x Food17 Julyat x Skirts470 x BlogCars")
+}
+
+test "a mark, a number's ending and a drop capital stay with the element they touch" {
+    let whole_ones: Vec<(str, str)> = [
+        ("“<time>Monday</time>”", "“Monday”"),
+        ("1914–<time>1918</time>", "1914–1918"),
+        ("L’<time>été</time>", "L’été"),
+        ("“<a name=\"n\"></a><a href=\"/k\">Link</a>”", "“Link”"),
+        ("<time>1990</time>s", "1990s"),
+        ("<time>1990</time>х годах", "1990х годах"),
+        ("<b><time>1990</time></b>s", "1990s"),
+        ("<time>12</time><sup>th</sup>", "12th"),
+        ("<time>5월 12일</time>에", "5월 12일에"),
+        ("ב<time>יום שני</time>", "ביום שני"),
+        ("<span>XIX</span><small>e</small>", "XIXe"),
+        ("<b>10</b><small>TH</small>", "10TH"),
+        ("<b>“T</b><small>he</small>", "“The"),
+        ("<b>N</b><a name=\"q\"></a><small>ATO</small>", "NATO"),
+        ("<b>N</b><small>ATO</small>", "NATO"),
+        ("<span>O</span><small>nce upon</small>", "Once upon"),
+        ("เมื่อ<time>วันจันทร์</time>ที่", "เมื่อวันจันทร์ที่"),
+        ("wor<a name=\"q\"></a><a href=\"/k\">ld</a>", "world"),
+        ("un<b><kbd>do</kbd></b>", "undo"),
+        ("cafe\u{301}<input type=\"text\">bar", "cafe\u{301} bar"),
+    ]
+    for (body, want) in whole_ones {
+        assert page("<p>ZZ $body ZZ</p>").text.contains("ZZ $want ZZ")
+    }
+}
+
+test "emphasis before a link in emphasis is kept on both" {
+    let got = page("<p>x <strong><em>a</em></strong><em><strong><a href=\"/z\">b</a></strong></em>c</p>").markdown
+    assert got.contains("***a***[***b***](https://site.test/z)c")
+    let apart = page("<p>x <strong><em>a</em></strong><em><strong> <a href=\"/z\">b</a></strong></em>c</p>").markdown
+    assert apart.contains("***a*** [***b***](https://site.test/z)c")
+}
+
+test "a double break before a font in a paragraph starts a new one" {
+    assert page("<p>one<br><br><font>two words</font><br><br>three</p>").markdown.contains("one\n\ntwo words\n\nthree")
+}
+
 test "invisible markup inside a word takes no space" {
     for gap in ["<span hidden>null</span>", "<span style=\"display:none\">zz</span>", "<input type=\"hidden\">"] {
         let body = "<p>exam${gap}ple foo@exam${gap}ple.com super${gap}market</p>"
@@ -740,4 +823,87 @@ test "a wanted class moves to what replaces its wrapper, not in compat" {
     assert with_classes(nested, false, false).contains("<div class=\"keepme\">")
     assert with_classes(nested, true, false).contains("class=\"outer keepme inner\"")
     assert !with_classes(nested, false, true).contains("keepme")
+}
+
+test "a link around a listing in a labelled cell keeps its words" {
+    let table = "<table><tr><th>n</th><th>c</th></tr><tr><td><a href=\"/f\"><pre><code>a\nb</code></pre></a></td><td>two</td></tr></table>"
+    let md = page(table).markdown
+    assert !md.contains("[](")
+    assert md.contains("Links: [a b](https://site.test/f)")
+}
+
+test "a list alone in a cell or item takes no second bullet through a wrapper" {
+    let rows = "<tr><th>Family</th><td><div class=\"plainlist\"><ul><li>C</li><li>D</li></ul></div></td></tr><tr><th>By</th><td><div><ul><li>Ann</li><li>Bo</li></ul></div></td></tr>"
+    let md = page("<table>${rows}</table>").markdown
+    assert !md.contains("- - ")
+    assert md.contains("- Family\n") && md.contains("  - C\n  - D")
+    let nested = page("<ul><li><div><ul><li>x one</li><li>y two</li></ul></div></li></ul>").markdown
+    assert !nested.contains("- - ")
+    assert nested.contains("- x one\n- y two")
+}
+
+test "a mark that divides one word leaves no space, and a separator does" {
+    for mark in ["<span aria-hidden=\"true\">·</span>", "<span aria-hidden=\"true\">&shy;</span>", "<span aria-hidden=\"true\">&#8203;</span>", "<svg aria-hidden=\"true\"></svg>", "<span aria-hidden=\"true\" style=\"position:absolute;clip:rect(0,0,0,0)\">-</span>"] {
+        assert page("<p>Der Bundes${mark}tag tagt.</p>").text_content.contains("Der Bundestag tagt.")
+        assert page_with("<p>Der Bundes${mark}tag tagt.</p>", "", true).text_content.contains("Der Bundestag tagt.")
+    }
+    assert page("<p>Go Home<span aria-hidden=\"true\">·</span>About us.</p>").text_content.contains("Go Home About us.")
+}
+
+test "emphasis that goes on nested the other way round stays one run" {
+    let md = page("<h3><strong>Name. <em>«</em></strong><em><strong>Word goes on»</strong></em></h3>").markdown
+    assert md.contains("### **Name. *«Word goes on»***")
+    assert page("<p>A <i>b <b>c</b></i><b><i>d</i></b> f</p>").markdown.contains("A *b **cd*** f")
+}
+
+test "keys side by side are separate words" {
+    let keys = page("<p>Go <span>last</span><span><kbd>home</kbd><kbd>end</kbd></span> or <kbd>F</kbd>ile, e<kbd>x</kbd>it.</p>")
+    assert keys.text.contains("Go last home end or File, exit.")
+    assert keys.markdown.contains("Go last `home` `end` or `F`ile, e`x`it.")
+}
+
+test "a label, an icon element and a hidden break part the words around them" {
+    let a = page("<p>Pick <span><label><span>Size</span></label></span><span><label><span>Colour</span></label></span> now.</p><p>Wind <mat-icon>south</mat-icon><span>26.5%</span> and <x-b>wo</x-b>rd.</p><p><strong>Gaming</strong><span><br aria-hidden=\"true\">You have less delay.</span></p>")
+    assert a.text.contains("Pick Size Colour now.")
+    assert a.text.contains("Wind south 26.5% and word.")
+    assert a.text.contains("Gaming You have less delay.")
+    let c = page_with("<p><strong>Gaming</strong><span><br aria-hidden=\"true\">You have less delay.</span></p>", "", true)
+    assert c.text_content.contains("GamingYou have less delay.")
+}
+
+test "emphasis in many pieces goes on nested the other way round" {
+    let md = page("<h3><b>Name. <i>«</i></b><i><b>Word</b><b> </b><b>goes on»</b></i></h3>").markdown
+    assert md.contains("### **Name. *«Word goes on»***")
+}
+
+test "a digit after a script without word spaces takes no space" {
+    let a = page("<p>明治<a href=\"/a\">2年</a><a href=\"/b\">7月</a>調べ and <a href=\"/a\">May</a><a href=\"/b\">7</a> on.</p>")
+    assert a.text.contains("明治2年7月調べ and May 7 on.")
+    assert page("<p>投稿日：<time>2022年10月17日</time> on.</p>").text.contains("投稿日：2022年10月17日")
+}
+
+priv fn whole(body: str, compat: bool) -> str {
+    let o = bleedability.types.Options { url: "https://example.test/a/" }
+    o.tune.compat = compat
+    let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
+    bleedability.extract.extract("<html><body><article>$text$body$text</article></body></html>", o).content
+}
+
+test "a frame written into the page itself does not leave an empty frame" {
+    let frame = "<iframe title=\"V\" srcdoc=\"&lt;a href=https://www.youtube.com/embed/abc&gt;\"></iframe>"
+    assert !whole(frame, false).contains("<iframe")
+    // As in Readability, whose test for allowed videos reads every attribute.
+    assert whole(frame, true).contains("<iframe")
+    assert whole("<iframe srcdoc=\"&lt;p&gt;x\" src=\"https://www.youtube.com/embed/abc\"></iframe>", false).contains("src=\"https://www.youtube.com/embed/abc\"")
+}
+
+test "compat: an empty image address is not filled from another attribute" {
+    let image = "<p>See <img src=\"\" data-src=\"/a.jpg\"> here.</p>"
+    assert whole(image, false).contains("src=\"https://example.test/a.jpg\"")
+    assert !whole(image, true).contains(" src=\"https://example.test/a.jpg\"")
+    // Without a page address it has nothing to name, and Readability fills it.
+    let o = bleedability.types.Options {}
+    o.tune.compat = true
+    let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
+    assert bleedability.extract.extract("<html><body><article>$text$image$text</article></body></html>", o).content.contains(" src=\"/a.jpg\"")
 }

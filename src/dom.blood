@@ -1479,10 +1479,13 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
     // The last tag before a limit stops the page may add a few more nodes.
     if max_nodes != 0 && nodes > max_nodes { nodes = max_nodes + 64 }
     if max_elements != 0 && nodes / 2 > max_elements { nodes = max_elements * 2 + 64 }
-    // Script text can look like millions of tags. Wait for real nodes
-    // before committing a large arena on the strength of the estimate.
-    let pending = nodes > 131072
-    p.d.nodes.reserve(if pending { 8256 } else { nodes })
+    // Script text can look like millions of tags, so a large arena is reserved in steps, as the page shows real nodes.
+    // A limit stops the page before it needs more than `most`.
+    let most = std.u64.MAX
+    if max_nodes != 0 { most = max_nodes + 64 }
+    if max_elements != 0 { most = std.num.min(most, max_elements * 2 + 64) }
+    let room = if nodes > 131072 { 8256 } else { std.u64.MAX }
+    p.d.nodes.reserve(std.num.min(nodes, room))
     let frames = max_elements != 0 && bleedability.heuristics.lower(src).contains("<frameset")
     loop {
         let t = bleedability.tokenizer.next(mut p.x, cur_ns(p) != 0)
@@ -1501,9 +1504,15 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
         }
         if max_elements != 0 && p.elements > max_elements && !(frames && p.frames_ok) { break }
         if t.kind == 0 { break }
-        if pending && p.d.nodes.len() >= 8192 {
-            pending = false
-            if nodes > p.d.nodes.len() { p.d.nodes.reserve(nodes - p.d.nodes.len()) }
+        let have = p.d.nodes.len()
+        if have + 32 >= room {
+            // After a markup declaration that the end of the page cuts off, the position lies one past the end.
+            let read = std.num.min(p.x.pos, page.len())
+            let seen = bleedability.tokenizer.count_nodes(page[0..read])
+            let ahead = bleedability.tokenizer.count_nodes(page[read..page.len()])
+            room = bleedability.arena.room_for(have, seen, ahead, have * page.len() / std.num.max(read, 1))
+            if most > have + 64 { room = std.num.min(room, most) }
+            p.d.nodes.reserve(room - have)
         }
     }
     // Synthesise whatever EOF left missing.

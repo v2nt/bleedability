@@ -317,6 +317,12 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
         }
         if md && (c == 42 || c == 126 || c == 96 || c == 91 || (c == 124 && row)) || (c == 33 && md && i + 1 < s.len() && s.byte(i + 1) == 91) {
             if c == 91 { brackets += 1 }
+            // The words for a picture are not part of the word before it.
+            if c == 33 && !gap && !out.is_empty() && left > 1 && i + 2 < s.len() && s.byte(i + 2) != 93 {
+                out.push_str(" ")
+                left -= 1
+                gap = true
+            }
             i += 1
             continue
         }

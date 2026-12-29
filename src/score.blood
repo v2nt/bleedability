@@ -107,9 +107,8 @@ priv fn drop_menus(mut d: bleedability.types.Doc, article: u32, main: u32) {
 
 /// Same tag and first class, with a tag that entries of a list have. Without a class only list items,
 /// articles and table rows are alike.
-priv fn is_alike(d: bleedability.types.Doc, a: u32, b: u32) -> bool {
+priv fn is_alike(d: bleedability.types.Doc, a: u32, class: str, b: u32) -> bool {
     if bleedability.arena.tag_of(d, a) != bleedability.arena.tag_of(d, b) { return false }
-    let class = first_class(d, a)
     class == first_class(d, b) && (!class.is_empty() || bleedability.arena.is_any(d, a, "|li|article|tr|"))
 }
 
@@ -119,13 +118,15 @@ priv fn row_text(d: bleedability.types.Doc, text: Vec<u64>, plain: Vec<u64>, n: 
     // The kind that most children have, found in one pass by letting unlike ones cancel out.
     let kind = bleedability.types.NONE
     let votes: u64 = 0
+    let class = ""
     let c = bleedability.arena.first_element(d, n)
     while c != bleedability.types.NONE {
         if text[c.to_u64()] >= 12 && bleedability.arena.is_any(d, c, "|li|article|tr|div|section|a|") {
             if votes == 0 {
                 kind = c
+                class = first_class(d, c)
                 votes = 1
-            } else if is_alike(d, kind, c) {
+            } else if is_alike(d, kind, class, c) {
                 votes += 1
             } else {
                 votes -= 1
@@ -140,7 +141,7 @@ priv fn row_text(d: bleedability.types.Doc, text: Vec<u64>, plain: Vec<u64>, n: 
     let tied: u64 = 0
     c = bleedability.arena.first_element(d, n)
     while c != bleedability.types.NONE {
-        if text[c.to_u64()] >= 12 && is_alike(d, kind, c) {
+        if text[c.to_u64()] >= 12 && is_alike(d, kind, class, c) {
             count += 1
             if plain[c.to_u64()] >= 3 { said += 1 }
             if text[c.to_u64()] >= plain[c.to_u64()] + 3 { tied += 1 }
@@ -886,7 +887,8 @@ priv fn nameless(d: bleedability.types.Doc, n: u32) -> bool {
 
 priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
     if nameless(d, n) { return false }
-    bleedability.heuristics.has_any(bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}"), words)
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    bleedability.heuristics.has_any(if d.tune.compat { names } else { bleedability.heuristics.whole_words(names) }, words)
 }
 
 /// Whether `n` holds a real article body: an `article` or `itemprop=articleBody` with much unlinked text.
