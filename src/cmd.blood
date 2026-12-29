@@ -767,6 +767,44 @@ priv fn stage(folder: str, text: str, durable: bool) -> (str, str) needs { std.s
     }
 }
 
+/// Bound cleanup work when a directory keeps moving.
+priv const MAX_DISCARD: u64 = 32
+
+/// Removes the temporary file `temp`, or says that it could not. When its folder is being swapped
+/// for a link and back, the file may be behind either, so one look at the path is not enough.
+priv fn discard(temp: str, id: str) needs { std.sys.Fs, std.sys.Stdio } {
+    for _ in 0..MAX_DISCARD {
+        if wiped(temp, id) { return }
+    }
+    complain("cannot remove the temporary file $temp")
+}
+
+/// Whether `temp` was removed, by its path or where a link in place of its folder leads now: that
+/// name holds when the link is taken away again. Only use a resolved path for the same file.
+priv fn wiped(temp: str, id: str) -> bool needs { std.sys.Fs } {
+    if !id.is_empty() {
+        let found = try std.sys.Fs.stat(temp)
+        if found is .Ok(st) && file_identity(st) != id { return false }
+    }
+    let direct = try std.sys.Fs.remove(temp)
+    if direct.is_ok() { return true }
+    let cut = name_start(temp)
+    if cut == 0 || id.is_empty() { return false }
+    let behind = std.path.join(real(temp[0..cut].clone()), temp[cut..temp.len()].clone())
+    let found = try std.sys.Fs.stat(behind)
+    let .Ok(st) = found else { return false }
+    if file_identity(st) != id { return false }
+    let followed = try std.sys.Fs.remove(behind)
+    followed.is_ok()
+}
+
+/// Where the last name in `path` starts.
+priv fn name_start(path: str) -> u64 {
+    let at = path.len()
+    while at > 0 && path.byte(at - 1) != 47 && path.byte(at - 1) != 92 { at -= 1 }
+    at
+}
+
 /// Creates `path` with `text`, whole or not at all; fails `Exists` when anything is there.
 /// The text goes to a temporary file beside it, which then gets the name `path` in one step that
 /// cannot replace: a hard link or, on file systems without them, an exclusive rename.
@@ -780,11 +818,9 @@ priv fn publish(path: str, text: str, held: Vec<Step>) needs { std.sys.Fs, std.s
         .Ok(p) => p.clone(),
         .Err(_) => "",
     }
-    let (temp, _) = stage(folder, text, true)?
+    let (temp, id) = stage(folder, text, true)?
     let placed = try place_new(temp, path, text, held)
-    std.sys.Fs.remove(temp) catch {
-        std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
-    }
+    discard(temp, id)
     if placed is .Err(e) {
         fail std.sys.IoError { kind: e.kind, path: e.path.clone() }
     }
@@ -1347,17 +1383,14 @@ priv fn collisions(files: Vec<str>, ext: str, folds: bool) -> Set<str> {
 /// A folder below may differ; `put` never replaces an output of the same run there either.
 priv fn folds_case(folder: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     let made = try stage(folder, "", false)
-    let .Ok((temp, _)) = made else {
+    let .Ok((temp, id)) = made else {
         return true
     }
-    let at = temp.len()
-    while at > 0 && temp.byte(at - 1) != 47 && temp.byte(at - 1) != 92 { at -= 1 }
+    let at = name_start(temp)
     let other = temp[0..at].clone()
     other.push(std.text.upper(temp[at..temp.len()].clone()))
     let found = try std.sys.Fs.exists(other)
-    std.sys.Fs.remove(temp) catch {
-        std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
-    }
+    discard(temp, id)
     match found {
         .Ok(yes) => yes,
         .Err(_) => true,
@@ -1370,8 +1403,7 @@ priv fn folds_case(folder: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 /// keeps leading to that folder whatever happens to its name.
 /// Elsewhere, and on a macOS volume without such numbers, `std.sys.Fs` cannot name a file relative to an open folder. `raw` is then an empty
 /// file `guard` in the folder: Windows renames or removes no folder above an open file.
-/// `unmoved` covers the rest for finished pages. Only on Windows does it cover temporary files too:
-/// elsewhere one can stay behind in a folder that was swapped in at the moment it was made.
+/// A swap at guard creation can still strand an empty guard if the path disappears.
 priv struct Step {
     /// Below `--out`, "" for itself.
     rel: str
@@ -1381,6 +1413,7 @@ priv struct Step {
     at: str
     raw: i32
     guard: str
+    guard_id: str = ""
 }
 
 /// Lets go of the folders after the first `keep`.
@@ -1388,12 +1421,10 @@ priv fn release(mut held: Vec<Step>, keep: u64) needs { std.sys.Fs, std.sys.Stdi
     while held.len() > keep {
         let last = try held.pop()
         if last is .Ok(step) {
+            // While the guard is open, Windows keeps its folder in place, so its path is sure to lead to it.
+            let gone = step.guard.is_empty() || wiped(step.guard, step.guard_id)
             close_after_failure(std.os.from_raw(step.raw), step.path)
-            if !step.guard.is_empty() {
-                std.sys.Fs.remove(step.guard) catch {
-                    std.sys.IoError { .. } => complain("cannot remove the temporary file ${step.guard}"),
-                }
-            }
+            if !gone { discard(step.guard, step.guard_id) }
         }
     }
 }
@@ -1465,12 +1496,33 @@ priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { s
     let .Ok(file) = move made else {
         return "cannot write to the folder $path"
     }
-    held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: at.clone(), raw: std.os.into_raw(move file), guard: guard })
-    if in_place(held) {
+    let seen = try std.sys.Fs.stat_fd(file)
+    let guard_id = match seen {
+        .Ok(info) => file_identity(info),
+        .Err(_) => "",
+    }
+    held.push(Step { rel: rel.clone(), path: path.clone(), id: id, at: at.clone(), raw: std.os.into_raw(move file), guard: guard, guard_id: guard_id })
+    if settled(held) {
         return ""
     }
     release(mut held, held.len() - 1)
     "$path was replaced during the run"
+}
+
+/// Whether the new guard of the last held folder is in that folder and not behind a link that took its
+/// place. The folder and the guard cannot be checked atomically.
+priv fn settled(held: Vec<Step>) -> bool needs { std.sys.Fs } {
+    for _ in 0..3 {
+        if !in_place(held) { return false }
+        if !guard_in_place(held[held.len() - 1]) { return false }
+    }
+    true
+}
+
+priv fn guard_in_place(step: Step) -> bool needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat(step.guard)
+    let .Ok(st) = found else { return false }
+    step.guard_id.is_empty() || file_identity(st) == step.guard_id
 }
 
 /// Whether every held folder is still where it was opened.
@@ -1493,8 +1545,7 @@ priv fn unmoved(held: Vec<Step>, temp: str) needs { std.sys.Fs } fails { std.sys
     if held.is_empty() || held[held.len() - 1].guard.is_empty() {
         return
     }
-    let guarded = try std.sys.Fs.stat(held[held.len() - 1].guard)
-    if !(guarded is .Ok(_)) || !in_place(held) {
+    if !guard_in_place(held[held.len() - 1]) || !in_place(held) {
         fail std.sys.IoError { kind: .Denied, path: temp.clone() }
     }
 }
@@ -1576,9 +1627,7 @@ priv fn replace(target: str, folder: str, text: str, durable: bool, held: Vec<St
         std.sys.Fs.rename(temp, target)?
     } catch {
         std.sys.IoError { kind, path } => {
-            std.sys.Fs.remove(temp) catch {
-                std.sys.IoError { .. } => complain("cannot remove the temporary file $temp"),
-            }
+            discard(temp, id)
             fail std.sys.IoError { kind: kind, path: path }
         },
     }
