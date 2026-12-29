@@ -351,7 +351,6 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Touching links, dates, small print, keys and pictures are separate words in Markdown and text | default | `links, dates, small print and custom elements that touch are separate words` |
 | Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
 | A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
-| An article in a block of `<main>` named only "banner" replaces a list of related cards when its prose is at least 1.25 times as long as the list. No other dropped block comes back with it | default | `related cards do not replace an article in a banner of the main part` |
 | A main column marked for automatic paging (`autopagerize_page_element`) is not taken for a pager | default | `a main column marked for automatic paging is not taken for a pager` |
 | A post that Drupal marks `node-promoted` is not taken for a promotion, unless it is a teaser | default | `a part of the text that Drupal marks as promoted is no promotion` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |

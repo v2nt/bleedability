@@ -15,7 +15,7 @@ Initial public release.
 ### Two extraction modes
 - **Default:** Readability's algorithm plus fixes for 124 upstream issues and pull requests, including recovered headings, captions, introductions, footnotes, declarative shadow DOM, better bylines, lazy media, and stricter `--check` for teaser-card index pages.
 - **`--compat`:** reproduces Readability `ab4027a` without those additions.
-- Default mode keeps linked entries on listing and collection pages, also below a long introduction or a featured post, keeps related cards out of short posts, and preserves word boundaries around removed inline controls.
+- Default mode keeps linked entries on listing and collection pages and preserves word boundaries around removed inline controls.
 
 ### CLI
 - Outputs `md` (default), `html`, `text`, and `json`, plus `--metadata-only`, `--outline` and `--check`.

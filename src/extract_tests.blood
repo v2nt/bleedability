@@ -1346,26 +1346,6 @@ priv fn eight_cards() -> str {
     cards
 }
 
-test "related cards do not replace an article in a banner of the main part" {
-    let about = ""
-    for i in 0..12 { about = "${about}<p>WRITTEN part $i. ${sentence()} ${sentence()}</p>" }
-    for name in ["banner", "page__banner", "Collection-Banner"] {
-        let a = run("<html><head><title>How we test mixers</title></head><body><main><div class=\"$name\">$about</div><div class=\"list\">${eight_cards()}</div></main></body></html>")
-        assert a.text_content.contains("WRITTEN part 11")
-    }
-}
-
-test "an article that comes back from a banner brings no other dropped block with it" {
-    let about = ""
-    for i in 0..12 { about = "${about}<p>WRITTEN part $i. ${sentence()} ${sentence()}</p>" }
-    let notice = "<p>NOTICE ${sentence()} ${sentence()}</p>"
-    for name in ["cookie-banner", "popup", "gdpr", "extra"] {
-        let a = run("<html><head><title>How we test mixers</title></head><body><main><div class=\"banner\">$about<div class=\"$name\">$notice</div></div><div class=\"$name\">$notice$notice</div><div class=\"list\">${eight_cards()}</div></main><div class=\"$name\">$notice$notice$notice</div></body></html>")
-        assert a.text_content.contains("WRITTEN part 11")
-        assert !a.text_content.contains("NOTICE")
-    }
-}
-
 test "an attempt that loses to a list leaves no author behind" {
     let about = ""
     for i in 0..12 { about = "${about}<p>WRITTEN part $i. ${sentence()} ${sentence()}</p>" }
