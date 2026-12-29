@@ -305,8 +305,8 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
-| Keep groups of at least five similar entries when most link out, the groups hold at least half of the text, and little prose sits outside them | default | `the entries of a list page all stay`, `related entries under an article still go` |
-| Leave a space between words separated by a hidden label, icon or removed form control | default | `a word next to a dropped separator, icon or control stays apart` |
+| Keep groups of at least five similar entries when most link out, the groups hold at least half of the text, and little unlinked text sits outside them. A post with 500 characters of its own text keeps no such groups | default | `the entries of a list page all stay`, `the cards of a list page with a short introduction stay`, `related entries under an article still go`, `related cards do not drown out an article of short paragraphs` |
+| Leave a space when removing a visible separator, icon or control between words. Ignore hidden text inside a word | default | `a word next to a dropped separator, icon or control stays apart`, `invisible markup inside a word takes no space` |
 | Keep one trailing break inside inline markup when a run of breaks would become an empty paragraph | default | `trailing breaks in an inline element still separate words` |
 | Write the address of a link wrapping a code listing below the fence | default (Markdown only) | `md a link around a listing is written below it`, `tests/markdown/roundtrip.mjs` |
 | Show text when a short `--max-chars` cut would leave only a thematic break | both (Markdown only) | `a character limit never shows a thematic break alone` |
