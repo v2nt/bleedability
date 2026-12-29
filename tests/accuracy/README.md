@@ -6,10 +6,11 @@ Scores bleedability and four other extractors on [WCXB](https://github.com/Murro
 npm ci --prefix tests/accuracy
 cargo build --release --manifest-path tests/accuracy/extractors/Cargo.toml --target-dir dist/acc-target
 node tests/accuracy/fetch.mjs            # pinned commit, SHA-256 checked, about 465 MB in dist/wcxb
+node tests/accuracy/selftest.mjs --bin dist/bleedability.exe
 node tests/accuracy/score.mjs --bin dist/bleedability.exe
 ```
 
-Scores are kept in `dist/wcxb`, so only a changed binary is run again. The first run takes about four minutes, nearly all of it Defuddle; `--engines compat,default` takes about 15 seconds.
+Scores and failure counts are kept in `dist/wcxb`. Changing the scorer, pages or annotations invalidates the cache for that split. Changing an extractor invalidates its own scores. The first run takes about four minutes, nearly all of it Defuddle. `--engines compat,default` takes about 15 seconds.
 
 ## Split rule
 

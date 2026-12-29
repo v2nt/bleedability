@@ -25,6 +25,7 @@ const jobs = Number(flag("--jobs", "4"));
 const save = flag("--save", "");
 const dump = flag("--dump", "");
 const ids = flag("--ids", "");
+if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
 if (split !== "dev" && split !== "test") throw new Error("--split is dev or test");
 if (split === "test" && (save || dump || ids)) throw new Error("the held-out split has no per-page output");
 const TYPES = ["article", "documentation", "service", "forum", "collection", "listing", "product"];
@@ -66,10 +67,19 @@ const score = (text, truth) => {
   return same ? [(2 * same) / (p.n + truth.n), same / p.n, same / truth.n] : [0, 0, 0];
 };
 
-const pages = fs.readFileSync(path.join(data, `${split}.jsonl`), "utf8").split("\n").map((l) => JSON.parse(l));
+const rows = fs.readFileSync(path.join(data, `${split}.jsonl`), "utf8");
+const pages = rows.split("\n").map((l) => JSON.parse(l));
 const chosen = ids ? pages.filter((p) => ids.split(",").includes(p.id)) : pages;
 for (const p of chosen) p.truth = bag(p.text);
-const pack = fs.openSync(path.join(data, `${split}.bin`), "r");
+const packPath = path.join(data, `${split}.bin`);
+const pack = fs.openSync(packPath, "r");
+const useCache = !dump && !ids;
+// A changed page, annotation or scorer invalidates every engine's scores for this split.
+const inputs = createHash("sha256").update(fs.readFileSync(fileURLToPath(import.meta.url))).update(rows);
+if (useCache) for await (const chunk of fs.createReadStream(packPath)) inputs.update(chunk);
+const fingerprint = inputs.digest();
+const packSize = fs.fstatSync(pack).size;
+if (chosen.some((p) => p.offset + p.length > packSize)) throw new Error(`truncated ${packPath}`);
 const html = (p) => {
   const b = Buffer.alloc(p.length);
   fs.readSync(pack, b, 0, p.length, p.offset);
@@ -79,10 +89,16 @@ const LIMIT = 60_000;
 const failures = {};
 const measure = async (engine) => {
   const [command, argv] = COMMANDS[engine];
-  const file = engine === "defuddle" ? path.join(here, "package.json") : command;
-  const key = createHash("sha256").update(fs.readFileSync(file)).update(argv.join(" ").replace(here, "")).update(engine === "defuddle" ? fs.readFileSync(argv[0]) : "").digest("hex").slice(0, 16);
+  const file = engine === "defuddle" ? path.join(here, "package-lock.json") : command;
+  const hash = createHash("sha256").update(fingerprint).update(fs.readFileSync(file)).update(argv.join(" ").replace(here, ""));
+  if (engine === "defuddle") hash.update(fs.readFileSync(argv[0]));
+  const key = hash.digest("hex").slice(0, 16);
   const cache = path.join(data, `scores-${split}-${metric}-${engine}-${key}.json`);
-  if (!dump && !ids && fs.existsSync(cache)) return JSON.parse(fs.readFileSync(cache, "utf8"));
+  if (useCache && fs.existsSync(cache)) {
+    const { scores, failed } = JSON.parse(fs.readFileSync(cache, "utf8"));
+    failures[engine] = failed;
+    return scores;
+  }
   const out = new Array(chosen.length);
   let next = 0;
   let failed = 0;
@@ -116,7 +132,7 @@ const measure = async (engine) => {
   };
   await Promise.all(Array.from({ length: jobs }, worker));
   failures[engine] = failed;
-  if (!dump && !ids) fs.writeFileSync(cache, JSON.stringify(out));
+  if (useCache) fs.writeFileSync(cache, JSON.stringify({ scores: out, failed }));
   return out;
 };
 // stream.mjs starts its command with --stream; the other runners take their own arguments.
@@ -193,6 +209,6 @@ if (got.compat && got.default) {
   const m = d.reduce((a, b) => a + b, 0) / d.length;
   console.log(`\ndefault - compat: ${m.toFixed(4)} (95% ${boots[50].toFixed(4)} to ${boots[1949].toFixed(4)}), better on ${d.filter((x) => x > 0.001).length}, worse on ${d.filter((x) => x < -0.001).length}`);
 }
-for (const [e, n] of Object.entries(failures)) if (n) console.log(`${e}: ${n} pages failed and count as empty`);
+for (const [e, n] of Object.entries(failures)) if (n) console.log(`${e}: ${n} ${n === 1 ? "page failed and counts" : "pages failed and count"} as empty`);
 if (save) fs.writeFileSync(save, [["id", "type", ...engines, "url"], ...chosen.map((p, i) => [p.id, p.type, ...engines.map((e) => got[e][i].map((x) => x.toFixed(3)).join("/")), p.url])].map((r) => r.join("\t")).join("\n"));
 console.log(`${((performance.now() - t0) / 1000).toFixed(0)} s, ${jobs} jobs, ${os.cpus()[0].model.trim()}`);
