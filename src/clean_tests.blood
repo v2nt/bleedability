@@ -504,6 +504,50 @@ test "a word next to a dropped separator, icon or control stays apart" {
     }
 }
 
+test "a hidden element beside a dropped separator is passed over, in either order" {
+    let icon = "<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>"
+    let bar = "<span aria-hidden=\"true\">/</span>"
+    for hidden in ["<span hidden>, </span>", "<span style=\"display:none\">(new tab)</span>", "<button hidden>Go</button>", "<input type=\"hidden\">"] {
+        for gap in [icon.clone(), bar.clone()] {
+            assert page("<p>Alpha${gap}${hidden}Beta end of it.</p>").text_content.contains("Alpha Beta end")
+            assert page("<p>Alpha${hidden}${gap}Beta end of it.</p>").text_content.contains("Alpha Beta end")
+            assert page_with("<p>Alpha${gap}${hidden}Beta end of it.</p>", "", true).text_content.contains("AlphaBeta end")
+            assert page("<p>Read the <a href=\"/g\">guide${gap}${hidden}</a>, then go on.</p>").text_content.contains("the guide, then")
+            assert page("<p>An AC${hidden}${gap}${hidden}/DC song.</p>").text_content.contains("An AC/DC song")
+        }
+    }
+}
+
+test "words of any spaced script stay apart where an icon or control was" {
+    for gap in ["<svg aria-hidden=\"true\"><path d=\"M0 0\"/></svg>", "<input type=\"text\">"] {
+        for (a, b) in [("שלום", "עולם"), ("سلام", "دنیا"), ("실시간", "주간"), ("80 m²", "2 rooms")] {
+            let body = "<p><span>${a}</span>${gap}<span>${b}</span> end.</p>"
+            assert page(body).text_content.contains("${a} ${b} end.")
+            assert page_with(body, "", true).text_content.contains("${a}${b} end.")
+            assert page("<p><span>${a}</span><svg><path d=\"M0 0\"/></svg><span>${b}</span> end.</p>").text.contains("${a} ${b} end.")
+        }
+        assert page("<p>跳转到第${gap}页 end.</p>").text_content.contains("跳转到第页 end.")
+        let parts = "<p><x-field><label>Roles</label></x-field><x-field>${gap}<label>Other</label></x-field></p>"
+        assert page(parts).text_content.contains("Roles Other")
+    }
+}
+
+test "a double break before a font inside inline markup still breaks the line" {
+    let body = "<p><font><font>Alpha one</font><br><br> <font>Beta two.</font></font></p>"
+    let got = page(body)
+    assert got.markdown.contains("Alpha one\\\nBeta two.")
+    assert !got.text.contains("oneBeta")
+    assert page_with(body, "", true).text_content.contains("Alpha oneBeta two.")
+}
+
+test "links, dates, small print and custom elements that touch are separate words" {
+    let body = "<p><a href=\"/a\">News</a><a href=\"/b\">Artists</a> x <span><a href=\"/c\">Food</a></span><time>17 July</time>at x <span>Skirts</span><small>470</small> x <x-tab>Blog</x-tab><x-tab>Cars</x-tab> x <a href=\"/d\">super</a><a href=\"/d\">market</a> <span>4</span><small>th</small></p>"
+    let got = page(body)
+    for want in ["News Artists x Food 17 July at x Skirts 470 x Blog Cars x supermarket 4th"] { assert got.text.contains(want) }
+    assert got.markdown.contains("[News](https://site.test/a) [Artists](https://site.test/b)")
+    assert page_with(body, "", true).text.contains("NewsArtists x Food17 Julyat x Skirts470 x BlogCars")
+}
+
 test "invisible markup inside a word takes no space" {
     for gap in ["<span hidden>null</span>", "<span style=\"display:none\">zz</span>", "<input type=\"hidden\">"] {
         let body = "<p>exam${gap}ple foo@exam${gap}ple.com super${gap}market</p>"
