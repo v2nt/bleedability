@@ -62,8 +62,14 @@ priv fn frames_as_body(mut d: bleedability.types.Doc) {
     }
 }
 
-/// Parses one attempt's document. Node ids are the same for the same arguments.
+/// Parses the document of one run. Node ids are the same for the same arguments.
 priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
+    let _changed = false
+    load_changed(src, opts, mode, mut _changed)
+}
+
+/// `load`, telling whether the transform of `mode` changed the page.
+priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut changed: bool) -> bleedability.types.Doc {
     let d = bleedability.dom.parse_bounded(src, opts.max_nodes, opts.max_elements, !opts.tune.compat)
     d.tune = opts.tune.clone()
     // The caller refuses the page.
@@ -79,8 +85,8 @@ priv fn load(src: str, opts: bleedability.types.Options, mode: u32) -> bleedabil
     }
     if !opts.url.is_empty() { d.base = base_of(d, opts.url) }
     if !opts.tune.compat {
-        if mode == UNHIDE { unhide(mut d) }
-        if mode == NOSCRIPT { open_noscript(mut d) }
+        if mode == UNHIDE { changed = unhide(mut d) }
+        if mode == NOSCRIPT { changed = open_noscript(mut d) }
         bleedability.codeblocks.mark(mut d)
         bleedability.math.mark(mut d)
         bleedability.notes.mark(mut d)
@@ -229,6 +235,30 @@ priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
     if mode == UNLABELED { bleedability.score.drop_labels(mut d) }
 }
 
+/// The page as every retry finds it, before any attempt changed it.
+priv fn fresh(src: str, opts: bleedability.types.Options, mode: u32) -> bleedability.types.Doc {
+    let d = load(src, opts, mode)
+    prepare(mut d, mode)
+    if opts.tune.compat { reread(mut d, opts.max_nodes) }
+    d
+}
+
+/// Whether any element is marked as a signature. `score.late_byline` finds nothing on a page without one.
+priv fn may_be_signed(d: bleedability.types.Doc) -> bool {
+    for i in 0..d.nodes.len() {
+        for k in 0..d.nodes[i].attrs.len() {
+            let name: view str = d.nodes[i].attrs[k].name
+            let value: view str = d.nodes[i].attrs[k].value
+            if name == "class" || name == "id" {
+                if bleedability.heuristics.is_byline(value) { return true }
+            } else if (name == "rel" && value == "author") || (name == "itemprop" && value.contains("author")) {
+                return true
+            }
+        }
+    }
+    false
+}
+
 /// Readability's retry loop over one source.
 priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str, wanted: bool) -> Run {
     // As in Readability, a zero threshold means the default.
@@ -236,8 +266,12 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     prepare(mut d, mode)
     let leads = if wanted { lead_candidates(d, opts.url) } else { Leads {} }
     let limits = d.limits
+    // At most one page as `fresh` gives it, made when it is first needed. Copying it is cheaper than parsing again.
+    let spare: Vec<bleedability.types.Doc> = []
     let flags = bleedability.types.Flags {}
     let byline = first_byline.clone()
+    // Looked for once: the answer depends on the page alone, not on the attempt.
+    let unsigned = opts.tune.compat || !byline.is_empty() || !may_be_signed(d)
     let dir = ""
     let best = bleedability.arena.new_doc()
     let best_article = bleedability.types.NONE
@@ -253,12 +287,6 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         let g = bleedability.score.grab(mut d, flags, title, if d.tune.compat { byline } else { first_byline }, gone)
         if g.article == bleedability.types.NONE { break }
         if d.tune.compat || !g.byline.is_empty() { byline = g.byline.clone() }
-        if g.widened && byline.is_empty() {
-            // Readability would have retried this page without dropping unlikely blocks, and found it there.
-            let again = load(src, opts, mode)
-            bleedability.clean.prep_document(mut again)
-            byline = bleedability.score.late_byline(mut again, title)
-        }
         // Readability restores only body's children between attempts, so `html` and `body` keep their
         // scores and, being initialized already, never become candidates again.
         limits = limits | d.limits
@@ -271,6 +299,20 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         let added = if g.remarks == bleedability.types.NONE { 0 } else { bleedability.heuristics.inner_len(d, g.remarks) }
         let len = if whole > added { whole - added } else { 0 }
         let enough = len >= threshold
+        if g.widened && byline.is_empty() && !unsigned {
+            // Readability would have retried this page without dropping unlikely blocks, and found it there.
+            unsigned = true
+            let again = bleedability.arena.new_doc()
+            if mode == UNLABELED {
+                // The labels are still there when it is looked for.
+                again = load(src, opts, mode)
+                bleedability.clean.prep_document(mut again)
+            } else {
+                if spare.is_empty() { spare.push(fresh(src, opts, mode)) }
+                again = if enough { spare.pop() ?? bleedability.arena.new_doc() } else { spare[0].clone() }
+            }
+            byline = bleedability.score.late_byline(mut again, title)
+        }
         dir = if enough { g.dir.clone() } else { g.detached_dir.clone() }
         if enough || len > best_len {
             best = d
@@ -283,9 +325,9 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
         // The last attempt has no flag left to clear.
         if enough || !flags.clean_conditionally { break }
         // Every attempt starts from an unmodified prepared document.
-        d = load(src, opts, mode)
-        prepare(mut d, mode)
-        if opts.tune.compat { reread(mut d, opts.max_nodes) }
+        if spare.is_empty() { spare.push(fresh(src, opts, mode)) }
+        let last = !flags.strip_unlikely && !flags.weight_classes
+        d = if last { spare.pop() ?? bleedability.arena.new_doc() } else { spare[0].clone() }
         if !opts.tune.compat && attempt == 0 && len >= SHORT {
             // Looser rules let menus and comments into a short post that is complete already.
             let post = bleedability.score.post_len(d)
@@ -412,7 +454,8 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     if !opts.tune.compat && r.len < TINY {
         // Tag and attribute names may be written in any case.
         let low = bleedability.heuristics.lower(src)
-        // Cheapest and safest first; a later one wins only by being much longer again.
+        // Cheapest and safest first; a later one wins only by being much longer again. Where the page stays as it
+        // was, the result would too (but with `keep_comments` it is not compared with the same run).
         let templated = templated_source(src, low, opts)
         if !templated.is_empty() {
             let t = run(templated, opts, PLAIN, mut load(templated, opts, PLAIN), meta.title, meta.byline, false)
@@ -422,10 +465,14 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             }
         }
         if r.len < TINY && low.contains("<noscript") {
-            let t = run(src, opts, NOSCRIPT, mut load(src, opts, NOSCRIPT), meta.title, meta.byline, false)
-            if much_better(t.len, r.len) {
-                r = t
-                primary = false
+            let changed = false
+            let opened = load_changed(src, opts, NOSCRIPT, mut changed)
+            if changed || opts.tune.keep_comments {
+                let t = run(src, opts, NOSCRIPT, mut opened, meta.title, meta.byline, false)
+                if much_better(t.len, r.len) {
+                    r = t
+                    primary = false
+                }
             }
         }
         if r.len < TINY && bleedability.heuristics.has_any(low, "screen-reader-text|sr-only|visually-hidden|visuallyhidden|tooltip|dropdown-menu|menuitem") {
@@ -433,16 +480,20 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             if much_better(t.len, r.len) { r = t }
         }
         if r.len < TINY && (low.contains("hidden") || low.contains("display")) {
-            let t = run(src, opts, UNHIDE, mut load(src, opts, UNHIDE), meta.title, meta.byline, false)
-            if much_better(t.len, r.len) {
-                r = t
-                primary = false
+            let changed = false
+            let shown = load_changed(src, opts, UNHIDE, mut changed)
+            if changed || opts.tune.keep_comments {
+                let t = run(src, opts, UNHIDE, mut shown, meta.title, meta.byline, false)
+                if much_better(t.len, r.len) {
+                    r = t
+                    primary = false
+                }
             }
         }
     }
     // Where Readability finds only the headline, a scrap of streamed text (interface instructions,
     // a widget caption) is no improvement on it. Only near-empty streamed pages pay for a second run.
-    if !opts.tune.compat && r.len < TINY && src.contains("S:") {
+    if !opts.tune.compat && r.len > 0 && r.len < TINY && src.contains("S:") {
         let strict = opts.clone()
         strict.tune.compat = true
         let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
@@ -704,19 +755,22 @@ priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
     true
 }
 
-/// Reveals hidden elements, except dialogs.
-priv fn unhide(mut d: bleedability.types.Doc) {
+/// Reveals hidden elements, except dialogs, and drops the menus. Returns whether there were any.
+priv fn unhide(mut d: bleedability.types.Doc) -> bool {
+    let changed = false
     let n: u32 = 0
     while n != bleedability.types.NONE {
         if bleedability.arena.is_tag(d, n, "nav") {
             let next = bleedability.arena.next_skip(d, 0, n)
             bleedability.arena.detach(mut d, n)
+            changed = true
             n = next
             continue
         }
         if bleedability.arena.is_element(d, n) && !bleedability.heuristics.is_visible(d, n) {
             let dialog = bleedability.arena.is_tag(d, n, "dialog") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal")
             if !dialog {
+                changed = true
                 bleedability.arena.remove_attr(mut d, n, "hidden")
                 bleedability.arena.remove_attr(mut d, n, "aria-hidden")
                 bleedability.arena.remove_attr(mut d, n, "style")
@@ -724,6 +778,7 @@ priv fn unhide(mut d: bleedability.types.Doc) {
         }
         n = bleedability.arena.next_in(d, 0, n)
     }
+    changed
 }
 
 /// Whether `n` sits in something that names itself as page content.
@@ -747,10 +802,14 @@ priv fn is_named_content(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 /// `noscript` copies of the body become ordinary blocks: those inside page content, and those that
-/// hold it themselves, as forum pages for readers without scripts do.
-priv fn open_noscript(mut d: bleedability.types.Doc) {
+/// hold it themselves, as forum pages for readers without scripts do. Returns whether there were any.
+priv fn open_noscript(mut d: bleedability.types.Doc) -> bool {
+    let changed = false
     for n in bleedability.arena.by_tag(d, 0, "noscript") {
-        if in_content(d, n) { bleedability.arena.set_tag(mut d, n, "div") }
+        if in_content(d, n) {
+            bleedability.arena.set_tag(mut d, n, "div")
+            changed = true
+        }
     }
     let n = bleedability.arena.next_in(d, 0, 0)
     while n != bleedability.types.NONE {
@@ -758,13 +817,17 @@ priv fn open_noscript(mut d: bleedability.types.Doc) {
             let c = bleedability.arena.parent(d, n)
             loop (depth: u64 = 0) {
                 if c == bleedability.types.NONE || depth >= 8 { break }
-                if bleedability.arena.is_tag(d, c, "noscript") { bleedability.arena.set_tag(mut d, c, "div") }
+                if bleedability.arena.is_tag(d, c, "noscript") {
+                    bleedability.arena.set_tag(mut d, c, "div")
+                    changed = true
+                }
                 c = bleedability.arena.parent(d, c)
                 continue(depth + 1)
             }
         }
         n = bleedability.arena.next_in(d, 0, n)
     }
+    changed
 }
 
 /// A new page made of the HTML held as text by template scripts and textareas inside content
