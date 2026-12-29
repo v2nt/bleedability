@@ -38,10 +38,15 @@ function Install-Bleedability {
 
         $zip = Join-Path $tmp 'archive.zip'
         Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $zip
-        $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+        # .NET, because Windows PowerShell started from PowerShell 7 inherits module folders that hide
+        # Get-FileHash and Expand-Archive.
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $got = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($zip))).Replace('-', '').ToLowerInvariant() }
+        finally { $sha.Dispose() }
         if ($got -cne $want) { throw "checksum mismatch for ${archive}: expected $want, got $got. Nothing was installed." }
 
-        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $tmp 'out')
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp 'out'))
         $program = Join-Path $tmp ('out\' + ($archive -replace '\.zip$', '') + '\bleedability.exe')
         if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { throw "$archive holds no program" }
         & $program --version | Out-Null
