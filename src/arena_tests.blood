@@ -46,3 +46,25 @@ test "a tag is found at every place of a list of any length, and only as a whole
     assert !bleedability.arena.listed("", "a")
     assert bleedability.arena.listed("||", "")
 }
+
+test "the expected number of nodes covers dense pages and ignores signs that open nothing" {
+    let dense = ["<p>x", "<p>", "<b></b>", "<p>a, b</p>\n", "<!---->", "<br>x<br>"]
+    for i in 0..dense.len() {
+        // Lengths around the sixteen bytes that are looked at together.
+        for count in [1u64, 3, 4, 5, 6, 200] {
+            let page = "<!DOCTYPE html><html><head><title>t</title></head><body>"
+            for _ in 0..count { page.push(dense[i]) }
+            let made = bleedability.dom.parse_limited(page, 0).nodes.len()
+            let expected = expected_nodes(page)
+            assert expected >= made && expected <= made * 2 + 32
+        }
+    }
+    for sign in ["<", ">", "< ", "<a", "<<>", "x>", "</"] {
+        let page = ""
+        for _ in 0..400 { page.push(sign) }
+        assert expected_nodes(page) <= 16 + 400
+    }
+    let bare = ""
+    for _ in 0..400 { bare.push("<a") }
+    assert expected_nodes(bare) == 16 && expected_nodes("") == 16
+}
