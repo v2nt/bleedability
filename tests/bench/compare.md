@@ -42,6 +42,21 @@ Every tool reads the same pages and writes article HTML from one process. Runs o
 - With one file per page, both modes are faster than dom_smoothie. bleedability converts up to four pages at once there; the other tools ran as they come. It also writes a temporary file and renames it, so a stopped run leaves no half-written page. The other tools write in place.
 - The tools do not extract the same text, so this says nothing about quality.
 
+## Mixed pages
+
+To time HTML extraction on the 1,497 [WCXB development pages](../accuracy/README.md), build the Rust runner above and run
+
+```sh
+node tests/accuracy/fetch.mjs
+node tests/bench/compare-tools.mjs --wcxb dist/wcxb --bin dist/bleedability.exe --runs 7
+```
+
+Each tool gets the same UTF-8 pages and the same base URL, `https://example.com/a/`. Each page type gets a fresh process and one stream through a pipe. The first pass warms up the tools. Their order reverses on each pass. The total is the median of the per-run sums, including seven process starts per tool. The 130-page test above uses a file for standard input.
+
+The runner counts empty answers and errors separately and measures the HTML written, excluding the stream headers. For dom_smoothie, `GrabFailed` means the tool found no article and counts as empty here. The [accuracy test](../accuracy/README.md) scores that as empty text too, but counts every parser error as a failure.
+
+Use `--limit 20` for the first 20 pages of each type, `--tools bleedability,dom_smoothie,rs-trafilatura` to include a third extractor, or `--old PATH` to time a second bleedability build. The runner reads only the development split.
+
 ## Peak memory
 
 Peak working set of one process on Windows, one generated page per run. The rows marked * were measured on the build of 2026-12-28; the others are older.

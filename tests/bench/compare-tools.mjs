@@ -13,11 +13,15 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
-  return i < 0 ? fallback : process.argv[i + 1];
+  if (i < 0) return fallback;
+  const value = process.argv[i + 1];
+  if (!value || value.startsWith("--")) throw new Error(`--${name} needs a value`);
+  return value;
 };
 const exe = process.platform === "win32" ? ".exe" : "";
 const bin = path.resolve(opt("bin", `dist/bleedability${exe}`));
@@ -26,8 +30,11 @@ const pages = opt("pages", path.join(here, "../fixtures/test-pages"));
 const runs = Number(opt("runs", 7));
 const slowRuns = Number(opt("slow-runs", 3));
 const wcxb = opt("wcxb");
-const limit = Number(opt("limit", Infinity));
-if (!(runs >= 1 && limit >= 1)) throw new Error("--runs and --limit need a number from 1");
+const limit = Number(opt("limit", Number.MAX_SAFE_INTEGER));
+if (![runs, limit].every((n) => Number.isSafeInteger(n) && n > 0)) throw new Error("--runs and --limit need positive integers");
+if (!Number.isSafeInteger(slowRuns) || slowRuns < 0) throw new Error("--slow-runs needs a nonnegative integer");
+if (wcxb && opt("pages")) throw new Error("choose either --wcxb or --pages");
+if (!wcxb && opt("limit")) throw new Error("--limit requires --wcxb");
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "extract-bench-"));
 process.on("exit", () => fs.rmSync(work, { recursive: true, force: true }));
@@ -62,7 +69,8 @@ for (const name of ["defuddle", "readability+linkedom", "readability+jsdom"]) to
 
 const chosen = opt("tools", wcxb ? "bleedability,dom_smoothie" : Object.keys(tools).join(",")).split(",");
 if (opt("old") && !chosen.includes("bleedability (old)")) chosen.push("bleedability (old)");
-for (const name of chosen) if (!tools[name]) throw new Error(`no tool "${name}"; there are: ${Object.keys(tools).join(", ")}`);
+for (const name of chosen) if (!Object.hasOwn(tools, name)) throw new Error(`no tool "${name}"; there are: ${Object.keys(tools).join(", ")}`);
+if (new Set(chosen).size !== chosen.length) throw new Error("duplicate tool in --tools");
 const median = (v) => (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2;
 
 /** Pages, empty answers, errors and bytes of HTML in the output of one stream. */
@@ -119,7 +127,8 @@ function compareWcxb() {
       const page = Buffer.alloc(length);
       if (fs.readSync(pack, page, 0, length, offset) !== length) throw new Error("dev.bin is shorter than dev.jsonl says");
       bytes += length;
-      return [Buffer.from(`${length} https://example.com/a/\n`), page];
+      // WCXB repacks the HTML as UTF-8, including pages with a stale meta charset.
+      return [Buffer.from(`${length} https://example.com/a/ utf-8\n`), page];
     });
     const pagesIn = Buffer.concat(parts);
     const results = chosen.map(() => ({ times: [] }));
@@ -151,7 +160,7 @@ function compareWcxb() {
   fs.closeSync(pack);
   add("**all**", total.pages, total.bytes, total.tools);
   return [
-    `WCXB development pages${limit < Infinity ? `, only the first ${limit} of each type` : ""}; ${machine}`,
+    `WCXB development pages${opt("limit") ? `, only the first ${limit} of each type` : ""}; ${machine}`,
     "", `### Median ms (min–max) of ${runs} runs, one process and one stream per type`, "", ...speed,
     "", "### Empty answers / errors / KB of HTML written", "", ...counts,
   ];
@@ -159,7 +168,12 @@ function compareWcxb() {
 
 function comparePages() {
   const times = {};
-  const notes = {};
+  const counts = { stdout: {}, files: {} };
+  function fileAnswers(name, r) {
+    const sizes = fs.readdirSync(output).map((file) => fs.statSync(path.join(output, file)).size);
+    const failed = tools[name].framed ? 0 : answers(name, r).failed;
+    return { pages: sizes.length, failed, empty: sizes.filter((s) => !s).length - failed, bytes: sizes.reduce((a, b) => a + b, 0) };
+  }
   function once(name, mode, keep) {
     fs.rmSync(output, { recursive: true, force: true });
     fs.mkdirSync(output);
@@ -169,10 +183,11 @@ function comparePages() {
     const r = spawnSync(file, args, { stdio: [stdin, "pipe", "pipe"], maxBuffer: 2 ** 30 });
     const ms = Number(process.hrtime.bigint() - start) / 1e6;
     if (stdin !== "ignore") fs.closeSync(stdin);
-    const written = fs.readdirSync(output).length;
-    if (r.status !== 0 || (mode === "files" ? written !== names.length : r.stdout.length === 0)) throw new Error(`${name} ${mode}: exit ${r.status}, ${written} files: ${r.stderr}`);
-    const failed = /failed ([1-9]\d*)/.exec(r.stderr);
-    if (failed) notes[name] = `${failed[1]} pages threw an error`;
+    if (r.error || r.status !== 0) throw new Error(`${name} ${mode}: ${r.error?.message ?? `exit ${r.status}: ${r.stderr}`}`);
+    const got = mode === "stdout" ? answers(name, r) : fileAnswers(name, r);
+    if (got.pages !== names.length) throw new Error(`${name} ${mode}: ${got.pages} answers for ${names.length} pages`);
+    const first = (counts[mode][name] ??= got);
+    for (const key of Object.keys(got)) if (got[key] !== first[key]) throw new Error(`${name} ${mode}: ${key} changed between runs`);
     if (keep) ((times[mode] ??= {})[name] ??= []).push(ms);
   }
   // Interleaved, so a busy moment on the machine does not hit one tool only. Run 0 warms the disk cache.
@@ -184,10 +199,11 @@ function comparePages() {
 
   const lines = [`${names.length} pages, ${(bytes / 1e6).toFixed(1)} MB; ${machine}`];
   for (const [mode, title] of [["stdout", "One process, one input stream, all output to stdout"], ["files", "One process, one input and one output file per page"]]) {
-    lines.push("", `### ${title}`, "", "| Tool | Median ms | Min–max ms | Runs |", "|---|---:|---:|---:|");
+    lines.push("", `### ${title}`, "", "| Tool | Median ms | Min–max ms | Runs | Empty | Errors | HTML (KB) |", "|---|---:|---:|---:|---:|---:|---:|");
     const rows = Object.entries(times[mode]).map(([name, v]) => [name, v.sort((a, b) => a - b)]);
     for (const [name, v] of rows.sort((a, b) => median(a[1]) - median(b[1]))) {
-      lines.push(`| ${name}${notes[name] ? ` (${notes[name]})` : ""} | ${median(v).toFixed(0)} | ${v[0].toFixed(0)}–${v.at(-1).toFixed(0)} | ${v.length} |`);
+      const { empty, failed, bytes } = counts[mode][name];
+      lines.push(`| ${name} | ${median(v).toFixed(0)} | ${v[0].toFixed(0)}–${v.at(-1).toFixed(0)} | ${v.length} | ${empty} | ${failed} | ${(bytes / 1e3).toFixed(0)} |`);
     }
   }
   return lines;
