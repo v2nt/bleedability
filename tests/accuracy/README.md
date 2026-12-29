@@ -39,37 +39,37 @@ The published Readability figure is not reproduced. `--compat` gave the same tex
 
 F1 (`words`), averaged over pages. "Default before" is the same mode before the rules written from the development pages.
 
-Held out, 511 pages, final build. The difference between default and `--compat` is +0.043 (95% interval 0.028 to 0.057); default is better on 135 pages and worse on 53. Before the new rules it was +0.018 (0.011 to 0.028).
+Held out, 511 pages, final build. The difference between default and `--compat` is +0.045 (95% interval 0.030 to 0.061); default is better on 140 pages and worse on 59. Before the new rules it was +0.018 (0.011 to 0.028).
 
-This part has been scored for six builds, all on 2026-12-28: one before the new rules, four while they were being written and this final one. The table published before this one showed 0.872. The split rule asks for fewer. Only totals were printed, and no rule was chosen or changed because of them, but a part looked at this often is weaker evidence than one scored once.
+This part has been scored for seven builds, all on 2026-12-28: one before the new rules, five while they were being written and this final one. The two tables published before this one showed 0.872 and 0.871. The split rule asks for fewer. Only totals were printed, and no rule was chosen or changed because of them, but a part looked at this often is weaker evidence than one scored once.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 511 | 0.828 | 0.846 | 0.871 | 0.841 | 0.890 | 0.864 |
-| article | 257 | 0.935 | 0.948 | 0.947 | 0.944 | 0.951 | 0.945 |
-| documentation | 42 | 0.886 | 0.909 | 0.914 | 0.901 | 0.973 | 0.958 |
-| service | 59 | 0.802 | 0.813 | 0.843 | 0.812 | 0.832 | 0.781 |
-| forum | 51 | 0.707 | 0.737 | 0.824 | 0.709 | 0.836 | 0.803 |
-| collection | 34 | 0.569 | 0.571 | 0.653 | 0.612 | 0.775 | 0.698 |
-| listing | 40 | 0.633 | 0.640 | 0.704 | 0.644 | 0.748 | 0.652 |
+| all | 511 | 0.828 | 0.846 | 0.873 | 0.841 | 0.890 | 0.864 |
+| article | 257 | 0.935 | 0.948 | 0.946 | 0.944 | 0.951 | 0.945 |
+| documentation | 42 | 0.886 | 0.909 | 0.937 | 0.901 | 0.973 | 0.958 |
+| service | 59 | 0.802 | 0.813 | 0.846 | 0.812 | 0.832 | 0.781 |
+| forum | 51 | 0.707 | 0.737 | 0.822 | 0.709 | 0.836 | 0.803 |
+| collection | 34 | 0.569 | 0.571 | 0.649 | 0.612 | 0.775 | 0.698 |
+| listing | 40 | 0.633 | 0.640 | 0.715 | 0.644 | 0.748 | 0.652 |
 | product | 28 | 0.632 | 0.705 | 0.757 | 0.665 | 0.777 | 0.773 |
-| hosts not in dev | 345 | 0.848 | 0.864 | 0.890 | 0.857 | 0.904 | 0.876 |
-| precision |  | 0.861 | 0.860 | 0.859 | 0.880 | 0.894 | 0.870 |
-| recall |  | 0.856 | 0.883 | 0.922 | 0.858 | 0.926 | 0.906 |
+| hosts not in dev | 345 | 0.848 | 0.864 | 0.896 | 0.857 | 0.904 | 0.876 |
+| precision |  | 0.861 | 0.860 | 0.853 | 0.880 | 0.894 | 0.870 |
+| recall |  | 0.856 | 0.883 | 0.932 | 0.858 | 0.926 | 0.906 |
 
 Development, 1,497 pages. These scores are not evidence for unseen pages: the new rules were written from them.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 1497 | 0.769 | 0.803 | 0.825 | 0.782 | 0.847 | 0.814 |
-| article | 793 | 0.925 | 0.934 | 0.940 | 0.932 | 0.934 | 0.930 |
-| documentation | 91 | 0.909 | 0.926 | 0.928 | 0.913 | 0.939 | 0.931 |
-| service | 165 | 0.722 | 0.745 | 0.762 | 0.740 | 0.825 | 0.749 |
-| forum | 113 | 0.478 | 0.705 | 0.732 | 0.486 | 0.760 | 0.652 |
-| collection | 117 | 0.473 | 0.510 | 0.572 | 0.511 | 0.672 | 0.584 |
-| listing | 99 | 0.521 | 0.529 | 0.615 | 0.535 | 0.669 | 0.571 |
-| product | 119 | 0.464 | 0.519 | 0.576 | 0.493 | 0.635 | 0.616 |
-| precision |  | 0.809 | 0.818 | 0.824 | 0.832 | 0.853 | 0.837 |
-| recall |  | 0.805 | 0.852 | 0.884 | 0.804 | 0.896 | 0.854 |
+| all | 1497 | 0.769 | 0.803 | 0.828 | 0.782 | 0.847 | 0.814 |
+| article | 793 | 0.925 | 0.934 | 0.941 | 0.932 | 0.934 | 0.930 |
+| documentation | 91 | 0.909 | 0.926 | 0.930 | 0.913 | 0.939 | 0.931 |
+| service | 165 | 0.722 | 0.745 | 0.763 | 0.740 | 0.825 | 0.749 |
+| forum | 113 | 0.478 | 0.705 | 0.731 | 0.486 | 0.760 | 0.652 |
+| collection | 117 | 0.473 | 0.510 | 0.585 | 0.511 | 0.672 | 0.584 |
+| listing | 99 | 0.521 | 0.529 | 0.640 | 0.535 | 0.669 | 0.571 |
+| product | 119 | 0.464 | 0.519 | 0.578 | 0.493 | 0.635 | 0.616 |
+| precision |  | 0.809 | 0.818 | 0.821 | 0.832 | 0.853 | 0.837 |
+| recall |  | 0.805 | 0.852 | 0.894 | 0.804 | 0.896 | 0.854 |
 
-rs-trafilatura leads on all pages together in both parts. On held-out pages default leads it on service pages (0.843 to 0.832) and is just behind it on articles (0.947 to 0.951). On held-out pages, default and Defuddle are close on all pages together (0.871 and 0.864): default leads on articles, service pages, forums and listings, Defuddle on documentation, collections and products.
+rs-trafilatura leads on all pages together in both parts. On held-out pages default leads it on service pages (0.846 to 0.832) and is just behind it on articles (0.946 to 0.951). Default is ahead of Defuddle on all held-out pages together (0.873 to 0.864): it leads on service pages, forums and listings, the two are level on articles, and Defuddle leads on documentation, collections and products. Default has the highest recall of the five on held-out pages and the lowest precision: it keeps more of the page, clutter included.

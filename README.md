@@ -164,22 +164,34 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 
 A third check used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
-**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9983 and 108 pages have identical text; the largest difference is a comment thread it leaves out. Across all 451 saved pages, 195 differ in some field and 115 in text. Two independent reviews read the 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
+**Default mode** differs from Readability on purpose. On the 130 test pages its mean token F1 against Readability is 0.9971 and 103 pages have identical text. The largest difference is `wikipedia-3`, where formulas count as text (0.865). Two independent reviews of earlier builds read 172 pages that differed at the time and judged 125 better, 38 neutral, 7 mixed and 2 worse. A third review read 44 pages changed by later work and judged 34 better, 2 neutral, 8 mixed and none worse; the three defects it found are fixed.
 
 **Against text marked by people**, scored the way the Article Extraction Benchmark does it: runs of four words are compared, match rates are averaged over the pages, and one F1 is taken from them. Higher is better:
 
 | Set | Pages | Readability | Default mode | Pages better / worse |
 |---|---:|---:|---:|---:|
-| Webis web content extraction set | 3,870 | 0.8841 | 0.8879 | 350 / 230 |
-| Article Extraction Benchmark | 181 | 0.9425 | 0.9429 | 9 / 14 |
+| Webis web content extraction set | 3,870 | 0.8846 | 0.8912 | 482 / 257 |
+| Article Extraction Benchmark | 181 | 0.9425 | 0.9444 | 24 / 14 |
 
-The plain mean of the F1 of each page is lower and shows the same order: 0.8548 against 0.8601 on the first set and 0.9374 against 0.9381 on the second. The second set is one of the seven parts of the first. Pages count as better or worse when their F1 moves by more than 0.001.
+The plain mean of the F1 of each page is lower and shows the same order: 0.8552 against 0.8648 on the first set and 0.9374 against 0.9397 on the second. The second set is one of the seven parts of the first. Pages count as better or worse when their F1 moves by more than 0.001.
 
-These pages were used while tuning, so they are not an unseen test, and the lead is small. On the Article Extraction Benchmark more pages got slightly worse than better, mostly because default mode keeps photos and captions the marked text leaves out. On the larger set, a change over 0.1 F1 went our way on 54 pages and against us on 9.
+These pages were used while tuning, so they are not an unseen test, and the lead is small. On the larger set, a change over 0.1 F1 went our way on 85 pages and against us on 17.
 
-Readability scores higher on two of the seven parts of that set. In `cetd` (0.9066 against 0.9054), 122 of the 123 pages where default mode scores lower are ones where it removes the "[edit]" links from Wikipedia headings, which the marked text includes. In `cleanportaleval` (0.9251 against 0.9242) four pages score lower and none higher. Most of the big losses elsewhere are short posts whose marked text counts reader comments as content.
+Readability scores higher on two of the seven parts of that set. In `cetd` (0.9097 against 0.9090), nearly all the pages that scored lower when last read one by one (122 of 123, on an earlier build) are ones where default mode removes the "[edit]" links from Wikipedia headings, which the marked text includes. In `cleanportaleval` (0.9251 against 0.9242) four pages score lower and none higher. Most of the big losses elsewhere are short posts whose marked text counts reader comments as content.
 
-On the same 3,870 pages `--compat` gives the same text as Readability on jsdom for 3,859. Of the other 11, 9 match once jsdom's handling of loose table text (see Known gaps) is corrected, and 2 differ by a space.
+On the same 3,870 pages an earlier build of `--compat` gave the same text as Readability on jsdom for 3,859. Of the other 11, 9 match once jsdom's handling of loose table text (see Known gaps) is corrected, and 2 differ by a space.
+
+**On pages kept out of tuning**, 511 pages of seven types from [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark), scored by word F1 averaged over pages:
+
+| Extractor | F1 | Precision | Recall |
+|---|---:|---:|---:|
+| rs-trafilatura | 0.890 | 0.894 | 0.926 |
+| **bleedability** | 0.873 | 0.853 | 0.932 |
+| Defuddle | 0.864 | 0.870 | 0.906 |
+| dom_smoothie | 0.841 | 0.880 | 0.858 |
+| bleedability `--compat` | 0.828 | 0.861 | 0.856 |
+
+rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). These totals were looked at for seven builds, which makes them weaker evidence than a single look; no rule was chosen from them. Scores by page type are in [tests/accuracy](tests/accuracy/README.md).
 
 Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`, which take JavaScript functions or browser logging, regular expressions for video hosts, and working on an existing DOM.
 
@@ -193,22 +205,26 @@ Not ported from Readability's API: `serializer`, `visibilityChecker` and `debug`
   </picture>
 </p>
 
-Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 24.20.0. Both sides emit plain text only. Spread and first-run times are in [results.md](tests/bench/results.md).
+Medians on an Intel Core i7-11800H, 32 GiB RAM, Windows 11, Node 26.15.1. Both sides emit plain text only. Spread and first-run times are in [results.md](tests/bench/results.md).
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 18.9 ms | 905 ms | 48x |
-| 15 KB article, new process | 7.9 ms | 586 ms | 75x |
-| 756 B article, new process | 7.9 ms | 604 ms | 76x |
-| 15 KB article, both already running | 0.42 ms | 6.9 ms | 16x |
-| 756 B article, both already running | 0.08 ms | 3.4 ms | about 40x |
-| 130 pages, one process | 0.30 s | 10.4 s | 35x |
-| Peak memory, 244 KB page | 7.4 MiB | 153 MiB | 21x |
-| Peak memory, 130 pages | 29 MiB | 1,311 MiB | 45x |
+| 244 KB page, new process | 18.7 ms | 805 ms | 43x |
+| 15 KB article, new process | 7.2 ms | 557 ms | 77x |
+| 756 B article, new process | 6.8 ms | 549 ms | 80x |
+| 15 KB article, both already running | 0.37 ms | 6.6 ms | 18x |
+| 756 B article, both already running | 0.07 ms | 2.6 ms | about 37x |
+| 130 pages, one process | 0.31 s | 11.3 s | 37x |
+| Peak memory, 244 KB page | 7.5 MiB | 152 MiB | 20x |
+| Peak memory, 130 pages | 28 MiB | 1,256 MiB | 45x |
 
-Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node. The 130-page rows use `--dir`, which converts up to four pages at once; with `BLOOD_THREADS=1` that batch took 0.47 s and 20 MiB.
+Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node. The 130-page rows use `--dir`, which converts up to four pages at once; with `BLOOD_THREADS=1` that batch took 0.57 s and 20 MiB.
 
-The first batch run over newly written files took 11.0 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The Windows binary is 2.2 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode. Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
+The first batch run over newly written files took 11.8 s: the first read of a new file takes longer on Windows, for any program, probably because of antivirus scanning. The Windows binary is 2.2 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
+
+Against other fast extractors: writing the 130 test pages as HTML takes 398 ms in default mode, 282 ms with `--compat` and 426 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages dom_smoothie is about 5% faster (8.3 s against 8.8 s). See [compare.md](tests/bench/compare.md).
+
+Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
 <details>
 <summary>Try it on your own pages with a coding agent</summary>
@@ -232,9 +248,9 @@ Embedded videos, iframes and remote images can remain and will contact their hos
 
 ## Known gaps
 
-- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose, and keeps pages made of headed sections whole. Some sections on service pages, some page-builder blocks and some forum threads may still be lost. So may results made of link cards and rows of product cards, and a page with only a few words of main text can give its header instead. In a scan of 9,986 public pages, four clear cases were left. For 74 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
+- **Articles in pieces:** default mode joins the parts of an article built from unlike blocks when they hold most of the page's prose, and keeps pages made of headed sections whole. Some sections on service pages, some page-builder blocks and some forum threads may still be lost. So may some results made of link cards, and a page with only a few words of main text can give its header instead. On list pages and shop pages, the rule that keeps rows of entries can choose the entries over prose elsewhere on the page: in a scan of 9,986 public pages, 18 lost 500 or more characters of prose compared with the build before that rule. For 74 upstream issues the reported page is gone or was never named, so they could not be checked; see [docs/upstream-status.md](docs/upstream-status.md). Gists and Medium embeds become links, because their content is not in the page.
 - **Discussions:** GitHub issues can miss some linked events and commit references, and very short opening posts.
-- **Clutter:** default mode keeps some text Readability drops. Front pages may still start with a few section links. Known cases are card adverts and promotional FAQs. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
+- **Clutter:** default mode keeps some text Readability drops. Front pages may still start with a few section links. Known cases are card adverts, promotional FAQs, and related products or posts under a page with little text of its own. A sidebar next to the article can be joined to it when its class name looks like content, such as `content-3`.
 - **HTML parsing:** elements nested over 512 deep are flattened, and formatting elements over 24 deep are not reopened. `<template>` content is dropped, except declarative shadow roots in default mode. Text misplaced inside a table goes before it, as the HTML standard says, while jsdom puts it after. Comments after `</body>` may land in a different place. Markup inside `<noframes>` is written escaped, while Readability writes it raw.
 - **Hostile nesting:** clean-up stops testing candidates after 2 million node visits, so extremely nested pages may keep blocks Readability would remove; a warning says so. No test page comes near it. The slowest hostile test takes 5 to 11 seconds.
 - **Memory:** input is read whole, not streamed. Peak memory for one page of plain paragraphs, with Markdown output on Windows, was about 13 MiB for 1 MiB, 43 MiB for 5 MiB and 153 MiB for 20 MiB, in both modes. Other pages may need more.
