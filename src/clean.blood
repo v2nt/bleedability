@@ -250,7 +250,7 @@ priv fn in_word(c: u32) -> bool {
 
 /// Before `n` is taken out: leaves a space when it is all that parts two words.
 pub fn part_words(mut d: bleedability.types.Doc, n: u32) {
-    if d.tune.compat || !bleedability.arena.is_any(d, n, "|span|i|em|b|small|svg|img|input|select|button|") { return }
+    if d.tune.compat || !bleedability.arena.is_any(d, n, "|span|i|em|b|small|svg|img|input|select|button|br|") { return }
     // Only a separator that occupied space can leave a gap in the visible text.
     if takes_no_space(d, n) { return }
     if bleedability.arena.first_child(d, n) == bleedability.types.NONE && bleedability.arena.is_any(d, n, "|span|i|em|b|small|") { return }

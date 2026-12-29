@@ -518,11 +518,7 @@ priv fn enter(mut w: Writer, d: bleedability.types.Doc, n: u32, images: bool) ->
             return false
         },
         _ => {
-            // Custom elements side by side are separate parts of the page, such as buttons.
-            if !d.tune.compat && tag.contains("-") {
-                let prev = bleedability.arena.prev_sibling(d, n)
-                if prev != bleedability.types.NONE && bleedability.arena.is_tag(d, prev, tag) { w.pictured = true }
-            }
+            if is_part(d, n, tag, true) { w.pictured = true }
         },
     }
     true
@@ -581,6 +577,7 @@ priv fn leave(mut w: Writer, d: bleedability.types.Doc, n: u32) {
         },
         "code" => w.coded = true,
         "time" if !d.tune.compat => w.pictured = true,
+        _ if is_part(d, n, tag, false) => w.pictured = true,
         "rt" => {
             if !bleedability.arena.text_content(d, n).is_empty() {
                 w.space = false
@@ -1507,6 +1504,31 @@ priv fn flush_closers(mut w: Writer) {
     }
 }
 
+/// Whether all the text of `n` lies in children with one of `tags`. Bounded; more children are a no.
+priv fn holds_only(d: bleedability.types.Doc, n: u32, tags: str) -> bool {
+    let some = false
+    let c = bleedability.arena.first_child(d, n)
+    for _ in 0..64 {
+        if c == bleedability.types.NONE { return some }
+        if bleedability.arena.is_element(d, c) {
+            if !bleedability.arena.is_any(d, c, tags) { return false }
+            some = true
+        } else if bleedability.arena.is_text(d, c) && !d.nodes[c.to_u64()].text.trim().is_empty() {
+            return false
+        }
+        c = bleedability.arena.next_sibling(d, c)
+    }
+    false
+}
+
+/// Whether a custom element or a label is a part of the page of its own, such as a button: an element
+/// stands right before it, or right after it. Next to text it may hold a piece of a word.
+priv fn is_part(d: bleedability.types.Doc, n: u32, tag: str, back: bool) -> bool {
+    if d.tune.compat || (tag != "label" && !tag.contains("-")) { return false }
+    let c = if back { bleedability.arena.prev_sibling(d, n) } else { bleedability.arena.next_sibling(d, n) }
+    if c == bleedability.types.NONE { tag == "label" } else { bleedability.arena.is_element(d, c) }
+}
+
 /// Whether `n` takes up the emphasis that just ended although its two marks are nested the other way
 /// round: `</em></strong><em><strong>` would write six stars in a row, which no reader takes apart.
 priv fn goes_on(mut w: Writer, d: bleedability.types.Doc, n: u32, kind: u8, other: u8) -> bool {
@@ -1516,8 +1538,7 @@ priv fn goes_on(mut w: Writer, d: bleedability.types.Doc, n: u32, kind: u8, othe
     for j in 0..top - 1 {
         if w.marks[j].closing { return false }
     }
-    let inner = only_child(d, n)
-    if inner == bleedability.types.NONE || !bleedability.arena.is_any(d, inner, if other == 1 { "|strong|b|" } else { "|em|i|" }) { return false }
+    if !holds_only(d, n, if other == 1 { "|strong|b|" } else { "|em|i|" }) { return false }
     w.marks[top].closing = false
     w.marks[top].node = n
     w.marks[top].written = w.marks[top].open

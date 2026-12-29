@@ -821,3 +821,17 @@ test "keys side by side are separate words" {
     let keys = page("<p>Go <span>last</span><span><kbd>home</kbd><kbd>end</kbd></span> or <kbd>F</kbd>ile, e<kbd>x</kbd>it.</p>")
     assert keys.text.contains("Go last home end or File, exit.")
 }
+
+test "a label, an icon element and a hidden break part the words around them" {
+    let a = page("<p>Pick <span><label><span>Size</span></label></span><span><label><span>Colour</span></label></span> now.</p><p>Wind <mat-icon>south</mat-icon><span>26.5%</span> and <x-b>wo</x-b>rd.</p><p><strong>Gaming</strong><span><br aria-hidden=\"true\">You have less delay.</span></p>")
+    assert a.text.contains("Pick Size Colour now.")
+    assert a.text.contains("Wind south 26.5% and word.")
+    assert a.text.contains("Gaming You have less delay.")
+    let c = page_with("<p><strong>Gaming</strong><span><br aria-hidden=\"true\">You have less delay.</span></p>", "", true)
+    assert c.text_content.contains("GamingYou have less delay.")
+}
+
+test "emphasis in many pieces goes on nested the other way round" {
+    let md = page("<h3><b>Name. <i>«</i></b><i><b>Word</b><b> </b><b>goes on»</b></i></h3>").markdown
+    assert md.contains("### **Name. *«Word goes on»***")
+}
