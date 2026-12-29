@@ -200,3 +200,27 @@ test "names of main columns lose the furniture names inside them" {
     assert bleedability.heuristics.whole_words("node--promoted node--view-mode-full") == "node node--view-mode-full"
     assert bleedability.heuristics.whole_words("pager") == "pager"
 }
+
+/// The table that belongs to `words`, all of three bytes or more and at most 32 of them.
+priv fn starts(words: [str]) -> Vec<u32> {
+    let out: Vec<u32> = Vec.filled(96, 0)
+    for w in 0..words.len() {
+        for k in 0..3 { out[k * 32 + (words[w].byte(k) & 31).to_u64()] |= 1u32 << w.to_u32() }
+    }
+    out
+}
+
+priv fn copied(table: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..table.len() { out.push(table[i]) }
+    out
+}
+
+test "each word list goes with its table" {
+    assert starts(bleedability.heuristics.UNLIKELY) == copied(bleedability.heuristics.UNLIKELY_AT)
+    assert starts(bleedability.heuristics.OK_MAYBE) == copied(bleedability.heuristics.OK_MAYBE_AT)
+    assert starts(bleedability.heuristics.BYLINE) == copied(bleedability.heuristics.BYLINE_AT)
+    assert starts(bleedability.heuristics.NEGATIVE) == copied(bleedability.heuristics.NEGATIVE_AT)
+    assert starts(bleedability.heuristics.POSITIVE) == copied(bleedability.heuristics.POSITIVE_AT)
+    assert starts(bleedability.heuristics.TRIMMED) == copied(bleedability.heuristics.TRIMMED_AT)
+}

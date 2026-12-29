@@ -264,7 +264,7 @@ test "a first paragraph over the limit is cut between words" {
     assert render(code, .Md, false, Shape { max_chars: 100 }).starts_with("[Cut: the first 0 of ")
     assert render(code, .Md, false, Shape { max_chars: 20 }) == ""
     let marks = bleedability.types.Article { ok: true, markdown: "\\[[Docs](https://e.example/x)] ![pic](https://e.example/y) and more words\n" }
-    assert render(marks, .Md, false, Shape { max_chars: 14 }) == "\\[Docs] pic an"
+    assert render(marks, .Md, false, Shape { max_chars: 14 }) == "\\[Docs] pic\n"
     let table = bleedability.types.Article { ok: true, markdown: "| Name | Size |\n| --- | --- |\n| a | b |\n" }
     assert render(table, .Md, false, Shape { max_chars: 6 }).starts_with("Name")
     let bar = bleedability.types.Article { ok: true, markdown: "a[|](https://e.example/z)pdf\n" }
@@ -372,4 +372,19 @@ test "pictures that touch keep their words apart when a block is cut" {
     let a = bleedability.extract.extract("<html><body><article><p><a href=\"/\"><img src=\"$far\" alt=\"logo one\"><img src=\"$far\" alt=\"logo two\"></a></p>${prose}</article></body></html>", bleedability.types.Options {})
     assert render(a, .Md, false, Shape { max_chars: 200 }).starts_with("logo one logo two")
     assert opening("[![]($far)![]($far)One word](u)\n", 200, true).closers == "One word"
+}
+
+priv fn first_60(md: str) -> str {
+    render(bleedability.types.Article { ok: true, markdown: md.clone() }, .Md, false, Shape { max_chars: 60 })
+}
+
+test "a cut first line ends at a word and starts with one" {
+    let far = "https://example.test/${"a".repeat(300)}.png"
+    let line = "Boats are often painted red because the paint was cheap for years."
+    let broken = first_60("![]($far)\\\n$line\n\n${line.repeat(6)}\n")
+    assert broken.starts_with("Boats are")
+    for word in broken.split("\n")[0].trim().split(" ") { assert " $line ".contains(" $word ") }
+    assert first_60("![Harbour 2015]($far)The wall is old and it stands by the harbour, as all walls there do.\n\n$line\n").starts_with("Harbour 2015 The")
+    let table = first_60("| ![]($far) | ![]($far) |\n| --- | --- |\n| Red boat | Blue boat |\n\n$line\n")
+    assert table.contains("Red boat") && !table.contains("---")
 }

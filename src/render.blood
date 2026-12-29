@@ -295,6 +295,10 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
     let brackets: u64 = 0
     let row = false
     let gap = false
+    // The bracket that holds the words of a picture, and whether such words end right here.
+    let picture: u64 = 0
+    let pictured = false
+    let whole = true
     let i: u64 = 0
     let start = true
     while i < s.len() {
@@ -306,12 +310,18 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
             // A thematic break is no text; a line of text like it has its first character escaped.
             if s[i..end] == "---" || s[i..end] == "___" { i = end }
             row = i < end && s.byte(i) == 124
+            if row && is_rule_row(s[i..end]) { i = end }
             start = false
             continue
         }
         if c == 10 {
             if !out.is_empty() { break }
             start = true
+            i += 1
+            continue
+        }
+        // A line break written as a backslash.
+        if md && c == 92 && i + 1 < s.len() && s.byte(i + 1) == 10 {
             i += 1
             continue
         }
@@ -323,10 +333,15 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
                 left -= 1
                 gap = true
             }
+            if c == 33 && picture == 0 { picture = brackets + 1 }
             i += 1
             continue
         }
         if md && c == 93 && brackets > 0 {
+            if brackets == picture {
+                picture = 0
+                pictured = !out.is_empty()
+            }
             brackets -= 1
             i += 1
             if i < s.len() && s.byte(i) == 40 { i = address_end(s, i) }
@@ -335,7 +350,16 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
         let end = i + 1
         while end < s.len() && s.byte(end) >= 128 && s.byte(end) < 192 { end += 1 }
         let width: u64 = if md && c == 92 && end < s.len() && s.byte(end) < 128 { 2 } else { 1 }
-        if left < width { break }
+        // Nor are they part of the word after it.
+        if pictured && !gap && left > width && bleedability.clean.in_word(first_char(s[i..end])) {
+            out.push_str(" ")
+            left -= 1
+        }
+        pictured = false
+        if left < width {
+            whole = c == 32
+            break
+        }
         if width == 2 { end += 1 }
         // Where a picture or a cell border was taken out, one space is left.
         if c != 32 || !out.is_empty() && !(md && gap) {
@@ -345,7 +369,37 @@ priv fn opening(s: str, room: u64, md: bool) -> Part {
         gap = c == 32
         i = end
     }
-    Part { end: if out.is_empty() { 0 } else { i }, closers: (out.to_str() ?? "").trim_end().clone() }
+    let text = out.to_str() ?? ""
+    let last = if whole { text.len() } else { last_space(text) }
+    // The word that did not fit goes, unless that would leave little: some scripts have few spaces.
+    if last * 2 < text.len() { last = text.len() }
+    Part { end: if text.is_empty() { 0 } else { i }, closers: text[0..last].trim_end().clone() }
+}
+
+/// Where the last space of `s` is, or 0.
+priv fn last_space(s: str) -> u64 {
+    let k = s.len()
+    while k > 0 {
+        k -= 1
+        if s.byte(k) == 32 { return k }
+    }
+    0
+}
+
+/// The line between the head of a table and its rows.
+priv fn is_rule_row(line: str) -> bool {
+    let dashes = false
+    for k in 0..line.len() {
+        let c = line.byte(k)
+        if c == 45 { dashes = true }
+        if c != 45 && c != 124 && c != 58 && c != 32 { return false }
+    }
+    dashes
+}
+
+priv fn first_char(s: str) -> u32 {
+    for ch in s.chars() { return ch + 0 }
+    0
 }
 
 /// After the `#`s of a heading that starts at `from`.

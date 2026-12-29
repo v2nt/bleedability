@@ -1014,17 +1014,27 @@ pub fn heading_text(s: str) -> str {
     "${escaped(line[0..end].clone(), false, 1)}${if end < line.len() { "\\" } else { "" }}${line[end..line.len()]}"
 }
 
+/// Whether `list` has two items of its own, also inside formatting (`<ul><strong><li>`). Bounded,
+/// as a heading can hold many lists.
+priv fn has_two_items(d: bleedability.types.Doc, list: u32) -> bool {
+    let items: u64 = 0
+    let left: u64 = 256
+    let c = bleedability.arena.first_child(d, list)
+    while c != bleedability.types.NONE && left > 0 {
+        left -= 1
+        let item = bleedability.arena.is_tag(d, c, "li")
+        if item { items += 1 }
+        if items > 1 { return true }
+        c = if item || is_list(d, c) { bleedability.arena.next_skip(d, list, c) } else { bleedability.arena.next_in(d, list, c) }
+    }
+    false
+}
+
 /// A list in a heading, mostly one never closed, ends it: a heading is one line. A lone
 /// list of one item is a title wrapped in a list.
 priv fn end_heading(mut w: Writer, d: bleedability.types.Doc, list: u32) {
     if d.tune.compat || w.heads != 1 || w.oneline != 1 || w.unheaded { return }
-    let items: u64 = 0
-    let c = bleedability.arena.first_child(d, list)
-    while c != bleedability.types.NONE && items < 2 {
-        if bleedability.arena.is_tag(d, c, "li") { items += 1 }
-        c = bleedability.arena.next_sibling(d, c)
-    }
-    if items < 2 && !is_list(d, bleedability.arena.next_element(d, list)) { return }
+    if !has_two_items(d, list) && !is_list(d, bleedability.arena.next_element(d, list)) { return }
     keep_hashes(mut w)
     brk(mut w, 2)
     w.lead = ""

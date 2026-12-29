@@ -334,6 +334,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Labels for screen readers help to choose the article and are then left out of it | default | `labels for screen readers help to choose the article and are left out of it` |
 | A tooltip that holds a whole description, as in a calendar of events, is kept | default | `a described event in a tooltip is content` |
 | A contact form or a list of common questions is not taken for a discussion | default | `a contact form and common questions are not a discussion` |
+| On a page made of sections, three or more blocks side by side with an unlinked heading and mostly unlinked text are not cleaned away for being short or holding pictures and lists. Sections beside a post, or beside prose with a third of the text, are cleaned as before | default | `the short sections of a service page all stay`, `sections beside a post or headed by links are still cleaned`, `a section on its own is still cleaned` |
 | A list split over several tables of the same shape keeps every row | default | `a list split over several tables keeps every row` |
 | Text slotted into a closed panel of a shadow root is kept, but not into a dialog or menu | default | `text slotted into a closed panel is kept, but not into a dialog` |
 | Emphasis markers stand where CommonMark reads them: outside a link, picture or code at the edge, and beside CJK punctuation | both (Markdown only) | `tests/markdown/roundtrip.mjs`, `src/render_tests.blood` |
@@ -352,6 +353,10 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Emphasis nested the other way round stays one run in Markdown | default | `emphasis that goes on nested the other way round stays one run` |
 | A code link inside a labelled table cell keeps its words, and a list alone in a cell takes no second bullet | default | `a link around a listing in a labelled cell keeps its words` |
 | A main column marked for automatic paging (`autopagerize_page_element`) is not taken for a pager | default | `a main column marked for automatic paging is not taken for a pager` |
+| A block with an email field stays when it is most of the article, not counting text in forms | default | `a short article with an email field is not taken for a prompt` |
+| Names of typeface weights such as `font-extrabold` do not count as extras of the page | default | `text in an extra bold typeface stays` |
+| Hidden data for a script stays hidden when a page without visible text is read again | default | `hidden data for a script is not shown on a short page` |
+| A list in a heading keeps its items when they stand in formatting (`<ul><strong><li>`) | default (Markdown only) | `a list in a heading keeps its items when they stand in formatting` |
 | A post that Drupal marks `node-promoted` is not taken for a promotion, unless it is a teaser or a card | default | `a part of the text that Drupal marks as promoted is no promotion` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |

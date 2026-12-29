@@ -302,12 +302,54 @@ pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
         while i < d.nodes.len() && d.nodes[i].tag != tag { i += 1 }
         if i == d.nodes.len() { return out }
     }
+    if !all && !tag.is_empty() { return by_tags(d, root, "|$tag|") }
     let n = next_in(d, root, root)
     while n != bleedability.types.NONE {
         if is_element(d, n) && (all || d.nodes[n.to_u64()].tag == tag) { out.push(n) }
         n = next_in(d, root, n)
     }
     out
+}
+
+/// Descendant elements of `root` whose tag is in `tags` (`|a|b|`), in document order. Few nodes of a walk match, so
+/// each is first tested for the first letter and the length of its tag.
+pub fn by_tags(d: bleedability.types.Doc, root: u32, tags: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let t: [u8] = tags
+    let firsts: u64 = 0
+    let sizes: u64 = 0
+    let from: u64 = 1
+    for i in 1..t.len() {
+        if t[i] != 124 { continue }
+        if i > from { firsts |= 1u64 << (t[from] & 63).to_u32() }
+        sizes |= 1u64 << ((i - from) & 63).to_u32()
+        from = i + 1
+    }
+    let nodes: [bleedability.types.Node] = d.nodes
+    let n = root
+    loop {
+        let down = nodes[n.to_u64()].first
+        if down != bleedability.types.NONE {
+            n = down
+        } else {
+            loop {
+                if n == root { return out }
+                let next = nodes[n.to_u64()].next
+                if next != bleedability.types.NONE {
+                    n = next
+                    break
+                }
+                n = nodes[n.to_u64()].parent
+                if n == bleedability.types.NONE { return out }
+            }
+        }
+        let node: view bleedability.types.Node = nodes[n.to_u64()]
+        if node.kind != .Element { continue }
+        let w: [u8] = node.tag
+        if (sizes >> (w.len() & 63).to_u32()) & 1 == 0 { continue }
+        if w.len() > 0 && (firsts >> (w[0] & 63).to_u32()) & 1 == 0 { continue }
+        if listed(tags, node.tag) { out.push(n) }
+    }
 }
 
 /// Whether `n` is `root` or lies below it.
