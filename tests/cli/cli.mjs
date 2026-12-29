@@ -95,12 +95,17 @@ try {
   r = run("a.html", "--max-elements", "1");
   check("--max-elements", r.status === 1 && r.stderr.includes("--max-elements 1"), r.stderr);
 
-  for (const [name, bytes] of Object.entries({ pdf: "%PDF-1.7\n", zip: "PK\x03\x04", gzip: "\x1f\x8b\x08", png: "\x89PNG\r\n\x1a\n", late: "\n \r\n%PDF-1.7\n", elf: "\x7fELF\x02", exe: "MZ\x90\0\x03", wasm: "\0asm\x01", webp: "RIFF\x24\0\0\0WEBPVP8 ", sqlite: "SQLite format 3\0", mp4: "\0\0\0\x18ftypmp42" })) {
+  for (const [name, bytes] of Object.entries({ pdf: "%PDF-1.7\n", zip: "PK\x03\x04", gzip: "\x1f\x8b\x08", png: "\x89PNG\r\n\x1a\n", late: "\n \r\n%PDF-1.7\n", elf: "\x7fELF\x02", exe: "MZ\x90\0\x03", wasm: "\0asm\x01", webp: "RIFF\x24\0\0\0WEBPVP8 ", sqlite: "SQLite format 3\0", mp4: "\0\0\0\x18ftypmp42", bmp: "BM6\0\0\0\0\0\0\x006\0\0\0", ico: "\0\0\x01\0\x01\0\x10\x10", tiff: "II*\0", macho: "\xcf\xfa\xed\xfe", fat: "\xca\xfe\xba\xbe" })) {
     put(`${name}.html`, Buffer.concat([Buffer.from(bytes, "latin1"), Buffer.alloc(64)]));
     check(`rejects ${name}`, run(`${name}.html`).status === 1);
   }
-  put("letters.html", `MZ and RIFF are signatures, and so is SQLite format 3. ${page()}`);
+  put("letters.html", `BM, MZ and RIFF are signatures, and so is SQLite format 3. ${page()}`);
   check("text may start with the letters of a signature", run("letters.html").status === 0);
+
+  for (const host of ["media.example:8443", "https://media.example", "media.example/v"]) {
+    r = run("a.html", "--video-host", host);
+    check(`--video-host refuses ${host}`, r.status === 2 && r.stderr.includes("without scheme, port or path"), r.stderr);
+  }
 
   const styled = put("class.html", page(`<p class="keep drop">${words}</p>`));
   check("classes are dropped", !run(styled, "--format", "html").stdout.includes("keep"));

@@ -344,6 +344,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Each shadow host fills only its own slots | default | `each shadow host fills its own slots` |
 | A `<base>` in a shadow tree does not change the page's addresses | default | `a base in a shadow tree is not the page's` |
 | JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
+| JSON-LD authors given as plain names, not as objects, make the byline | default | `json-ld authors given as plain names are found, not in compat` |
 | `srcset` candidates are split as browsers split them | default | `srcset addresses are found whatever the descriptor` |
 | Comments in an `<aside>` are kept with `--keep-comments` | option | `comments in an aside are kept when asked for` |
 | A `section`, `article` or `div` label of up to 500 characters meant for screen readers only is left out, also with a heading in it | default | `a section or article for screen readers only is left out` |

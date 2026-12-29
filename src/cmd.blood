@@ -180,6 +180,10 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
         } else if name == "--keep-class" {
             c.tune.preserve_classes.push(value)
         } else if name == "--video-host" {
+            // Hosts are compared without their port, so a value with one would never match.
+            if value.contains("/") || (value.contains(":") && !value.starts_with("[")) {
+                return "--video-host takes a host name without scheme, port or path, got '$value'"
+            }
             c.tune.video_hosts.push(bleedability.heuristics.lower(value))
         } else if name == "--link-density-modifier" || name == "--check-min-score" {
             let .Some(modifier) = decimal(value) else {
@@ -481,6 +485,12 @@ priv fn binary_format(b: [u8]) -> str {
     if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38 { return "a GIF image" }
     if b[0] == 0x7f && b[1] == 0x45 && b[2] == 0x4c && b[3] == 0x46 { return "a program" }
     if b[0] == 0 && b[1] == 0x61 && b[2] == 0x73 && b[3] == 0x6d { return "a WebAssembly module" }
+    if (b[0] == 0x49 && b[1] == 0x49 && b[2] == 42 && b[3] == 0) || (b[0] == 0x4d && b[1] == 0x4d && b[2] == 0 && b[3] == 42) { return "a TIFF image" }
+    if (b[0] == 0xcf || b[0] == 0xce) && b[1] == 0xfa && b[2] == 0xed && b[3] == 0xfe { return "a program" }
+    if b[0] == 0xca && b[1] == 0xfe && b[2] == 0xba && b[3] == 0xbe { return "a program" }
+    if b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0 && b[4] != 0 { return "an icon" }
+    // Text can start with these two letters, but not with the four reserved zero bytes.
+    if b.len() >= 14 && b[0] == 0x42 && b[1] == 0x4d && b[6] == 0 && b[7] == 0 && b[8] == 0 && b[9] == 0 { return "a BMP image" }
     if b.len() < 16 { return "" }
     if b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70 && b[0] == 0 { return "an MP4 or similar media file" }
     if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50 { return "a WebP image" }

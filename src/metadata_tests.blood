@@ -347,3 +347,14 @@ test "one recipe of several does not give the page its title" {
         assert a.title == c[2]
     }
 }
+
+test "json-ld authors given as plain names are found, not in compat" {
+    let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
+    let page = "<html><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"T\",\"author\":AUTHOR}</script></head><body><article>$text</article></body></html>"
+    let o = bleedability.types.Options {}
+    assert bleedability.extract.extract(page.replace("AUTHOR", "[\"Ann Lee\",\" Bo Ray \"]"), o).byline == "Ann Lee, Bo Ray"
+    assert bleedability.extract.extract(page.replace("AUTHOR", "\"Ann Lee\""), o).byline == "Ann Lee"
+    assert bleedability.extract.extract(page.replace("AUTHOR", "\"https://example.test/ann\""), o).byline == ""
+    o.tune.compat = true
+    assert bleedability.extract.extract(page.replace("AUTHOR", "[\"Ann Lee\"]"), o).byline == ""
+}

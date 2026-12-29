@@ -930,6 +930,14 @@ priv fn image_of(v: std.json.Value, graph: std.json.Value) -> str {
     if web_address(out) { out } else { "" }
 }
 
+/// The name of a JSON-LD author. Readability needs an object with a `name`; many pages give the name itself.
+priv fn author_name(d: bleedability.types.Doc, author: std.json.Value) -> Option<str> {
+    let plain_name = string(author)
+    if d.tune.compat || plain_name.is_none() { return string(field(author, "name")) }
+    let name = js_trim(plain_name ?? "")
+    if name.is_empty() || name.contains("://") { .None } else { .Some(name) }
+}
+
 priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: Vec<std.json.Value>, publisher: std.json.Value) -> Ld {
     let name = string(field(article, "name"))
     let headline = string(field(article, "headline"))
@@ -952,7 +960,7 @@ priv fn fields_of(d: bleedability.types.Doc, article: std.json.Value, authors: V
         let names = std.bytes.Bytes.new()
         let found = false
         for i in 0..authors.len() {
-            let one = string(field(authors[i], "name"))
+            let one = author_name(d, authors[i])
             if one.is_some() {
                 if found { names.push_str(", ") }
                 found = true
