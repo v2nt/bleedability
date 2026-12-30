@@ -115,6 +115,8 @@ for (const [index, name] of names.entries()) {
       else mutation.distinctChanged += 1;
       seen.add(digest);
     }
+    // jsdom frees a closed window only once the event loop turns; without this the heap grows with every page.
+    await new Promise((resolve) => setImmediate(resolve));
     const id = `${name}-${r}`;
     const file = path.join(tmp, "page.html");
     fs.writeFileSync(file, html);
