@@ -14,6 +14,8 @@ on:
 permissions:
   contents: read
   issues: write
+  # Labels on a pull request need this too, even through the issues endpoint.
+  pull-requests: write
 
 jobs:
   labels:
