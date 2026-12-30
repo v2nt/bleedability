@@ -344,6 +344,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | "Commentary" and "unrelated" in a name are not taken for comments or related links | default | `a block named a commentary is not taken for comments` |
 | Each shadow host fills only its own slots | default | `each shadow host fills its own slots` |
 | A `<base>` in a shadow tree does not change the page's addresses | default | `a base in a shadow tree is not the page's` |
+| The page's first `<base href>` counts even when the article holds it. `--compat` follows Readability, which ignores it once the article took it and counts it again when every attempt was too short | both | `a base inside the article counts as Readability reads the page` |
 | JSON-LD authors given by `@id` with a `url` are looked up; an unnamed first author does not hide later ones | default | `json-ld authors are found through references` |
 | JSON-LD authors given as plain names, not as objects, make the byline when the page has no `<meta>` author; addresses, fillers such as `null` and the publisher's name do not | default | `json-ld authors given as plain names are found, not in compat` |
 | A frame written into the page with `srcdoc` leaves no empty `<iframe>` once `srcdoc` is removed | default | `a frame written into the page itself does not leave an empty frame` |
