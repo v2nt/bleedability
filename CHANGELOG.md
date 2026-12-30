@@ -11,6 +11,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - GitHub Actions moved to the Node 24 releases of `checkout` (7.0.1), `setup-node` (7.2.0), `upload-artifact` (7.0.2) and `download-artifact` (8.0.2). The npm package is also tested on Node 26.
 - Test dependencies: `markdown-it` 15.2.2, `markdown-it-footnote` 4.2.0 and `marked` 18.4.5. The Markdown round trip and the scale self-test give the same results as before.
 - The mutation test lets jsdom free each closed window, so its memory stays flat over many rounds.
+- `tests/bench/deps.mjs` times the JavaScript reference tools with two locked sets of their dependencies, one set after the other, and keeps import, parsing, extraction and serialization apart. [deps.md](tests/bench/deps.md) has the results for the jsdom 31 update.
 
 ## [0.1.0] - 2026-12-29
 
