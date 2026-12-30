@@ -622,11 +622,22 @@ priv fn base_of(d: bleedability.types.Doc, url: str) -> str {
 
 priv fn remember_page_base(mut d: bleedability.types.Doc) {
     for b in bleedability.arena.by_tag(d, 0, "base") {
+        // A browser that runs scripts reads `<noscript>` as text, so a base there is not the page's.
+        if !d.tune.compat && in_noscript(d, b) { continue }
         if bleedability.arena.has_attr(d, b, "href") {
             d.first_base.push(bleedability.arena.attr(d, b, "href").to_owned())
             return
         }
     }
+}
+
+priv fn in_noscript(d: bleedability.types.Doc, n: u32) -> bool {
+    let p = bleedability.arena.parent(d, n)
+    while p != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, p, "noscript") { return true }
+        p = bleedability.arena.parent(d, p)
+    }
+    false
 }
 
 /// `href` as an absolute http(s) address, or empty.

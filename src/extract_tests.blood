@@ -1209,6 +1209,9 @@ test "compat ignores a noscript base when all attempts are too short" {
     assert run_at(page, url, true).content.contains("https://example.test/dir/x.html")
     let with_base = page.replace("</noscript>", "</noscript><base href=\"/right/\">")
     assert run_at(with_base, url, true).content.contains("https://example.test/right/x.html")
+    // Default mode reads the page as a browser that runs scripts: `<noscript>` is text there.
+    assert run_at(page, url, false).content.contains("https://example.test/dir/x.html")
+    assert run_at(with_base, url, false).content.contains("https://example.test/right/x.html")
 }
 
 test "json-ld authors are found through references" {
