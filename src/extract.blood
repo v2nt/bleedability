@@ -84,13 +84,8 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
         flatten_shadow(mut d)
     }
     if !opts.url.is_empty() { d.base = base_of(d, opts.url) }
-    for b in bleedability.arena.by_tag(d, 0, "base") {
-        if bleedability.arena.has_attr(d, b, "href") {
-            d.first_base.push(bleedability.arena.attr(d, b, "href").to_owned())
-            break
-        }
-    }
     if !opts.tune.compat {
+        remember_page_base(mut d)
         if mode == UNHIDE { changed = unhide(mut d) }
         if mode == NOSCRIPT { changed = open_noscript(mut d) }
         bleedability.codeblocks.mark(mut d)
@@ -262,6 +257,8 @@ priv fn moved(n: u32, shift: u32) -> u32 { if n == bleedability.types.NONE { n }
 
 priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
     bleedability.clean.prep_document(mut d)
+    // Readability saves the body for retries after removing scripts and noscript content.
+    if d.tune.compat { remember_page_base(mut d) }
     if mode == UNLABELED { bleedability.score.drop_labels(mut d) }
 }
 
@@ -621,6 +618,15 @@ priv fn base_of(d: bleedability.types.Doc, url: str) -> str {
         }
     }
     url.clone()
+}
+
+priv fn remember_page_base(mut d: bleedability.types.Doc) {
+    for b in bleedability.arena.by_tag(d, 0, "base") {
+        if bleedability.arena.has_attr(d, b, "href") {
+            d.first_base.push(bleedability.arena.attr(d, b, "href").to_owned())
+            return
+        }
+    }
 }
 
 /// `href` as an absolute http(s) address, or empty.
