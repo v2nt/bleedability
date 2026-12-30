@@ -85,6 +85,7 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
     }
     if !opts.url.is_empty() { d.base = base_of(d, opts.url) }
     if !opts.tune.compat {
+        remember_page_base(mut d)
         if mode == UNHIDE { changed = unhide(mut d) }
         if mode == NOSCRIPT { changed = open_noscript(mut d) }
         bleedability.codeblocks.mark(mut d)
@@ -256,6 +257,8 @@ priv fn moved(n: u32, shift: u32) -> u32 { if n == bleedability.types.NONE { n }
 
 priv fn prepare(mut d: bleedability.types.Doc, mode: u32) {
     bleedability.clean.prep_document(mut d)
+    // Readability saves the body for retries after removing scripts and noscript content.
+    if d.tune.compat { remember_page_base(mut d) }
     if mode == UNLABELED { bleedability.score.drop_labels(mut d) }
 }
 
@@ -302,6 +305,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best = bleedability.arena.new_doc()
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
+    let best_enough = false
     let remarks = bleedability.types.NONE
     let threaded = false
     // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
@@ -346,6 +350,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
             remarks = g.remarks
             threaded = g.threaded
             best_len = len
+            best_enough = enough
             d = bleedability.arena.new_doc()
         }
         // The last attempt has no flag left to clear.
@@ -379,6 +384,8 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     }
     // Release a losing attempt before the caller tries fallbacks.
     d = bleedability.arena.new_doc()
+    // When every attempt was too short, Readability takes the longest and the page is as it was.
+    if best_article != bleedability.types.NONE && !best_enough { best.restored = true }
     Run { doc: move best, article: best_article, remarks: remarks, threaded: threaded, len: best_len, dir: move dir, byline: move byline, limits: limits, leads: move leads }
 }
 
@@ -611,6 +618,15 @@ priv fn base_of(d: bleedability.types.Doc, url: str) -> str {
         }
     }
     url.clone()
+}
+
+priv fn remember_page_base(mut d: bleedability.types.Doc) {
+    for b in bleedability.arena.by_tag(d, 0, "base") {
+        if bleedability.arena.has_attr(d, b, "href") {
+            d.first_base.push(bleedability.arena.attr(d, b, "href").to_owned())
+            return
+        }
+    }
 }
 
 /// `href` as an absolute http(s) address, or empty.

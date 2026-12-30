@@ -1190,6 +1190,27 @@ test "a base in a shadow tree is not the page's" {
     assert a.content.contains("https://example.test/edition/notes.html")
 }
 
+test "a base inside the article counts as Readability reads the page" {
+    let url = "https://example.test/dir/page.html"
+    // Too short for every attempt: Readability puts the page back, so its base counts again.
+    let short = "<html><head><title>T</title></head><body><article><base href=\"/sub/\"><p>A short paragraph with a <a href=\"x.html\">link</a>.</p></article></body></html>"
+    assert run_at(short, url, true).content.contains("https://example.test/sub/x.html")
+    assert run_at(short, url, false).content.contains("https://example.test/sub/x.html")
+    // Long enough at once: the base went into the detached article, so compat resolves against the
+    // page address, and default mode keeps the page's base as a browser does.
+    let long = "<html><head><title>T</title></head><body><article><base href=\"/sub/\">${prose("Main")}<p>See <a href=\"x.html\">this</a>.</p></article></body></html>"
+    assert run_at(long, url, true).content.contains("https://example.test/dir/x.html")
+    assert run_at(long, url, false).content.contains("https://example.test/sub/x.html")
+}
+
+test "compat ignores a noscript base when all attempts are too short" {
+    let url = "https://example.test/dir/page.html"
+    let page = "<html><head><title>T</title></head><body><noscript><base href=\"/wrong/\"></noscript><article><p>A short paragraph with a <a href=\"x.html\">link</a>.</p></article></body></html>"
+    assert run_at(page, url, true).content.contains("https://example.test/dir/x.html")
+    let with_base = page.replace("</noscript>", "</noscript><base href=\"/right/\">")
+    assert run_at(with_base, url, true).content.contains("https://example.test/right/x.html")
+}
+
 test "json-ld authors are found through references" {
     let page = "<html><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"NewsArticle\",\"headline\":\"T\",\"author\":AUTHOR},{\"@type\":\"Person\",\"@id\":\"#anne\",\"name\":\"Anne Example\"}]}</script></head><body><article>${prose("Main")}</article></body></html>"
     for author in ["{\"@id\":\"#anne\"}", "{\"@id\":\"#anne\",\"url\":\"https://example.test/anne\"}", "[{\"@id\":\"#gone\"},{\"@id\":\"#anne\"}]"] {

@@ -2,6 +2,16 @@
 
 Notable changes to bleedability. Versions follow semantic versioning; while pre-1.0, minor versions may change CLI flags or JSON fields.
 
+## [Unreleased]
+
+### Fixed
+- A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
+
+### Development
+- GitHub Actions moved to the Node 24 releases of `checkout` (7.0.1), `setup-node` (7.2.0), `upload-artifact` (7.0.2) and `download-artifact` (8.0.2). The npm package is also tested on Node 26.
+- Test dependencies: `markdown-it` 15.2.2, `markdown-it-footnote` 4.2.0 and `marked` 18.4.5. The Markdown round trip and the scale self-test give the same results as before.
+- The mutation test lets jsdom free each closed window, so its memory stays flat over many rounds.
+
 ## [0.1.0] - 2026-12-29
 
 Initial public release.

@@ -1470,9 +1470,7 @@ priv fn is_web(u: str) -> bool {
 /// What relative links resolve against: the first `<base href>` when usable, else the document
 /// URL. Without a document URL only an absolute http(s) base counts; empty means leave links be.
 priv fn base_url(d: bleedability.types.Doc, article: u32, doc_url: str) -> str {
-    for b in elements(d, 0, "|base|") {
-        if !bleedability.arena.has_attr(d, b, "href") { continue }
-        let found = own(bleedability.arena.attr(d, b, "href"))
+    for found in page_bases(d) {
         if found.len() > MAX_BASE && found.len() > BASE_BUDGET / (addresses(d, article) + 1) { return own(doc_url) }
         if doc_url == "" {
             return if is_web(found) { own(bleedability.url.resolve(found, found)) } else { "" }
@@ -1481,6 +1479,18 @@ priv fn base_url(d: bleedability.types.Doc, article: u32, doc_url: str) -> str {
         return if bleedability.url.is_absolute(joined) { joined } else { own(doc_url) }
     }
     own(doc_url)
+}
+
+/// The `href` of the `<base>` that the page's links resolve against, if any. Readability reads the
+/// live document, where the winning attempt may have moved a `<base>` into the detached article;
+/// when every attempt was too short it puts the page back first. Default mode always takes the
+/// page's first `<base href>`, as a browser does.
+priv fn page_bases(d: bleedability.types.Doc) -> Vec<str> {
+    if (!d.tune.compat || d.restored) && !d.first_base.is_empty() { return d.first_base.clone() }
+    for b in elements(d, 0, "|base|") {
+        if bleedability.arena.has_attr(d, b, "href") { return [own(bleedability.arena.attr(d, b, "href"))] }
+    }
+    []
 }
 
 /// At least as many as the addresses `fix_relative_uris` resolves in `article`.

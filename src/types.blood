@@ -80,6 +80,11 @@ pub struct Doc {
     /// The page address without its fragment, and what its links resolve against; empty if unknown.
     pub page: str = ""
     pub base: str = ""
+    /// The first `<base href>` before extraction attempts, after document cleanup in compat.
+    /// Empty when there is none.
+    pub first_base: Vec<str> = []
+    /// No attempt reached the length threshold, so Readability put the page back as it was.
+    pub restored: bool = false
 }
 
 /// Readability's three retry flags.
