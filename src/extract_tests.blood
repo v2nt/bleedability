@@ -1585,3 +1585,210 @@ test "a section on its own is still cleaned" {
     assert got.contains("Plan 2 paragraph number 0")
     assert !got.contains("visit number 1 on a weekday")
 }
+
+test "a thread whose opening post is an article keeps its replies" {
+    let page = "<html><body><article class=\"topic\"><p>${filler("opening", 4)}</p></article><section>"
+    for i in 0..5 { page = "$page<article class=\"reply\"><p>${filler("answer$i", 5)}</p></article>" }
+    page = "$page</section></body></html>"
+    let on_forum = run_at(page, "https://site.example/travel-forum/japan", false).text
+    assert on_forum.contains("opening")
+    for i in 0..5 { assert on_forum.contains("answer$i") }
+}
+
+test "comments written inside forms are kept on a discussion page" {
+    let page = "<html><body><div class=\"content\"><div class=\"commentarea\">"
+    for i in 0..5 { page = "$page<div class=\"thing comment\"><form class=\"usertext\"><input type=\"hidden\" name=\"id\"><div><p>${filler("answer$i", 5)}</p></div></form></div>" }
+    let text = run_at("$page</div></div></body></html>", "https://site.example/r/comments/1", false).text
+    for i in 0..5 { assert text.contains("answer$i") }
+}
+
+test "the closed parts of an accordion and of tabs are kept, menus and dialogs are not, not in compat" {
+    let page = "<html><body><article><h1>Panels</h1><p>${filler("visible", 8)}</p><div class=\"accordion\"><h3>One</h3><div style=\"display:none\"><p>${filler("folded", 3)}</p></div></div><div role=\"tabpanel\" hidden><p>${filler("tabbed", 3)}</p></div><h3><button aria-expanded=\"false\">More</button></h3><div aria-hidden=\"true\"><p>${filler("controlled", 3)}</p></div><div hidden><p>${filler("secret", 3)}</p></div><div class=\"modal\"><div role=\"tabpanel\" hidden><p>${filler("dialogue", 3)}</p></div></div><div class=\"accordion\"><div id=\"panel-transcript\" hidden><p>${filler("spoken", 3)}</p></div></div></article></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    for word in ["visible", "folded", "tabbed", "controlled"] { assert text.contains(word) }
+    for word in ["secret", "dialogue", "spoken"] { assert !text.contains(word) }
+    let strict = run_at(page, "https://site.example/a", true).text
+    for word in ["folded", "tabbed", "controlled"] { assert !strict.contains(word) }
+}
+
+test "short texts and headings in Elementor blocks of their own are kept, not in compat" {
+    let page = "<html><body><div class=\"post\"><div class=\"elementor\"><section class=\"elementor-section\"><div>${filler("opening", 6)}</div></section>"
+    for i in 0..4 {
+        page = "$page<section class=\"elementor-section\"><div class=\"elementor-widget-wrap\"><div class=\"elementor-element elementor-widget elementor-widget-heading\"><h2>Step $i</h2></div></div></section>"
+        page = "$page<section class=\"elementor-section\"><div class=\"elementor-widget-wrap\"><div class=\"elementor-element elementor-widget elementor-widget-text-editor\"><p>Section$i tells in one short paragraph what this step asks of you.</p></div></div></section>"
+    }
+    page = "$page</div></div></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    for i in 0..4 { assert text.contains("Section$i") && text.contains("Step $i") }
+    assert !run_at(page, "https://site.example/a", true).text.contains("Section3")
+}
+
+test "notes in the margin become notes below their paragraph, not in compat" {
+    let toggle = "class=\"margin-toggle"
+    let first = "${filler("opening", 4)}<p>The claim<label for=\"sn\" $toggle sidenote-number\"></label><input type=\"checkbox\" id=\"sn\" $toggle\"/><span class=\"sidenote\">Numbered note.</span> goes on.</p>"
+    let second = "${filler("closing", 4)}<p>The aside<label for=\"mn\" $toggle\">&#8853;</label><input type=\"checkbox\" id=\"mn\" $toggle\"/><span class=\"marginnote\">Plain note.</span> goes on.</p>"
+    let page = "<html><body><article>$first$second</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).markdown
+    assert got.contains("The claim[^1] goes on.")
+    assert got.contains("[^1]: Numbered note.")
+    assert got.contains("The aside goes on.")
+    assert got.contains("Plain note.")
+    assert run_at(page, "https://site.example/a", true).text.contains("Plain note. goes on.")
+}
+
+test "a main column that waits for a script is kept, a hidden dialog or copy is not, not in compat" {
+    let around = "<div class=\"intro\"><p>This banner says enough about the site, its shop and its people to be taken for the text of the page, which it is not, and it goes on, and on, for more than two hundred and fifty characters, so that nothing else would be tried once it has been found on the page.</p></div>"
+    let column = "<div class=\"column\" style=\"opacity:0;display:none\">${filler("hidden", 12)}</div>"
+    let page = "<html><body>$around$column</body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("hidden report number 11")
+    assert !run_at(page, "https://site.example/a", true).text.contains("hidden report")
+    assert !run_at(page.replace("\"column\"", "\"column modal\""), "https://site.example/a", false).text.contains("hidden report")
+    let copy = "<html><body><article>${filler("shown", 12)}</article>$column</body></html>"
+    assert !run_at(copy, "https://site.example/a", false).text.contains("hidden report")
+}
+
+test "an article in a block named banner is kept beside related cards, not in compat" {
+    let cards = ""
+    for i in 0..8 { cards = "$cards<li class=\"card\"><a href=\"/r$i\"><h3>Related story $i about the town</h3></a><p>The card says, in a few plain words, what the story is about and why the town, or some of it, cares about that.</p></li>" }
+    let page = "<html><body><div class=\"page\"><div class=\"banner\">${filler("banner", 9)}</div><div class=\"cards\"><ul>$cards</ul></div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("banner report number 8")
+    assert !run_at(page, "https://site.example/a", true).text.contains("banner report")
+    assert !run_at(page.replace("\"banner\"", "\"banner sponsor\""), "https://site.example/a", false).text.contains("banner report")
+}
+
+test "an article in a block named community is kept beside related cards, not in compat" {
+    let cards = ""
+    for i in 0..8 { cards = "$cards<li class=\"card\"><a href=\"/r$i\"><h3>Related story $i about the town</h3></a><p>The card says, in a few plain words, what the story is about and why the town, or some of it, cares about that.</p></li>" }
+    let page = "<html><body><div class=\"page\"><div class=\"community\">${filler("community", 9)}</div><div class=\"cards\"><ul>$cards</ul></div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("community report number 8")
+    assert !run_at(page, "https://site.example/a", true).text.contains("community report")
+    assert !run_at(page.replace("\"community\"", "\"community sponsor\""), "https://site.example/a", false).text.contains("community report")
+}
+
+test "a list of reviews in a block named for a footer is found, the footer of a shop is not" {
+    let reviews = ""
+    for i in 0..5 { reviews = "$reviews<article class=\"venue\"><h3>Place $i</h3>${filler("venue$i", 4)}</article>" }
+    let head = "<div class=\"page-head\"><p>Discover the places to love, with guides, interviews and new openings.</p></div>"
+    let page = "<html><body>$head<div class=\"page-footer\"><div class=\"venues\">$reviews</div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("venue4 report number 3")
+    let shop = "<html><body><main>$head${filler("shoe", 5)}</main><div class=\"page-footer\"><div class=\"venues\">$reviews</div></div></body></html>"
+    let sold = run_at(shop, "https://site.example/a", false).text
+    assert sold.contains("shoe report number 4") && !sold.contains("venue4 report")
+}
+
+test "a hidden copy of the text does not hide a main column named as a sidebar" {
+    let body = filler("garden", 9)
+    let copy = "<div style=\"display:none\"><div>${body.replace("<p>", "").replace("</p>", " ")}</div></div>"
+    let page = "<html><body><section class=\"hero\"><p>Six shows to watch, and we could all use some help with our gardens this year.</p></section><article><div class=\"sidebar-content\">$body</div><div class=\"sidebar\">$copy</div></article></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("garden report number 8")
+}
+
+test "a frame left open in a noscript does not hide the rest of the page, not in compat" {
+    let tail = "<article>${filler("story", 6)}</article></body></html>"
+    let open = "<html><body><noscript><iframe src=\"https://tags.example/ns.html\" height=\"0\" /></noscript>$tail"
+    assert run_at(open, "https://site.example/a", false).text.contains("story report number 3")
+    assert !run_at(open, "https://site.example/a", true).text.contains("story report number 3")
+    let inner = "<html><body><iframe src=\"/f\"><noscript>No frames here</noscript> frame words</iframe>$tail"
+    let got = run_at(inner, "https://site.example/a", false).text
+    assert got.contains("story report number 3")
+    assert !got.contains("frame words")
+}
+
+test "words of a frame outside a noscript stay out" {
+    let page = "<html><body><article>${filler("story", 6)}<iframe><!-- </noscript> -->frame words</iframe></article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("story report number 3")
+    assert !got.contains("frame words")
+}
+
+test "a passage whose id shares words with a consent service is kept" {
+    for id in ["termly-reports", "borlabs-history", "klaro-explained"] {
+        let page = "<html><body><article>${filler("story", 6)}<section id=\"$id\">${filler("rules", 3)}</section></article></body></html>"
+        assert run_at(page, "https://site.example/a", false).text.contains("rules report number 2")
+    }
+}
+
+test "a hidden block in a modal stays hidden" {
+    for box in ["class=\"modal\"", "id=\"signup-modal\"", "role=\"dialog\""] {
+        let page = "<html><body><article>${filler("story", 2)}<div $box><div hidden>${filler("offer", 12)}</div></div></article></body></html>"
+        let got = run_at(page, "https://site.example/a", false).text
+        assert got.contains("story report number 1")
+        assert !got.contains("offer report")
+    }
+}
+
+test "a sidenote in something hidden stays hidden" {
+    let mark = "<label class=\"margin-toggle\"></label><input type=\"checkbox\"><span class=\"marginnote\">Secret note.</span>"
+    let page = "<html><body><article>${filler("story", 6)}<p>Start <span hidden>$mark</span> more words.</p><p hidden>Gone $mark</p></article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("more words")
+    assert !got.contains("Secret note")
+}
+
+test "a main column in a block named for a header is found, not in compat" {
+    let page = "<html><body><div class=\"lead-in\">${filler("lead", 6)}</div><section class=\"headerWrapper\">${filler("service", 24)}</section></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("service report number 3")
+    assert !run_at(page, "https://site.example/a", true).text.contains("service report number 3")
+}
+
+test "prose in a block named media is kept, a row of captions is not, not in compat" {
+    let steps = ""
+    for i in 0..14 { steps = "$steps<p>Check the oil number $i every month and write the result in the book that came with the car.</p>" }
+    let captions = "<div class=\"media-block\"><p>Photo of the shop.</p><ul><li><a href=\"/1\">One</a></li><li><a href=\"/2\">Two</a></li></ul></div>"
+    let page = "<html><body><article>${filler("opening", 10)}<div class=\"media-block-wrapper\">$steps</div>$captions</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("oil number 3")
+    assert !got.contains("Photo of the shop")
+    assert !run_at(page, "https://site.example/a", true).text.contains("oil number 3")
+}
+
+priv fn steps(topic: str) -> str {
+    let s = ""
+    for i in 0..14 { s = "$s<p>Check the $topic number $i every month and write the result in the book that came with the car.</p>" }
+    s
+}
+
+test "a class about a hidden label or the place of a heading does not cost a block its text, not in compat" {
+    let label = "<div class=\"field field--label-hidden\">${steps("brake")}</div>"
+    let pane = "<div class=\"kt-accordion-pane kt-pane-header-alignment-left\"><h3>Tyres</h3><div class=\"kt-accordion-panel kt-accordion-panel-hidden\">${steps("tyre")}</div></div>"
+    let head = "<section class=\"listicle-header\">${filler("choice", 9)}</section>"
+    let page = "<html><body><article>${filler("opening", 10)}$label$pane$head${filler("ending", 4)}</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    let old = run_at(page, "https://site.example/a", true).text
+    for part in ["brake number 3", "tyre number 3", "choice report number 3"] {
+        assert got.contains(part)
+        assert !old.contains(part)
+    }
+}
+
+test "a closed answer right after its question is kept, a closed block after another line is not, not in compat" {
+    let hidden = "style=\"visibility:hidden\" height=\"0\""
+    let answer = "<div><div>What does it cost?</div><div $hidden><div>A visit costs forty euros, and members pay half of that amount.</div></div></div>"
+    let other = "<div><div>Settings</div><div $hidden><div>Choose the language of these pages, and the size of the letters.</div></div></div>"
+    let page = "<html><body><article>${filler("opening", 10)}$answer$other${filler("ending", 4)}</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("A visit costs forty euros")
+    assert !got.contains("Choose the language")
+    assert !run_at(page, "https://site.example/a", true).text.contains("A visit costs forty euros")
+}
+
+test "text named for a layout with media or for a category is kept, not in compat" {
+    let sake = ""
+    for i in 0..6 { sake = "$sake<p>Pour the sake number $i slowly and taste it before you read on.</p>" }
+    let beside = "<div class=\"copy-with-media-holder\">$sake</div>"
+    let page = "<html><body><article>${filler("opening", 10)}$beside${filler("ending", 4)}</article></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("sake number 3")
+    assert !run_at(page, "https://site.example/a", true).text.contains("sake number 3")
+    let category = "<html><body><div class=\"lead-in\">${filler("lead", 6)}</div><div id=\"field-seofootercopy\">${filler("clog", 9)}</div></body></html>"
+    assert run_at(category, "https://site.example/a", false).text.contains("clog report number 3")
+    assert !run_at(category, "https://site.example/a", true).text.contains("clog report number 3")
+}
+
+test "the notice of a consent service is not taken for the article of a short page, not in compat" {
+    let notice = "<div class=\"page-notice\"><div class=\"gdpr-banner\"><p>We use cookies, and other technologies, that are essential to provide you our services, and to measure how you use them, as described in our notice.</p><p>We would also like to use cookies, with your consent, to show you advertising, and to share data with partners.</p></div></div>"
+    let page = "<html><body>$notice<div id=\"item\"><h1>Clutch kit</h1><p>A clutch kit for the older model, new, in its box.</p></div></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("A clutch kit for the older model")
+    assert !got.contains("We use cookies")
+    assert run_at(page, "https://site.example/a", true).text.contains("We use cookies")
+}

@@ -468,6 +468,10 @@ priv fn skip_template(mut p: P) {
 /// Inserts an element whose content is raw text or RCDATA.
 priv fn raw(mut p: P, mut t: bleedability.tokenizer.Token) {
     let _ = insert(mut p, mut t)
+    if p.shadow && t.name == "iframe" && bleedability.heuristics.has_ancestor(p.d, cur(p), "noscript", 0) && bleedability.tokenizer.skip_open_frame(mut p.x) {
+        pop(mut p)
+        return
+    }
     let s = bleedability.tokenizer.raw_text(mut p.x, t.name, t.name == "title" || t.name == "textarea")
     if t.name == "textarea" && s.starts_with("\n") { text(mut p, s[1..s.len()].clone()) } else { text(mut p, move s) }
     pop(mut p)

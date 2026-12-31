@@ -229,6 +229,7 @@ priv fn reread(mut d: bleedability.types.Doc, max_nodes: u64) {
     d.limits |= again.limits
     // A body that was cut short is worse than the one not read again.
     if from == bleedability.types.NONE || (again.limits & bleedability.types.LIMIT_NODES) != 0 { return }
+    for i in 0..again.tags.len() { d.tags[i] |= again.tags[i] }
     let shift = d.nodes.len()
     let count = again.nodes.len()
     let first = again.nodes[from.to_u64()].first

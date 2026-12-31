@@ -304,7 +304,7 @@ priv fn mark_kept(mut d: bleedability.types.Doc, n: u32) {
 }
 
 /// What sites call the replies of a thread.
-priv const REPLIES: str = "comment|commtext|reply|replies|answer|message"
+priv const REPLIES: str = "comment|commtext|reply|replies|answer|message|ipsentry"
 
 /// Blocks that share a tag and first class and are named as replies.
 priv struct Replies {
@@ -376,6 +376,30 @@ priv fn is_reply_id(id: str) -> bool {
         if number.byte(i) < 48 || number.byte(i) > 57 { return false }
     }
     true
+}
+
+/// Whether a page says that it is a discussion, in its address or in schema.org terms.
+priv fn is_forum(d: bleedability.types.Doc) -> bool {
+    let address = bleedability.heuristics.lower(d.page)
+    let from = address.find("://") ?? 0
+    let host = address[from..address.len()]
+    if host.starts_with("://forum") || host.starts_with("://discuss") { return true }
+    if bleedability.heuristics.has_any(address, "/threads/|/thread/|/thread-|/topic/|/topics/|/viewtopic|/showthread|/forum/|/forums/|-forum/|/discussion/|/discussions/|/comments/|/questions/") { return true }
+    for n in 0..d.nodes.len() {
+        if bleedability.arena.is_element(d, n.to_u32()) && bleedability.heuristics.has_any(bleedability.arena.attr(d, n.to_u32(), "itemtype"), "DiscussionForumPosting|schema.org/QAPage") { return true }
+    }
+    false
+}
+
+/// The post ahead of the replies of a page that is a discussion, by its own name: it often has a block unlike theirs.
+priv fn first_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>, size: Vec<u64>, first: u64) -> u32 {
+    for i in 1..first {
+        let c = order[i]
+        if text[c.to_u64()] < 80 || i + size[c.to_u64()] > first || !bleedability.arena.is_any(d, c, "|div|section|article|li|table|") { continue }
+        let name = bleedability.heuristics.lower("${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}")
+        if is_story(d, c) || is_reply_block(d, c) || bleedability.heuristics.has_any(name, "js-post|topic_|topic-body|question|original-post|first-post|firstpost") { return c }
+    }
+    bleedability.types.NONE
 }
 
 /// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
@@ -474,9 +498,11 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
     }
     if best == kinds.len() { return bleedability.types.NONE }
     let total = kinds[best].total
+    let forum = !d.tune.keep_comments && total >= 500 && is_forum(d)
+    if forum && opening == bleedability.types.NONE { opening = first_post(d, order, text, size, kinds[best].first) }
     // A long text beside the replies is an article with comments unless they dwarf it.
     let rest = beyond(text[page.to_u64()], total)
-    if opening == bleedability.types.NONE && !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
+    if opening == bleedability.types.NONE && !d.tune.keep_comments && !(forum && total * 2 >= rest) && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
     let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let until: u64 = 0
     let story: u64 = 0
@@ -491,7 +517,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
             if text[c.to_u64()] >= 200 { story = text[c.to_u64()] }
         }
     }
-    if story > 0 && !d.tune.keep_comments { return bleedability.types.NONE }
+    if story > 0 && !forum && !d.tune.keep_comments { return bleedability.types.NONE }
     k = order.len()
     while k > 1 {
         k -= 1
@@ -543,6 +569,8 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
     }
     for i in 1..order.len() {
         let c = order[i]
+        // Old Reddit writes each comment inside a form.
+        if forum && text[c.to_u64()] >= 20 && bleedability.arena.is_tag(d, c, "form") && within(d, c, root) { bleedability.arena.set_tag(mut d, c, "div") }
         // Who wrote a reply is told in a block of its own, which gets no protection.
         if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
             mark_kept(mut d, c)
@@ -969,14 +997,72 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
-/// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", when they
-/// are at least half of the page's unlinked text, `page_text`; else 0. Scripts that keep a sidebar in view wrap
-/// the main column in the same way.
-priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u64) -> u64 {
+/// Whether `n`, a block named `banner`, `header` or `community`, is an article all the same: a run of at least three paragraphs side by side, with
+/// 1,000 characters or more.
+priv fn is_prose_banner(d: bleedability.types.Doc, n: u32, names: str, mut budget: u64) -> bool {
     let rest = bleedability.heuristics.lower(names)
-    if !rest.contains("sidebar") || bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest)) { return 0 }
+    if !bleedability.heuristics.has_any(rest, "banner|header|community") { return false }
+    for word in ["banner", "header", "community"] { rest = rest.replace(word, " ") }
+    if bleedability.heuristics.is_unlikely(rest) || named(d, n, BOILERPLATE) { return false }
+    let first: u32 = bleedability.types.NONE
+    let count: u64 = 0
+    let size: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE && budget > 0 {
+        budget -= 1
+        if bleedability.arena.is_any(d, c, "|aside|nav|footer|form|") {
+            c = bleedability.arena.next_skip(d, n, c)
+            continue
+        }
+        if !bleedability.arena.is_tag(d, c, "p") {
+            c = bleedability.arena.next_in(d, n, c)
+            continue
+        }
+        let up = bleedability.arena.parent(d, c)
+        if up != first {
+            first = up
+            count = 0
+            size = 0
+        }
+        let len = bleedability.heuristics.inner_len(d, c)
+        if len >= 80 && bleedability.heuristics.link_density(d, c) < 0.2 {
+            count += 1
+            size += len
+        }
+        if count >= 3 && size >= 1000 { return true }
+        c = bleedability.arena.next_skip(d, n, c)
+    }
+    false
+}
+
+/// `unlinked_len` of the text that can be seen.
+priv fn shown_len(d: bleedability.types.Doc, n: u32) -> u64 {
+    let hidden: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, c) && !bleedability.heuristics.is_visible(d, c) {
+            hidden += unlinked_len(d, c)
+            c = bleedability.arena.next_skip(d, n, c)
+        } else {
+            c = bleedability.arena.next_in(d, n, c)
+        }
+    }
+    let all = unlinked_len(d, n)
+    if hidden < all { all - hidden } else { 0 }
+}
+
+/// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", "footer" or "header", when they
+/// are at least half of the page's unlinked text, `page_text`; else 0. `has_main` says that the page has a `<main>`. Scripts that keep a sidebar in view wrap
+/// the main column in the same way.
+priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u64, has_main: bool) -> u64 {
+    let rest = bleedability.heuristics.lower(names)
+    if bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest).replace("footer", " ").replace("header", " ")) { return 0 }
     let prose = bleedability.clean.prose_len(d, n)
-    if prose >= 500 && prose * 2 >= page_text { prose } else { 0 }
+    let edge = rest.contains("footer") || rest.contains("header")
+    if edge && has_main && !bleedability.heuristics.has_ancestor(d, n, "main", 0) { return 0 }
+    // The end of a page often has a text of its own, about the shop or the law.
+    let least: u64 = if edge { 2000 } else { 500 }
+    if prose >= least && prose * 2 >= page_text { prose } else { 0 }
 }
 
 /// The length of the paragraphs in the first block of `n` whose id is "description", when `n` is about to go
@@ -1002,10 +1088,125 @@ priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
     if linked < all { all - linked } else { 0 }
 }
 
+/// A section of prose that waits for its reader to open it: the body of an accordion or of a tab, not a menu or a dialog.
+priv fn is_folded(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
+    if !bleedability.arena.is_any(d, n, "|div|section|dd|li|p|article|") { return false }
+    let own = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    let folds = bleedability.arena.attr(d, n, "role") == "tabpanel" || bleedability.heuristics.has_any(own, FOLDS)
+    let above = bleedability.arena.parent(d, n)
+    for i in 0..6 {
+        if above == bleedability.types.NONE { break }
+        let given = bleedability.arena.attr(d, above, "class")
+        // Each hidden block below reads this name again.
+        if given.len() > 2000 { return false }
+        let name = bleedability.heuristics.lower(given)
+        if bleedability.heuristics.has_any(name, "accordion|faq|collapsible") && i < 3 { folds = true }
+        if bleedability.heuristics.has_any(name, NO_FOLDS) { return false }
+        above = bleedability.arena.parent(d, above)
+    }
+    if !folds {
+        // The control right before it says whether it is open.
+        let control = bleedability.arena.prev_element(d, n)
+        let c = control
+        for i in 0..6 {
+            if c == bleedability.types.NONE { break }
+            if bleedability.arena.has_attr(d, c, "aria-expanded") { folds = true }
+            c = bleedability.arena.next_in(d, control, c)
+        }
+        // So does a question, whose answer this is.
+        if !folds && control != bleedability.types.NONE && bleedability.clean.text_shorter_than(d, control, 200) {
+            folds = js_trim(bleedability.arena.text_content(d, control)).ends_with("?")
+        }
+    }
+    if !folds || bleedability.heuristics.has_any(own, NO_FOLDS) { return false }
+    for tag in ["nav", "header", "footer", "aside", "form"] {
+        if bleedability.heuristics.has_ancestor(d, n, tag, 0) { return false }
+    }
+    afford(d, n, mut looks) && bleedability.heuristics.inner_len(d, n) >= 40 && bleedability.heuristics.link_density(d, n) < 0.3
+}
+
+priv const FOLDS: str = "accordion|collaps|disclosure|expandable|faq|toggle-content|tabpanel|tab-pane|tab-content"
+priv const NO_FOLDS: str = "menu|nav|dropdown|modal|popup|popover|cookie|consent|tooltip|search|cart|comment|share|filter|dialog|lang|transcript|notif|permission|pwa"
+
+/// Takes the nodes below `n` off `looks`; false when too few are left.
+priv fn afford(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
+    let c = n
+    while c != bleedability.types.NONE {
+        if looks == 0 { return false }
+        looks -= 1
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    true
+}
+
+/// Whether `n` is part of a dialog or a menu, up to the body.
+priv fn in_dialog(d: bleedability.types.Doc, n: u32) -> bool {
+    let above = bleedability.arena.parent(d, n)
+    for i in 0..6 {
+        if above == bleedability.types.NONE || !bleedability.arena.is_element(d, above) || bleedability.arena.is_any(d, above, "|body|html|") { return false }
+        if bleedability.arena.attr(d, above, "role").contains("dialog") || bleedability.arena.has_attr(d, above, "aria-modal") || bleedability.arena.is_tag(d, above, "dialog") { return true }
+        let class = bleedability.arena.attr(d, above, "class")
+        let id = bleedability.arena.attr(d, above, "id")
+        if class.len() + id.len() > 2000 || bleedability.heuristics.has_any(bleedability.heuristics.lower("$class $id"), NO_FOLDS) { return true }
+        above = bleedability.arena.parent(d, above)
+    }
+    false
+}
+
+/// The main column of a page that a script has yet to show: a hidden block with at least twice the running text that can
+/// be seen. A dialog or a menu is none.
+priv fn is_waiting(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
+    if !bleedability.arena.is_any(d, n, "|div|section|main|article|") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal") { return false }
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    if bleedability.heuristics.has_any(names, NO_FOLDS) || in_dialog(d, n) || !afford(d, n, mut looks) { return false }
+    let hidden = bleedability.clean.prose_len(d, n)
+    if hidden < 1000 { return false }
+    let seen: u64 = 0
+    let c: u32 = 0
+    while c != bleedability.types.NONE {
+        if looks == 0 { return false }
+        looks -= 1
+        let element = bleedability.arena.is_element(d, c)
+        if element && !bleedability.heuristics.is_visible(d, c) {
+            c = bleedability.arena.next_skip(d, 0, c)
+            continue
+        }
+        if element && bleedability.arena.is_tag(d, c, "p") {
+            seen += bleedability.heuristics.inner_len(d, c)
+            if seen * 2 > hidden { return false }
+            c = bleedability.arena.next_skip(d, 0, c)
+            continue
+        }
+        c = bleedability.arena.next_in(d, 0, c)
+    }
+    true
+}
+
+/// Shows `n` as its reader would open it.
+priv fn unfold(mut d: bleedability.types.Doc, n: u32) {
+    bleedability.arena.remove_attr(mut d, n, "hidden")
+    bleedability.arena.remove_attr(mut d, n, "aria-hidden")
+    bleedability.arena.remove_attr(mut d, n, "style")
+}
+
+/// Whether a name of `n` that holds one of `CONSENT` is the service's own. The heading of a passage can be the source of
+/// an id such as `klaro-explained`, so an id has to be one that a service writes, and a class has to start with the name.
+priv fn names_consent(d: bleedability.types.Doc, n: u32, cls: str) -> bool {
+    if bleedability.heuristics.has_any(cls, "onetrust-|ot-sdk|cybotcookiebot|didomi-|qc-cmp2|usercentrics|truste-") { return true }
+    let id = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "id"))
+    if id == "klaro" || bleedability.heuristics.has_any(id, "cookie-law-info-bar|cky-consent|cmplz-|moove_gdpr|iubenda-cs|osano-cm|termly-code|borlabscookie|tarteaucitronroot") { return true }
+    for name in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
+        for service in bleedability.heuristics.CONSENT {
+            if name.starts_with(service) { return true }
+        }
+    }
+    false
+}
+
 /// The panel of a consent service, which is never article text, not even on a retry.
 priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str, cls: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
-    bleedability.heuristics.has_one(cls, bleedability.heuristics.CONSENT, bleedability.heuristics.CONSENT_AT) && !holds_article(d, n, mut 2000)
+    bleedability.heuristics.has_one(cls, bleedability.heuristics.CONSENT, bleedability.heuristics.CONSENT_AT) && names_consent(d, n, cls) && !holds_article(d, n, mut 2000)
 }
 
 /// Consent dialogs, video player controls and modals, which are never article text.
@@ -1126,12 +1327,15 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
     let looks: u64 = d.nodes.len() * 4
+    let panels: u64 = d.nodes.len() * 8
     let page_text: u64 = 0
+    let has_main = false
     let measured = false
     // Blocks still to come keep their text, except when a byline is taken out of one.
     let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
+        if modern && !bleedability.heuristics.is_visible(d, node) && (is_folded(d, node, mut panels) || is_waiting(d, node, mut panels)) { unfold(mut d, node) }
         let class_name: view str = if modern { bleedability.arena.attr(d, node, "class") } else { bleedability.heuristics.class_name(d, node) }
         let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }
@@ -1200,14 +1404,15 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 if is_header_heading(d, node, tag, match_string) || (tag == "table" && is_data_table(d, node, mut looks)) {
                     kept = true
                 } else {
-                    kept = holds_article(d, node, mut looks)
+                    kept = holds_article(d, node, mut looks) || is_prose_banner(d, node, match_string, mut looks)
                     // A block that goes is not walked, so each one is measured once.
-                    if !kept && match_string.contains("idebar") {
+                    if !kept && (match_string.contains("idebar") || (tag != "footer" && match_string.contains("ooter")) || (tag != "header" && match_string.contains("eader"))) {
                         if !measured {
-                            page_text = unlinked_len(d, body_of(d))
+                            page_text = shown_len(d, body_of(d))
+                            has_main = !bleedability.arena.by_tag(d, 0, "main").is_empty()
                             measured = true
                         }
-                        lost += column_prose(d, node, match_string, page_text)
+                        lost += column_prose(d, node, match_string, page_text, has_main)
                     }
                     if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
                 }

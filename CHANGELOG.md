@@ -5,9 +5,23 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
+- Default mode keeps closed answers that follow their question, text laid out beside a picture, and the text that shops write about a category.
+- Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.
+- Default mode keeps long passages of an article whose block has `media` in its name.
+- Default mode finds more pages whose main column has a name with `header` in it.
+- Default mode no longer loses the rest of a page after a tag manager's `<noscript><iframe … /></noscript>`.
+- Default mode finds more articles whose main column has a name with `footer` or `sidebar` in it.
+- Default mode keeps an article whose block is named `banner` or `community`, also beside a list of related cards.
+- Default mode keeps a main column that stays hidden until a script runs, when it holds most of the page's running text.
+- Default mode turns sidenotes marked up as in Tufte CSS into footnotes, instead of running them into the sentence.
+- Default mode keeps the replies on more forum and discussion pages, including old Reddit, where each comment sits in a form.
+- Default mode keeps the text in closed accordions and tabs.
+- Default mode keeps short headings and paragraphs that Elementor puts in blocks of their own.
 - A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser that runs scripts, so a `<base>` inside `<noscript>` does not count. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
 
 ### Changed
+- Looking for elements that the page does not have no longer walks the page. A page made of empty `<p>` elements takes about 20% less time.
 - Built with Blood 0.0.28. The output is the same.
 - Default mode runs 3% to 9% fewer instructions on documentation, listing and product pages, because its longest lists of class names are now matched with tables. The output is the same.
 

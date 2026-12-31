@@ -80,7 +80,7 @@ The Article Extraction Benchmark scores text marked by people as follows. Runs o
 
 The plain mean of the F1 of each page is lower and shows the same order: 0.8552 against 0.8648 on the first set and 0.9374 against 0.9397 on the second. The second set is one of the seven parts of the first. Pages count as better or worse when their F1 moves by more than 0.001.
 
-These pages were used while tuning, so they are not an unseen test, and the lead is small. On the larger set, a change over 0.1 F1 went our way on 85 pages and against us on 17.
+The default mode figures come from an earlier build and were not measured again after the rules of 2026-12-30. These pages were used while tuning, so they are not an unseen test, and the lead is small. On the larger set, a change over 0.1 F1 went our way on 85 pages and against us on 17.
 
 Readability scores higher on two of the seven parts of that set. In `cetd` (0.9097 against 0.9090), nearly all the pages that scored lower when last read one by one (122 of 123, on an earlier build) are ones where default mode removes the "[edit]" links from Wikipedia headings, which the marked text includes. In `cleanportaleval` (0.9251 against 0.9242) four pages score lower and none higher. Most of the big losses elsewhere are short posts whose marked text counts reader comments as content.
 
@@ -93,9 +93,9 @@ We also measured 511 pages of seven types from [WCXB](https://github.com/Murroug
 | Extractor | F1 | Precision | Recall |
 |---|---:|---:|---:|
 | rs-trafilatura | 0.8905 | 0.8941 | 0.9260 |
-| **bleedability** | 0.8736 | 0.8531 | 0.9336 |
+| **bleedability** | 0.8778 | 0.8540 | 0.9425 |
 | Defuddle | 0.8643 | 0.8700 | 0.9059 |
 | dom_smoothie | 0.8409 | 0.8804 | 0.8576 |
 | bleedability `--compat` | 0.8281 | 0.8614 | 0.8556 |
 
-rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). We checked these totals eight times, which makes them weaker evidence than a single look. No rule was chosen from them. Scores by page type are in [tests/accuracy](../tests/accuracy/README.md).
+rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). We checked these totals nine times, which makes them weaker evidence than a single look. No rule was chosen from them. Scores by page type are in [tests/accuracy](../tests/accuracy/README.md).

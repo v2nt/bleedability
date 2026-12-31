@@ -652,12 +652,15 @@ priv fn opens_page(d: bleedability.types.Doc, node: u32) -> bool {
     true
 }
 
+/// What Elementor calls a heading, a text and the column around them. Each paragraph can be a block of its own.
+priv const BUILDER_TEXT: str = "elementor-widget-heading|elementor-widget-text-editor|elementor-widget-wrap"
+
 /// Site builders call any block a "widget". One that holds running text and has no other
 /// mark of page furniture is a part of the article.
 priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
     let label = label_of(d, node)
     if !label.contains("widget") || bleedability.heuristics.has_any(label, NOT_PROSE) { return false }
-    if text_shorter_than(d, node, 300) { return false }
+    if !bleedability.heuristics.has_any(label, BUILDER_TEXT) && text_shorter_than(d, node, 300) { return false }
     // Each link count reads the whole block, so only the outermost of deeply nested widgets get one.
     let outer: u64 = 0
     let a = bleedability.arena.parent(d, node)
@@ -694,6 +697,12 @@ pub fn prose_len(d: bleedability.types.Doc, n: u32) -> u64 {
     prose
 }
 
+/// Whether `node` is an article, or a good part of one, although it is named `banner` or `media`.
+priv fn is_prose_banner(d: bleedability.types.Doc, node: u32) -> bool {
+    let label = label_of(d, node)
+    (label.contains("banner") || label.contains("media")) && !bleedability.heuristics.has_any(label.replace("banner", " ").replace("media", " "), NOT_PROSE) && !text_shorter_than(d, node, 1000) && prose_len(d, node) >= 1000
+}
+
 /// Whether `node` is the main column under a sidebar's name: its paragraphs are at least half of what its parent holds.
 priv fn is_prose_column(d: bleedability.types.Doc, node: u32) -> bool {
     let label = label_of(d, node)
@@ -717,7 +726,7 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
     let weight = bleedability.heuristics.class_weight(d, node, f)
     if weight < 0.0 {
         if !d.tune.compat && tag == "div" && is_section_group(d, node) { return false }
-        if !d.tune.compat && (is_prose_widget(d, node) || is_prose_column(d, node)) { return false }
+        if !d.tune.compat && (is_prose_widget(d, node) || is_prose_column(d, node) || is_prose_banner(d, node)) { return false }
         return d.tune.compat || bleedability.heuristics.has_any(label_of(d, node), BOILERPLATE) || !bleedability.heuristics.has_any(label_of(d, node), "media|header|image|photo") || !text_shorter_than(d, node, 300) || !is_figure_only(d, node, 1)
     }
     if comma_count_reaches(d, node, 10) { return false }
@@ -831,7 +840,7 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
 }
 
 /// Whether `textContent.length` is below `limit`, stopping as soon as it is not.
-priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> bool {
+pub fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> bool {
     let total: u64 = 0
     let n = root
     while n != bleedability.types.NONE {
