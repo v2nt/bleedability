@@ -12,6 +12,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser that runs scripts, so a `<base>` inside `<noscript>` does not count. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
 
 ### Changed
+- Looking for elements that the page does not have no longer walks the page. A page made of empty `<p>` elements takes about 20% less time.
 - Built with Blood 0.0.28. The output is the same.
 - Default mode runs 3% to 9% fewer instructions on documentation, listing and product pages, because its longest lists of class names are now matched with tables. The output is the same.
 

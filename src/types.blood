@@ -74,6 +74,8 @@ pub struct Tune {
 /// A document: node 0 is always the `Document` node.
 pub struct Doc {
     pub nodes: Vec<Node>
+    /// A bit for each tag an element was ever given; tags can share one. A clear bit means that no element has the tag.
+    pub tags: [u64; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     /// `LIMIT_*` bits hit while building or cleaning this document.
     pub limits: u32 = 0
     pub tune: Tune = Tune {}

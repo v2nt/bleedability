@@ -57,9 +57,23 @@ pub fn room_for(have: u64, seen: u64, ahead: u64, progress: u64) -> u64 {
     std.num.max(have + have / 4, std.num.min(likely + likely / 64, most)) + 64
 }
 
+/// The bit of `Doc.tags` for the tag `w[from..end]`.
+priv fn tag_bit(w: [u8], from: u64, end: u64) -> u64 {
+    let h = end - from
+    for i in from..end { h = (h * 33 + w[i].to_u64()) & 0xffff }
+    (h ^ (h >> 10)) & 1023
+}
+
+priv fn note_tag(mut d: bleedability.types.Doc, tag: str) {
+    let w: [u8] = tag
+    let bit = tag_bit(w, 0, w.len())
+    d.tags[bit >> 6] |= 1u64 << (bit & 63).to_u32()
+}
+
 /// Appends a detached element and returns its id.
 pub fn new_element(mut d: bleedability.types.Doc, tag: str) -> u32 {
     let id = d.nodes.len().to_u32()
+    note_tag(mut d, tag)
     d.nodes.push(bleedability.types.Node { kind: .Element, tag: tag.clone() })
     id
 }
@@ -223,6 +237,7 @@ pub fn remove_attr(mut d: bleedability.types.Doc, n: u32, name: str) {
 }
 
 pub fn set_tag(mut d: bleedability.types.Doc, n: u32, tag: str) {
+    note_tag(mut d, tag)
     d.nodes[n.to_u64()].tag = tag.clone()
 }
 
@@ -296,12 +311,6 @@ pub fn next_skip(d: bleedability.types.Doc, root: u32, n: u32) -> u32 {
 pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
     let out: Vec<u32> = []
     let all = tag == "*"
-    // Most tags looked up on the whole page are not in it, and the arena is quicker to scan than the tree.
-    if root == 0 && !all {
-        let i: u64 = 0
-        while i < d.nodes.len() && d.nodes[i].tag != tag { i += 1 }
-        if i == d.nodes.len() { return out }
-    }
     if !all && !tag.is_empty() { return by_tags(d, root, "|$tag|") }
     let n = next_in(d, root, root)
     while n != bleedability.types.NONE {
@@ -321,10 +330,14 @@ pub fn by_tags(d: bleedability.types.Doc, root: u32, tags: str) -> Vec<u32> {
     let from: u64 = 1
     for i in 1..t.len() {
         if t[i] != 124 { continue }
-        if i > from { firsts |= 1u64 << (t[from] & 63).to_u32() }
-        sizes |= 1u64 << ((i - from) & 63).to_u32()
+        let bit = tag_bit(t, from, i)
+        if (d.tags[bit >> 6] >> (bit & 63).to_u32()) & 1 == 1 {
+            if i > from { firsts |= 1u64 << (t[from] & 63).to_u32() }
+            sizes |= 1u64 << ((i - from) & 63).to_u32()
+        }
         from = i + 1
     }
+    if sizes == 0 { return out }
     let nodes: [bleedability.types.Node] = d.nodes
     let n = root
     loop {
