@@ -1031,7 +1031,7 @@ priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
 }
 
 /// A section of prose that waits for its reader to open it: the body of an accordion or of a tab, not a menu or a dialog.
-priv fn is_folded(d: bleedability.types.Doc, n: u32) -> bool {
+priv fn is_folded(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
     if !bleedability.arena.is_any(d, n, "|div|section|dd|li|p|article|") { return false }
     let own = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
     let folds = bleedability.arena.attr(d, n, "role") == "tabpanel" || bleedability.heuristics.has_any(own, FOLDS)
@@ -1057,11 +1057,51 @@ priv fn is_folded(d: bleedability.types.Doc, n: u32) -> bool {
     for tag in ["nav", "header", "footer", "aside", "form"] {
         if bleedability.heuristics.has_ancestor(d, n, tag, 0) { return false }
     }
-    bleedability.heuristics.inner_len(d, n) >= 40 && bleedability.heuristics.link_density(d, n) < 0.3
+    afford(d, n, mut looks) && bleedability.heuristics.inner_len(d, n) >= 40 && bleedability.heuristics.link_density(d, n) < 0.3
 }
 
 priv const FOLDS: str = "accordion|collaps|disclosure|expandable|faq|toggle-content|tabpanel|tab-pane|tab-content"
 priv const NO_FOLDS: str = "menu|nav|dropdown|modal|popup|popover|cookie|consent|tooltip|search|cart|comment|share|filter|dialog|lang|transcript|notif|permission|pwa"
+
+/// Takes the nodes below `n` off `looks`; false when too few are left.
+priv fn afford(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
+    let c = n
+    while c != bleedability.types.NONE {
+        if looks == 0 { return false }
+        looks -= 1
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    true
+}
+
+/// The main column of a page that a script has yet to show: a hidden block with at least twice the running text that can
+/// be seen. A dialog or a menu is none.
+priv fn is_waiting(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
+    if !bleedability.arena.is_any(d, n, "|div|section|main|article|") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal") { return false }
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    if bleedability.heuristics.has_any(names, NO_FOLDS) || !afford(d, n, mut looks) { return false }
+    let hidden = bleedability.clean.prose_len(d, n)
+    if hidden < 1000 { return false }
+    let seen: u64 = 0
+    let c: u32 = 0
+    while c != bleedability.types.NONE {
+        if looks == 0 { return false }
+        looks -= 1
+        let element = bleedability.arena.is_element(d, c)
+        if element && !bleedability.heuristics.is_visible(d, c) {
+            c = bleedability.arena.next_skip(d, 0, c)
+            continue
+        }
+        if element && bleedability.arena.is_tag(d, c, "p") {
+            seen += bleedability.heuristics.inner_len(d, c)
+            if seen * 2 > hidden { return false }
+            c = bleedability.arena.next_skip(d, 0, c)
+            continue
+        }
+        c = bleedability.arena.next_in(d, 0, c)
+    }
+    true
+}
 
 /// Shows `n` as its reader would open it.
 priv fn unfold(mut d: bleedability.types.Doc, n: u32) {
@@ -1194,13 +1234,14 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
     let looks: u64 = d.nodes.len() * 4
+    let panels: u64 = d.nodes.len() * 8
     let page_text: u64 = 0
     let measured = false
     // Blocks still to come keep their text, except when a byline is taken out of one.
     let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
-        if modern && !bleedability.heuristics.is_visible(d, node) && is_folded(d, node) { unfold(mut d, node) }
+        if modern && !bleedability.heuristics.is_visible(d, node) && (is_folded(d, node, mut panels) || is_waiting(d, node, mut panels)) { unfold(mut d, node) }
         let class_name: view str = if modern { bleedability.arena.attr(d, node, "class") } else { bleedability.heuristics.class_name(d, node) }
         let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }

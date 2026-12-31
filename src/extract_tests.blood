@@ -1635,3 +1635,14 @@ test "notes in the margin become notes below their paragraph, not in compat" {
     assert got.contains("Plain note.")
     assert run_at(page, "https://site.example/a", true).text.contains("Plain note. goes on.")
 }
+
+test "a main column that waits for a script is kept, a hidden dialog or copy is not, not in compat" {
+    let around = "<div class=\"intro\"><p>This banner says enough about the site, its shop and its people to be taken for the text of the page, which it is not, and it goes on, and on, for more than two hundred and fifty characters, so that nothing else would be tried once it has been found on the page.</p></div>"
+    let column = "<div class=\"column\" style=\"opacity:0;display:none\">${filler("hidden", 12)}</div>"
+    let page = "<html><body>$around$column</body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("hidden report number 11")
+    assert !run_at(page, "https://site.example/a", true).text.contains("hidden report")
+    assert !run_at(page.replace("\"column\"", "\"column modal\""), "https://site.example/a", false).text.contains("hidden report")
+    let copy = "<html><body><article>${filler("shown", 12)}</article>$column</body></html>"
+    assert !run_at(copy, "https://site.example/a", false).text.contains("hidden report")
+}
