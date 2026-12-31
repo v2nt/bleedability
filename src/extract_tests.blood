@@ -1694,6 +1694,37 @@ test "a frame left open in a noscript does not hide the rest of the page, not in
     assert !got.contains("frame words")
 }
 
+test "words of a frame outside a noscript stay out" {
+    let page = "<html><body><article>${filler("story", 6)}<iframe><!-- </noscript> -->frame words</iframe></article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("story report number 3")
+    assert !got.contains("frame words")
+}
+
+test "a passage whose id shares words with a consent service is kept" {
+    for id in ["termly-reports", "borlabs-history", "klaro-explained"] {
+        let page = "<html><body><article>${filler("story", 6)}<section id=\"$id\">${filler("rules", 3)}</section></article></body></html>"
+        assert run_at(page, "https://site.example/a", false).text.contains("rules report number 2")
+    }
+}
+
+test "a hidden block in a modal stays hidden" {
+    for box in ["class=\"modal\"", "id=\"signup-modal\"", "role=\"dialog\""] {
+        let page = "<html><body><article>${filler("story", 2)}<div $box><div hidden>${filler("offer", 12)}</div></div></article></body></html>"
+        let got = run_at(page, "https://site.example/a", false).text
+        assert got.contains("story report number 1")
+        assert !got.contains("offer report")
+    }
+}
+
+test "a sidenote in something hidden stays hidden" {
+    let mark = "<label class=\"margin-toggle\"></label><input type=\"checkbox\"><span class=\"marginnote\">Secret note.</span>"
+    let page = "<html><body><article>${filler("story", 6)}<p>Start <span hidden>$mark</span> more words.</p><p hidden>Gone $mark</p></article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("more words")
+    assert !got.contains("Secret note")
+}
+
 test "a main column in a block named for a header is found, not in compat" {
     let page = "<html><body><div class=\"lead-in\">${filler("lead", 6)}</div><section class=\"headerWrapper\">${filler("service", 24)}</section></body></html>"
     assert run_at(page, "https://site.example/a", false).text.contains("service report number 3")

@@ -218,12 +218,16 @@ priv fn unfold_sidenotes(mut d: bleedability.types.Doc) {
         let note = bleedability.arena.next_element(d, box)
         if note == bleedability.types.NONE || !bleedability.arena.is_tag(d, note, "span") { continue }
         if !any_word(bleedability.arena.attr(d, note, "class"), "|sidenote|marginnote|") { continue }
+        // A note that is hidden, or stands in something hidden, stays there.
+        let shown = bleedability.heuristics.is_visible(d, note)
         let host = bleedability.arena.parent(d, sign)
         for _ in 0..CLIMB {
+            if host != bleedability.types.NONE && !bleedability.heuristics.is_visible(d, host) { shown = false }
             if host == bleedability.types.NONE || bleedability.arena.is_tag(d, host, "p") { break }
             host = bleedability.arena.parent(d, host)
         }
         if host == bleedability.types.NONE || !bleedability.arena.is_tag(d, host, "p") { continue }
+        if !shown { continue }
         let holder = bleedability.arena.parent(d, host)
         if holder == bleedability.types.NONE { continue }
         if host != last {
