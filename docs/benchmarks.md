@@ -37,6 +37,8 @@ Writing the 130 test pages as HTML in one stream took 385 ms in default mode, 25
 
 Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
+The dependency update to jsdom 31.3.0 made one new process for the 244 KB page about 4% slower on Linux, because jsdom now takes about 110 ms longer to load. The 130-page stream became 7% faster. Linkedom and Defuddle did not change. [deps.md](../tests/bench/deps.md) has the measurements, and `node tests/bench/deps.mjs` repeats them on another machine.
+
 ## Parity with Readability
 
 These figures are for `--compat`. Measured on Readability's own 130 test pages against snapshots made by running commit `ab4027a` with jsdom ([report.json](../tests/oracle/report.json)):
