@@ -318,6 +318,8 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Drop the later copy of a block whose text is the same as an earlier one, when it has two texts or more and 300 bytes or more. Not a single paragraph, not in code, formulas, tables or quotations, and not where the later copy has more pictures | default | `the second copy of a block goes, not in compat` |
 | Drop a related list whose heading stands in a wrapper of its own | default | `a related list goes when its heading stands in a wrapper of its own, not in compat` |
 | Drop a list of other goods, such as "Similar items", beside a short description, also with several wrappers around its heading | default | `a list of other goods beside a short description is dropped` |
+| Keep a sentence of at least 40 characters in a link or paragraph with `aria-hidden="true"`, unless it is named as a menu, dialog or cookie notice | default | `a sentence with aria-hidden is kept, not in compat` |
+| Find a thread by `DiscussionForumPosting` in its JSON-LD, and its replies by ids such as `reply-body-12` | default | `a thread is found by its JSON-LD and the ids of its replies` |
 | Drop a short box about the author, unless it is most of the page | default | `a box about the writer goes unless the page is about the writer, not in compat` |
 | Drop the counts beside a forum post and the prompt to log in | default | `a forum post loses the counts of its writer and the prompt to log in, not in compat` |
 | Do not take a sentence about the author, or badge counts after the name, as the byline | default | `a sentence about the writer is not the byline, and counts do not follow a name, not in compat` |

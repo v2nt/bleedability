@@ -307,7 +307,10 @@ pub fn prep_document(mut d: bleedability.types.Doc) {
         mark_embeds(mut d)
     }
     unwrap_noscript_images(mut d)
-    remove_all(mut d, 0, "|script|noscript|")
+    for s in elements(d, 0, "|script|noscript|") {
+        if !d.tune.compat && !d.forum && bleedability.arena.attr(d, s, "type") == "application/ld+json" { d.forum = bleedability.arena.text_content(d, s).contains("DiscussionForumPosting\"") }
+        bleedability.arena.detach(mut d, s)
+    }
     remove_all(mut d, 0, "|style|")
     let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
     if body != bleedability.types.NONE { replace_brs(mut d, body) }

@@ -326,7 +326,18 @@ priv fn is_small(d: bleedability.types.Doc, n: u32) -> bool {
     false
 }
 
-/// Also gives `hidden` to the small elements that a class hides, if `hide`.
+/// Names of blocks that the reader opens.
+priv const OPENED: str = "menu|nav|modal|dialog|drawer|popup|tooltip|cookie|clone"
+
+/// Whether `n`, which has `aria-hidden`, is a sentence that readers see: that attribute only silences screen readers.
+/// Whole blocks with it are left out, as most are slides or panels, and so are the spans that formulas and icons use.
+priv fn is_shown(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.heuristics.inner_len(d, n) < 40 { return false }
+    let named = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")} ${bleedability.arena.attr(d, n, "role")}")
+    !bleedability.heuristics.has_any(named, OPENED)
+}
+
+/// Also gives `hidden` to the small elements that a class hides, if `hide`, and shows sentences with `aria-hidden`.
 pub fn mark(mut d: bleedability.types.Doc, hide: bool) {
     unfold_sidenotes(mut d)
     unfold_plain_sidenotes(mut d)
@@ -338,6 +349,8 @@ pub fn mark(mut d: bleedability.types.Doc, hide: bool) {
         let item = bleedability.arena.is_tag(d, n, "li")
         if !item && d.nodes[i].attrs.is_empty() { continue }
         if hide && class_hides(bleedability.arena.attr(d, n, "class")) && is_small(d, n) { bleedability.arena.set_attr(mut d, n, "hidden", "") }
+        let link = bleedability.arena.is_tag(d, n, "a")
+        if (link || bleedability.arena.is_tag(d, n, "p")) && !d.tune.compat && bleedability.arena.attr(d, n, "aria-hidden") == "true" && is_shown(d, n) { bleedability.arena.remove_attr(mut d, n, "aria-hidden") }
         if has_prefix(d, n, "data-") {
             for name in [REF, DEF, BACK, TASK] {
                 if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
@@ -347,7 +360,7 @@ pub fn mark(mut d: bleedability.types.Doc, hide: bool) {
             let state = task(d, n)
             if !state.is_empty() { bleedability.arena.set_attr(mut d, n, TASK, state) }
         }
-        if bleedability.arena.is_tag(d, n, "a") {
+        if link {
             if page.is_empty() { page = own_address(d, n) }
             if ref_kind(d, n) > 0 && !is_back(d, n) { links.push(n) }
         }
