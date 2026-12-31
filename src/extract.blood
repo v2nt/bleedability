@@ -88,6 +88,7 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
     if !opts.url.is_empty() { d.base = base_of(d, opts.url) }
     if !opts.tune.compat {
         remember_page_base(mut d)
+        reveal_page(mut d)
         if mode == UNHIDE { changed = unhide(mut d) }
         if mode == NOSCRIPT { changed = open_noscript(mut d) }
         if mode == MAIN { changed = drop_frame(mut d) }
@@ -1277,6 +1278,29 @@ priv fn drop_frame(mut d: bleedability.types.Doc) -> bool {
         n = bleedability.arena.next_in(d, 0, n)
     }
     changed
+}
+
+/// Reveals the element that holds more than two thirds of the page's nodes: a script shows it when the page is ready
+/// or once a lock or an age check lets the visitor in. Dialogs and menus stay hidden.
+priv fn reveal_page(mut d: bleedability.types.Doc) {
+    let all = d.nodes.len().to_u32()
+    let n = bleedability.arena.first_child(d, 0)
+    while n != bleedability.types.NONE {
+        let after = bleedability.arena.next_skip(d, 0, n)
+        let end = if after == bleedability.types.NONE { all } else { after }
+        // Ids run in document order, so they tell how much an element holds.
+        if end <= n || (end - n) * 3 <= all * 2 {
+            n = bleedability.arena.next_sibling(d, n)
+            continue
+        }
+        if bleedability.arena.is_element(d, n) && !bleedability.heuristics.is_visible(d, n) {
+            if bleedability.arena.is_any(d, n, "|nav|header|footer|aside|") || (!bleedability.arena.is_any(d, n, "|html|body|") && (bleedability.score.is_overlay(d, n) || bleedability.score.in_dialog(d, n))) { return }
+            for name in ["hidden", "aria-hidden", "style"] {
+                if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
+            }
+        }
+        n = bleedability.arena.first_child(d, n)
+    }
 }
 
 /// Reveals hidden elements, except dialogs, and drops the menus. Returns whether there were any.

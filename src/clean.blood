@@ -2125,7 +2125,7 @@ priv fn sanitize(mut d: bleedability.types.Doc, article: u32) {
     remove_all(mut d, article, "|script|style|noscript|template|link|meta|base|animate|animatemotion|animatetransform|set|")
     let n = article
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) {
+        if bleedability.arena.is_element(d, n) && !d.nodes[n.to_u64()].attrs.is_empty() {
             let tag = d.nodes[n.to_u64()].tag.clone()
             let written = !d.tune.compat && tag == "iframe" && bleedability.arena.has_attr(d, n, "srcdoc")
             d.nodes[n.to_u64()].attrs.retain({ a => is_safe_attr(tag, a.name, a.value) })
@@ -2542,6 +2542,78 @@ priv fn first_shown(d: bleedability.types.Doc, root: u32) -> u32 {
     bleedability.types.NONE
 }
 
+/// The first link in `n`, which may be `n`, or `NONE`; `media` tells whether something in it is seen, not read.
+priv fn link_in(d: bleedability.types.Doc, n: u32, mut media: bool) -> u32 {
+    let link = bleedability.types.NONE
+    let c = n
+    while c != bleedability.types.NONE {
+        if link == bleedability.types.NONE && bleedability.arena.is_tag(d, c, "a") { link = c }
+        if bleedability.arena.is_any(d, c, "|img|picture|video|audio|iframe|svg|math|") { media = true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    link
+}
+
+/// Cards often give their title twice in a row, for the picture and for the text or for two layouts. One stays, the
+/// heading with a link if there is one. One of them has to be a heading. Two links are the same title only if they lead to the same page.
+priv fn drop_repeated_titles(mut d: bleedability.types.Doc, article: u32) {
+    let last = bleedability.types.NONE
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        // Most nodes are neither a title nor near one, so the cheap questions come first.
+        if bleedability.arena.is_text(d, n) {
+            if last != bleedability.types.NONE && !d.nodes[n.to_u64()].text.trim().is_empty() { last = bleedability.types.NONE }
+            n = bleedability.arena.next_in(d, article, n)
+            continue
+        }
+        let tag: view str = d.nodes[n.to_u64()].tag
+        let heading = tag.len() == 2 && tag.byte(0) == 104 && tag.byte(1) >= 49 && tag.byte(1) <= 54
+        if !heading && tag != "a" {
+            // The cells of a row may well say the same.
+            let apart = tag.len() >= 3 && tag.len() <= 5 && (tag == "table" || tag == "pre" || tag == "math" || tag == "svg")
+            if apart { last = bleedability.types.NONE }
+            n = if apart { bleedability.arena.next_skip(d, article, n) } else { bleedability.arena.next_in(d, article, n) }
+            continue
+        }
+        let next = bleedability.arena.next_skip(d, article, n)
+        if last == bleedability.types.NONE {
+            last = n
+            n = next
+            continue
+        }
+        let len = bleedability.heuristics.inner_len(d, n)
+        if len == 0 {
+            n = next
+            continue
+        }
+        let before = last
+        last = n
+        n = next
+        let headed = bleedability.arena.is_any(d, before, "|h1|h2|h3|h4|h5|h6|")
+        if (!heading && !headed) || len < 10 || len > 300 || bleedability.arena.inner_text(d, before) != bleedability.arena.inner_text(d, last) { continue }
+        let seen_first = false
+        let seen_second = false
+        let first = link_in(d, before, mut seen_first)
+        let second = link_in(d, last, mut seen_second)
+        let linked = first != bleedability.types.NONE && second != bleedability.types.NONE
+        if linked && bleedability.arena.attr(d, first, "href") != bleedability.arena.attr(d, second, "href") { continue }
+        let later = (heading && !headed) || (heading == headed && !linked && second != bleedability.types.NONE)
+        if (later && seen_first) || (!later && seen_second) { continue }
+        let gone = if later { before } else { last }
+        // A link with other text beside it is part of a sentence.
+        if bleedability.arena.is_tag(d, gone, "a") {
+            let around = bleedability.arena.parent(d, gone)
+            while around != article && bleedability.arena.is_any(d, around, "|span|strong|em|b|i|") { around = bleedability.arena.parent(d, around) }
+            if bleedability.heuristics.inner_len(d, around) != len { continue }
+        }
+        if !later { last = before }
+        let id = bleedability.arena.attr(d, gone, "id").to_owned()
+        if !id.is_empty() && !bleedability.arena.has_attr(d, last, "id") { bleedability.arena.set_attr(mut d, last, "id", id) }
+        // `next` comes after both, so it stays where it is.
+        bleedability.arena.detach(mut d, gone)
+    }
+}
+
 /// Readability _postProcessContent (URIs, nested elements, classes) plus unsafe markup removal.
 /// Serialise only documents that went through here: the video allowance in cleaning is an
 /// extraction heuristic, and URL safety is decided by `sanitize`, after it.
@@ -2552,6 +2624,7 @@ pub fn post_process(mut d: bleedability.types.Doc, article: u32, opts: bleedabil
         // Before the classes go: they tell a credit from a caption.
         if !opts.keep_images { drop_images(mut d, article) }
         settle_classes(mut d, article)
+        drop_repeated_titles(mut d, article)
     }
     clean_classes(mut d, article)
     if !d.tune.compat { retag_orphan_parts(mut d, article) }
