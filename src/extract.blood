@@ -569,15 +569,20 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     }
     // A page of products, stories or papers has no article: a small part of its main block is not its text, unless it is long already. Where nothing marks the main block, only a result of almost nothing gives way.
     let bare = !opts.tune.compat && r.article != bleedability.types.NONE && r.len < 500 && !r.threaded && meta.published_time.is_empty() && bleedability.clean.prose_len(r.doc, r.article) < 300 && !marks_main(src) && has_links(src, 30)
-    if bare || (most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3) {
+    // A short result can also be one section of a page made of several.
+    let short = !opts.tune.compat && r.article != bleedability.types.NONE && r.len < SECTION && !r.threaded && meta.published_time.is_empty() && may_hold_more(src, r)
+    if bare || short || (most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3) {
         let whole = load(src, opts, PLAIN)
         let listed = listed_len(whole)
         prepare(mut whole, PLAIN)
         let block = main_block(whole)
-        if listed >= TINY && r.len * 10 < listed * 3 && block != bleedability.types.NONE && !covers_items(whole, block, r) {
+        if short && bleedability.score.post_len(whole) > 0 { short = false }
+        let lists = listed >= TINY && r.len * 10 < listed * 3
+        if (short || lists) && block != bleedability.types.NONE {
+            let missed = (bare || most_listed >= TINY) && lists && !covers_items(whole, block, r)
             let article = whole_block(mut whole, block, meta.title)
             let len = bleedability.heuristics.inner_len(whole, article)
-            if len > 2 * r.len {
+            if (missed && len > 2 * r.len) || (short && r.len * 20 < len * 11 && heads_in(r.doc, r.article) < heads_in(whole, article)) {
                 r = Run { doc: move whole, article, remarks: bleedability.types.NONE, threaded: false, len, dir: r.dir.clone(), byline: r.byline.clone(), limits: r.limits, leads: Leads {} }
                 primary = false
             }
@@ -883,6 +888,61 @@ priv fn has_links(src: str, least: u64) -> bool {
         from += at + 3
     }
     true
+}
+
+/// A result as short as this may be one section of a page.
+priv const SECTION: u64 = 1300
+
+/// Whether a page can have more headings than `r`, and nearly twice its text. Most short pages do not, and need no
+/// second look. Beside the description of a product stand other products, and beside a single post its comments.
+priv fn may_hold_more(src: str, r: Run) -> bool {
+    if src.contains("\"@type\":\"Product\"") || src.contains("\"@type\": \"Product\"") { return false }
+    let post = src.find("<article") ?? src.len()
+    if post < src.len() && !src[post + 1..].contains("<article") { return false }
+    // In bytes, as the page is: Chinese says more in as many characters.
+    let found = bleedability.arena.inner_text(r.doc, r.article).trim().len()
+    if found >= SECTION || tells(r.doc, r.article) { return false }
+    let from = src.find("<main") ?? (src.find("<body") ?? 0)
+    let known = heads_in(r.doc, r.article)
+    let heads: u64 = 0
+    let len: u64 = 0
+    while from < src.len() {
+        let tag = src[from..]
+        if tag.starts_with("<h1") || tag.starts_with("<h2") || tag.starts_with("<h3") || tag.starts_with("<h4") { heads += 1 }
+        if tag.starts_with("</main") { break }
+        let close = if tag.starts_with("<script") { "</script" } else if tag.starts_with("<style") { "</style" } else if tag.starts_with("<!--") { "-->" } else { "" }
+        if !close.is_empty() { from += tag.find(close) ?? tag.len() }
+        from += src[from..].find(">") ?? src.len() - from
+        if from >= src.len() { break }
+        from += 1
+        let next = src[from..].find("<") ?? src.len() - from
+        len += src[from..from + next].trim().len()
+        if heads > known && found * 20 < len * 11 { return true }
+        from += next
+    }
+    false
+}
+
+/// Whether `n` has five paragraphs that are not mostly links, as a short post has and one section of a page has not.
+priv fn tells(d: bleedability.types.Doc, n: u32) -> bool {
+    let count: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE && count < 5 {
+        if bleedability.arena.is_tag(d, c, "p") && bleedability.heuristics.inner_len(d, c) >= 40 && bleedability.heuristics.link_density(d, c) < 0.2 { count += 1 }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    count == 5
+}
+
+/// The number of headings below `n`.
+priv fn heads_in(d: bleedability.types.Doc, n: u32) -> u64 {
+    let heads: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|") { heads += 1 }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    heads
 }
 
 /// Whether a page may mark its main block.

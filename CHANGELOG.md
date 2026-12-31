@@ -7,6 +7,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ### Fixed
 - On a page that lists stories, products or papers, default mode returns all of `<main>` when it had found only a small part of it.
 - On a page with no `<main>`, such as a list of jobs in a table, default mode returns the body without its header, footer and menus when it had found almost nothing.
+- On an undated page made of sections, default mode returns the whole page when it had found only one short section of it.
 - Default mode drops related lists whose heading stands in a wrapper of its own, and knows more English headings, such as "Similar threads" and "Read next".
 - Default mode drops a short box about the author, such as `author-bio`, unless it is most of the page.
 - Default mode drops the join date and message counts beside a forum post, and Stack Exchange's prompt to log in.

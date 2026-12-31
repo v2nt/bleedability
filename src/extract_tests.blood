@@ -2031,6 +2031,23 @@ test "a page that lists items without a main block gives them without its header
     assert !run_at(post, "https://site.example/jobs", false).text.contains("Clutch maker number 39 ")
 }
 
+test "a short result that is one section of a page gives way to the whole page, not in compat" {
+    let parts = ""
+    for i in 0..8 { parts = "$parts<div class=\"row\"><div class=\"col\"><h3>Service number $i</h3><ul><li>Fitting a clutch on site</li><li>Checks of the gearbox</li><li>A lift to town and back</li><li>Loan of a small car</li></ul></div></div>" }
+    let page = "<html><body><div class=\"menu\"><a href=\"/m\">Site menu</a></div><div class=\"top\"><h2>Who we are</h2><div class=\"text\">${filler("text", 3)}</div></div>$parts<div class=\"footer\"><a href=\"/f\">Site footer</a></div></body></html>"
+    let got = run_at(page, "https://site.example/services", false).text
+    assert got.contains("Service number 0")
+    assert got.contains("Service number 7")
+    assert !got.contains("Site menu")
+    assert !got.contains("Site footer")
+    assert !run_at(page, "https://site.example/services", true).text.contains("Service number 7")
+    // Beside the description of a product stand other products, and a dated post is an article.
+    let product = page.replace("<body>", "<body><script type=\"application/ld+json\">{\"@type\": \"Product\", \"name\": \"Kit\"}</script>")
+    assert !run_at(product, "https://site.example/kit", false).text.contains("Service number 7")
+    let dated = page.replace("<body>", "<head><meta property=\"article:published_time\" content=\"2026-01-02T03:04:05Z\"></head><body>")
+    assert !run_at(dated, "https://site.example/post", false).text.contains("Service number 7")
+}
+
 test "a narrow column of links beside the article goes, not in compat" {
     let links = ""
     for i in 0..6 { links = "$links<p><a href=\"/p$i\">Popular story number $i</a>, with a teaser, that says a bit more, about it, for the reader.</p>" }

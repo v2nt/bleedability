@@ -39,38 +39,38 @@ The published Readability figure is not reproduced. `--compat` gave the same tex
 
 F1 (`words`), averaged over pages. "Default before" preserves the earlier measurements from before the rules written from the development pages. The `--compat` and default columns were measured on 2026-12-31, the other extractors on 2026-12-29.
 
-On 511 held-out pages, default beat `--compat` by 0.0527 (95% interval 0.0363 to 0.0687). It scored higher on 162 pages and lower on 64. Before the new rules the difference was +0.018 (0.011 to 0.028).
+On 511 held-out pages, default beat `--compat` by 0.0553 (95% interval 0.0392 to 0.0721). It scored higher on 165 pages and lower on 64. Before the new rules the difference was +0.018 (0.011 to 0.028).
 
-We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, and once each on 2026-12-30 and 2026-12-31 after a batch of rules written from the development pages. The default scores recorded before those two batches were 0.873 and 0.8778. The split rule calls for fewer checks. Only totals were printed, and no rule was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
+We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for two builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those three batches were 0.873, 0.8778 and 0.8808. The split rule calls for fewer checks. Only totals were printed, and no rule was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 511 | 0.8281 | 0.846 | 0.8808 | 0.8409 | 0.8905 | 0.8643 |
+| all | 511 | 0.8281 | 0.846 | 0.8834 | 0.8409 | 0.8905 | 0.8643 |
 | article | 257 | 0.9348 | 0.948 | 0.9464 | 0.9441 | 0.9512 | 0.9454 |
 | documentation | 42 | 0.8856 | 0.909 | 0.9374 | 0.9006 | 0.9730 | 0.9577 |
 | service | 59 | 0.8022 | 0.813 | 0.8574 | 0.8122 | 0.8321 | 0.7808 |
 | forum | 51 | 0.7065 | 0.737 | 0.8359 | 0.7086 | 0.8361 | 0.8030 |
-| collection | 34 | 0.5687 | 0.571 | 0.6782 | 0.6117 | 0.7746 | 0.6982 |
-| listing | 40 | 0.6333 | 0.640 | 0.7274 | 0.6444 | 0.7477 | 0.6522 |
-| product | 28 | 0.6317 | 0.705 | 0.7904 | 0.6653 | 0.7767 | 0.7730 |
-| hosts not in dev | 345 | 0.8483 | 0.864 | 0.9010 | 0.8568 | 0.9044 | 0.8763 |
-| precision | | 0.8614 | 0.860 | 0.8558 | 0.8804 | 0.8941 | 0.8700 |
-| recall | | 0.8556 | 0.883 | 0.9469 | 0.8576 | 0.9260 | 0.9059 |
+| collection | 34 | 0.5687 | 0.571 | 0.6840 | 0.6117 | 0.7746 | 0.6982 |
+| listing | 40 | 0.6333 | 0.640 | 0.7357 | 0.6444 | 0.7477 | 0.6522 |
+| product | 28 | 0.6317 | 0.705 | 0.8186 | 0.6653 | 0.7767 | 0.7730 |
+| hosts not in dev | 345 | 0.8483 | 0.864 | 0.9020 | 0.8568 | 0.9044 | 0.8763 |
+| precision | | 0.8614 | 0.860 | 0.8556 | 0.8804 | 0.8941 | 0.8700 |
+| recall | | 0.8556 | 0.883 | 0.9514 | 0.8576 | 0.9260 | 0.9059 |
 
 Development, 1,497 pages. These scores are not evidence for unseen pages: the new rules were written from them.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 1497 | 0.7692 | 0.803 | 0.8461 | 0.7820 | 0.8471 | 0.8136 |
-| article | 793 | 0.9249 | 0.934 | 0.9467 | 0.9319 | 0.9336 | 0.9304 |
+| all | 1497 | 0.7692 | 0.803 | 0.8489 | 0.7820 | 0.8471 | 0.8136 |
+| article | 793 | 0.9249 | 0.934 | 0.9469 | 0.9319 | 0.9336 | 0.9304 |
 | documentation | 91 | 0.9095 | 0.926 | 0.9391 | 0.9134 | 0.9385 | 0.9315 |
-| service | 165 | 0.7220 | 0.745 | 0.8068 | 0.7400 | 0.8247 | 0.7487 |
-| forum | 113 | 0.4781 | 0.705 | 0.7732 | 0.4857 | 0.7596 | 0.6520 |
-| collection | 117 | 0.4727 | 0.510 | 0.6162 | 0.5112 | 0.6719 | 0.5841 |
-| listing | 99 | 0.5213 | 0.529 | 0.6681 | 0.5348 | 0.6686 | 0.5709 |
-| product | 119 | 0.4639 | 0.519 | 0.6019 | 0.4935 | 0.6355 | 0.6158 |
-| precision | | 0.8092 | 0.818 | 0.8231 | 0.8318 | 0.8528 | 0.8365 |
-| recall | | 0.8053 | 0.852 | 0.9223 | 0.8043 | 0.8963 | 0.8538 |
+| service | 165 | 0.7220 | 0.745 | 0.8094 | 0.7400 | 0.8247 | 0.7487 |
+| forum | 113 | 0.4781 | 0.705 | 0.7766 | 0.4857 | 0.7596 | 0.6520 |
+| collection | 117 | 0.4727 | 0.510 | 0.6314 | 0.5112 | 0.6719 | 0.5841 |
+| listing | 99 | 0.5213 | 0.529 | 0.6754 | 0.5348 | 0.6686 | 0.5709 |
+| product | 119 | 0.4639 | 0.519 | 0.6086 | 0.4935 | 0.6355 | 0.6158 |
+| precision | | 0.8092 | 0.818 | 0.8223 | 0.8318 | 0.8528 | 0.8365 |
+| recall | | 0.8053 | 0.852 | 0.9283 | 0.8043 | 0.8963 | 0.8538 |
 
 Text output writes `[image: description]` for a picture, and the marked text has no such lines. With `--no-images`, a build of 2026-12-31 without the rule for pages that list stories scored 0.8603 on the development pages (precision 0.8544, recall 0.9128). The tables keep the scores of plain default output.
 
