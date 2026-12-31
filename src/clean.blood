@@ -1316,6 +1316,9 @@ priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
 /// "Latest news" and "Recent posts" are not among them: on a front page they are what it is about.
 priv const RELATED: str = "|related products|related posts|related articles|related stories|related items|recommended products|you may also like|you might also like|customers also bought|more stories|similar threads|similar questions|similar products|related content|related topics|related questions|related reading|related news|related threads|explore related questions|also in the news|read next|read more stories|you may also be interested in|you might be interested in|frequently bought together|frequently purchased with|customers also viewed|recently viewed|more like this|"
 
+/// Headings of the other goods beside one that is for sale, which few paragraphs may describe.
+priv const GOODS: str = "|related products|related items|similar products|similar items|similar sponsored items|explore related items|recommended products|products related to this item|people who viewed this item also viewed|customers who viewed this item also viewed|customers who bought this item also bought|people also viewed|people also bought|customers also viewed|customers also bought|frequently bought together|frequently purchased with|"
+
 /// The same in other languages. Only ASCII letters are lowered, so a first letter outside ASCII stands in both cases.
 priv const RELATED_ABROAD: str = "|ähnliche artikel|Ähnliche artikel|ähnliche produkte|Ähnliche produkte|ähnliche beiträge|Ähnliche beiträge|verwandte artikel|verwandte themen|weitere artikel|das könnte sie auch interessieren|das könnte dich auch interessieren|articles similaires|articles liés|produits similaires|sur le même sujet|vous aimerez aussi|artículos relacionados|noticias relacionadas|entradas relacionadas|productos relacionados|también te puede interesar|artigos relacionados|notícias relacionadas|posts relacionados|produtos relacionados|você também pode gostar|articoli correlati|prodotti correlati|potrebbe interessarti anche|gerelateerde artikelen|gerelateerde berichten|gerelateerde producten|podobne artykuły|powiązane artykuły|podobne produkty|relaterade artiklar|relaterade produkter|похожие статьи|Похожие статьи|читайте также|Читайте также|関連記事|関連商品|相关文章|相关阅读|相關文章|관련 기사|관련 글|"
 
@@ -1328,6 +1331,17 @@ priv fn count_links(d: bleedability.types.Doc, n: u32, most: u64) -> u64 {
         c = bleedability.arena.next_in(d, n, c)
     }
     links
+}
+
+/// The next element after `n` that is not empty, or the next heading.
+priv fn filled_after(d: bleedability.types.Doc, n: u32) -> u32 {
+    let c = bleedability.arena.next_element(d, n)
+    for _ in 0..4 {
+        if c == bleedability.types.NONE || bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") { break }
+        if !bleedability.heuristics.is_blank_tree(d, c) { break }
+        c = bleedability.arena.next_element(d, c)
+    }
+    c
 }
 
 /// Drops a list of cards under a heading such as "Related products" that follows running text.
@@ -1344,16 +1358,27 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
         }
         // Most headings lead into a paragraph, which is no list of cards: that is cheaper to see than what they say.
         let next = bleedability.arena.next_element(d, top)
-        if next == bleedability.types.NONE || bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") || !text_shorter_than(d, h, 60) { continue }
+        if bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") || !text_shorter_than(d, h, 60) { continue }
         let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim()).replace(":", "")
-        if said.contains("|") || (!RELATED.contains("|$said|") && !RELATED_ABROAD.contains("|$said|")) { continue }
+        if said.contains("|") || (!RELATED.contains("|$said|") && !GOODS.contains("|$said|") && !RELATED_ABROAD.contains("|$said|")) { continue }
         tried += 1
         if tried > 8 { return }
+        let goods = GOODS.contains("|$said|")
+        // Shops put more wrappers around it, some with an empty block beside them.
+        next = filled_after(d, top)
+        while up < 10 && next == bleedability.types.NONE && bleedability.arena.prev_element(d, top) == bleedability.types.NONE {
+            let over = bleedability.arena.parent(d, top)
+            if over == article || !bleedability.arena.is_any(d, over, "|div|header|p|section|") { break }
+            top = over
+            up += 1
+            next = filled_after(d, top)
+        }
+        if next == bleedability.types.NONE || bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") { continue }
         // Up to the next heading, or the first block that links nowhere.
         let block: Vec<u32> = [top]
         let links: u64 = 0
         let len: u64 = 0
-        let c = next
+        let c = bleedability.arena.next_element(d, top)
         while c != bleedability.types.NONE && !bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") {
             let held = count_links(d, c, 1000)
             if held == 0 && !bleedability.heuristics.is_blank_tree(d, c) { break }
@@ -1362,7 +1387,7 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
             block.push(c)
             c = bleedability.arena.next_element(d, c)
         }
-        if links < 3 || len > links * 300 { continue }
+        if links < 3 || len > links * (if goods { 500 } else { 300 }) { continue }
         // Where the cards are all there is, they are the page.
         let before = false
         for p in elements(d, article, "|p|") {
@@ -1372,7 +1397,8 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
                 break
             }
         }
-        if !before { continue }
+        // Beside goods, what is left can be short.
+        if !before && (!goods || bleedability.heuristics.inner_len(d, article) < len + 150) { continue }
         for b in block { bleedability.arena.detach(mut d, b) }
     }
 }

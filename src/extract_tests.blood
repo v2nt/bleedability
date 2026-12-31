@@ -2087,6 +2087,19 @@ test "a small element with the class d-none is hidden, not in compat" {
     assert run_at(panel, "https://site.example/a", false).text.len() > text.len() + 500
 }
 
+test "a list of other goods beside a short description is dropped" {
+    let cards = ""
+    for i in 0..6 { cards = "$cards<div><p><a href=\"/p$i\">Clutch kit number $i</a></p><p>Fits the older model, with a plate, a cover and a bearing.</p></div>" }
+    let list = "<div><div><div><h2>Similar items</h2></div></div><div></div><div>$cards</div></div>"
+    let about = "<div><h1>Clutch kit for the older model</h1><div>A clutch kit for the older model, which is still sold here. It fits without changes, and it takes an hour to install. The box holds the plate, the cover, the bearing and a tool to center them, with a sheet that shows each step. Parts are covered for two years from the day of sale.</div></div>"
+    let page = "<html><body><main>$about$list</main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("covered for two years") && !text.contains("Clutch kit number")
+    // Alone, the list is the page.
+    let only = "<html><body><main>$list</main></body></html>"
+    assert run_at(only, "https://site.example/a", false).text.contains("Clutch kit number 3")
+}
+
 test "a front page does not start with a list of its sections, not in compat" {
     let stories = ""
     for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }
