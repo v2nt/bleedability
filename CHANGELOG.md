@@ -5,6 +5,9 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps the replies on more forum and discussion pages, including old Reddit, where each comment sits in a form.
+- Default mode keeps the text in closed accordions and tabs.
+- Default mode keeps short headings and paragraphs that Elementor puts in blocks of their own.
 - A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser that runs scripts, so a `<base>` inside `<noscript>` does not count. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
 
 ### Changed

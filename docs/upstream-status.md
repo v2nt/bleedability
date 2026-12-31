@@ -305,6 +305,9 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| On a page whose address, host or schema.org type marks it as a discussion, keep the opening post and the replies even when the post reads like an article, and keep comments written inside forms | default | `a thread whose opening post is an article keeps its replies`, `comments written inside forms are kept on a discussion page` |
+| Keep the closed parts of accordions and tabs, but not hidden menus, dialogs or transcripts | default | `the closed parts of an accordion and of tabs are kept, menus and dialogs are not, not in compat` |
+| Keep Elementor's heading and text blocks at any length, although their names contain `widget` | default | `short texts and headings in Elementor blocks of their own are kept, not in compat` |
 | Retry without dropping comment blocks when a dropped one holds an element with the id `description` whose paragraphs, at least 500 characters, are longer than the result | default | `a product description in a block named for comments is not lost to the related products` |
 | Keep groups of at least five similar entries when most link out, the groups hold at least half of the text, and little unlinked text sits outside them. A post with 500 characters of its own text keeps no such groups | default | `the entries of a list page all stay`, `the cards of a list page with a short introduction stay`, `related entries under an article still go`, `related cards do not drown out an article of short paragraphs` |
 | Leave a space when removing a visible separator, icon or control between words. Ignore hidden text inside a word | default | `a word next to a dropped separator, icon or control stays apart`, `invisible markup inside a word takes no space` |

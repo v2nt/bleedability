@@ -652,12 +652,15 @@ priv fn opens_page(d: bleedability.types.Doc, node: u32) -> bool {
     true
 }
 
+/// What Elementor calls a heading, a text and the column around them. Each paragraph can be a block of its own.
+priv const BUILDER_TEXT: str = "elementor-widget-heading|elementor-widget-text-editor|elementor-widget-wrap"
+
 /// Site builders call any block a "widget". One that holds running text and has no other
 /// mark of page furniture is a part of the article.
 priv fn is_prose_widget(d: bleedability.types.Doc, node: u32) -> bool {
     let label = label_of(d, node)
     if !label.contains("widget") || bleedability.heuristics.has_any(label, NOT_PROSE) { return false }
-    if text_shorter_than(d, node, 300) { return false }
+    if !bleedability.heuristics.has_any(label, BUILDER_TEXT) && text_shorter_than(d, node, 300) { return false }
     // Each link count reads the whole block, so only the outermost of deeply nested widgets get one.
     let outer: u64 = 0
     let a = bleedability.arena.parent(d, node)

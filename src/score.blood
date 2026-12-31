@@ -304,7 +304,7 @@ priv fn mark_kept(mut d: bleedability.types.Doc, n: u32) {
 }
 
 /// What sites call the replies of a thread.
-priv const REPLIES: str = "comment|commtext|reply|replies|answer|message"
+priv const REPLIES: str = "comment|commtext|reply|replies|answer|message|ipsentry"
 
 /// Blocks that share a tag and first class and are named as replies.
 priv struct Replies {
@@ -376,6 +376,30 @@ priv fn is_reply_id(id: str) -> bool {
         if number.byte(i) < 48 || number.byte(i) > 57 { return false }
     }
     true
+}
+
+/// Whether a page says that it is a discussion, in its address or in schema.org terms.
+priv fn is_forum(d: bleedability.types.Doc) -> bool {
+    let address = bleedability.heuristics.lower(d.page)
+    let from = address.find("://") ?? 0
+    let host = address[from..address.len()]
+    if host.starts_with("://forum") || host.starts_with("://discuss") { return true }
+    if bleedability.heuristics.has_any(address, "/threads/|/thread/|/thread-|/topic/|/topics/|/viewtopic|/showthread|/forum/|/forums/|-forum/|/discussion/|/discussions/|/comments/|/questions/") { return true }
+    for n in 0..d.nodes.len() {
+        if bleedability.arena.is_element(d, n.to_u32()) && bleedability.heuristics.has_any(bleedability.arena.attr(d, n.to_u32(), "itemtype"), "DiscussionForumPosting|schema.org/QAPage") { return true }
+    }
+    false
+}
+
+/// The post ahead of the replies of a page that is a discussion, by its own name: it often has a block unlike theirs.
+priv fn first_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>, size: Vec<u64>, first: u64) -> u32 {
+    for i in 1..first {
+        let c = order[i]
+        if text[c.to_u64()] < 80 || i + size[c.to_u64()] > first || !bleedability.arena.is_any(d, c, "|div|section|article|li|table|") { continue }
+        let name = bleedability.heuristics.lower("${bleedability.arena.attr(d, c, "class")} ${bleedability.arena.attr(d, c, "id")}")
+        if is_story(d, c) || is_reply_block(d, c) || bleedability.heuristics.has_any(name, "js-post|topic_|topic-body|question|original-post|first-post|firstpost") { return c }
+    }
+    bleedability.types.NONE
 }
 
 /// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
@@ -474,9 +498,11 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
     }
     if best == kinds.len() { return bleedability.types.NONE }
     let total = kinds[best].total
+    let forum = !d.tune.keep_comments && total >= 500 && is_forum(d)
+    if forum && opening == bleedability.types.NONE { opening = first_post(d, order, text, size, kinds[best].first) }
     // A long text beside the replies is an article with comments unless they dwarf it.
     let rest = beyond(text[page.to_u64()], total)
-    if opening == bleedability.types.NONE && !d.tune.keep_comments && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
+    if opening == bleedability.types.NONE && !d.tune.keep_comments && !(forum && total * 2 >= rest) && (total < 500 || total < (if rest < 2000 { 2 } else { 4 }) * rest) { return bleedability.types.NONE }
     let held: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let until: u64 = 0
     let story: u64 = 0
@@ -491,7 +517,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
             if text[c.to_u64()] >= 200 { story = text[c.to_u64()] }
         }
     }
-    if story > 0 && !d.tune.keep_comments { return bleedability.types.NONE }
+    if story > 0 && !forum && !d.tune.keep_comments { return bleedability.types.NONE }
     k = order.len()
     while k > 1 {
         k -= 1
@@ -543,6 +569,8 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
     }
     for i in 1..order.len() {
         let c = order[i]
+        // Old Reddit writes each comment inside a form.
+        if forum && text[c.to_u64()] >= 20 && bleedability.arena.is_tag(d, c, "form") && within(d, c, root) { bleedability.arena.set_tag(mut d, c, "div") }
         // Who wrote a reply is told in a block of its own, which gets no protection.
         if held[c.to_u64()] > 1 || ((held[c.to_u64()] == 1 || (text[c.to_u64()] >= least_reply(d) && is_reply_block(d, c))) && !named(d, c, "user|author|profile")) {
             mark_kept(mut d, c)
@@ -1002,6 +1030,46 @@ priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
     if linked < all { all - linked } else { 0 }
 }
 
+/// A section of prose that waits for its reader to open it: the body of an accordion or of a tab, not a menu or a dialog.
+priv fn is_folded(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_any(d, n, "|div|section|dd|li|p|article|") { return false }
+    let own = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    let folds = bleedability.arena.attr(d, n, "role") == "tabpanel" || bleedability.heuristics.has_any(own, FOLDS)
+    let above = bleedability.arena.parent(d, n)
+    for i in 0..6 {
+        if above == bleedability.types.NONE { break }
+        let name = bleedability.heuristics.lower(bleedability.arena.attr(d, above, "class"))
+        if bleedability.heuristics.has_any(name, "accordion|faq|collapsible") && i < 3 { folds = true }
+        if bleedability.heuristics.has_any(name, NO_FOLDS) { return false }
+        above = bleedability.arena.parent(d, above)
+    }
+    if !folds {
+        // The control right before it says whether it is open.
+        let control = bleedability.arena.prev_element(d, n)
+        let c = control
+        for i in 0..6 {
+            if c == bleedability.types.NONE { break }
+            if bleedability.arena.has_attr(d, c, "aria-expanded") { folds = true }
+            c = bleedability.arena.next_in(d, control, c)
+        }
+    }
+    if !folds || bleedability.heuristics.has_any(own, NO_FOLDS) { return false }
+    for tag in ["nav", "header", "footer", "aside", "form"] {
+        if bleedability.heuristics.has_ancestor(d, n, tag, 0) { return false }
+    }
+    bleedability.heuristics.inner_len(d, n) >= 40 && bleedability.heuristics.link_density(d, n) < 0.3
+}
+
+priv const FOLDS: str = "accordion|collaps|disclosure|expandable|faq|toggle-content|tabpanel|tab-pane|tab-content"
+priv const NO_FOLDS: str = "menu|nav|dropdown|modal|popup|popover|cookie|consent|tooltip|search|cart|comment|share|filter|dialog|lang|transcript|notif|permission|pwa"
+
+/// Shows `n` as its reader would open it.
+priv fn unfold(mut d: bleedability.types.Doc, n: u32) {
+    bleedability.arena.remove_attr(mut d, n, "hidden")
+    bleedability.arena.remove_attr(mut d, n, "aria-hidden")
+    bleedability.arena.remove_attr(mut d, n, "style")
+}
+
 /// The panel of a consent service, which is never article text, not even on a retry.
 priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str, cls: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
@@ -1132,6 +1200,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let solid = bleedability.heuristics.holds_text(d)
     let node = bleedability.arena.first_element(d, 0)
     while node != bleedability.types.NONE {
+        if modern && !bleedability.heuristics.is_visible(d, node) && is_folded(d, node) { unfold(mut d, node) }
         let class_name: view str = if modern { bleedability.arena.attr(d, node, "class") } else { bleedability.heuristics.class_name(d, node) }
         let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }

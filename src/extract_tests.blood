@@ -1585,3 +1585,40 @@ test "a section on its own is still cleaned" {
     assert got.contains("Plan 2 paragraph number 0")
     assert !got.contains("visit number 1 on a weekday")
 }
+
+test "a thread whose opening post is an article keeps its replies" {
+    let page = "<html><body><article class=\"topic\"><p>${filler("opening", 4)}</p></article><section>"
+    for i in 0..5 { page = "$page<article class=\"reply\"><p>${filler("answer$i", 5)}</p></article>" }
+    page = "$page</section></body></html>"
+    let on_forum = run_at(page, "https://site.example/travel-forum/japan", false).text
+    assert on_forum.contains("opening")
+    for i in 0..5 { assert on_forum.contains("answer$i") }
+}
+
+test "comments written inside forms are kept on a discussion page" {
+    let page = "<html><body><div class=\"content\"><div class=\"commentarea\">"
+    for i in 0..5 { page = "$page<div class=\"thing comment\"><form class=\"usertext\"><input type=\"hidden\" name=\"id\"><div><p>${filler("answer$i", 5)}</p></div></form></div>" }
+    let text = run_at("$page</div></div></body></html>", "https://site.example/r/comments/1", false).text
+    for i in 0..5 { assert text.contains("answer$i") }
+}
+
+test "the closed parts of an accordion and of tabs are kept, menus and dialogs are not, not in compat" {
+    let page = "<html><body><article><h1>Panels</h1><p>${filler("visible", 8)}</p><div class=\"accordion\"><h3>One</h3><div style=\"display:none\"><p>${filler("folded", 3)}</p></div></div><div role=\"tabpanel\" hidden><p>${filler("tabbed", 3)}</p></div><h3><button aria-expanded=\"false\">More</button></h3><div aria-hidden=\"true\"><p>${filler("controlled", 3)}</p></div><div hidden><p>${filler("secret", 3)}</p></div><div class=\"modal\"><div role=\"tabpanel\" hidden><p>${filler("dialogue", 3)}</p></div></div><div class=\"accordion\"><div id=\"panel-transcript\" hidden><p>${filler("spoken", 3)}</p></div></div></article></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    for word in ["visible", "folded", "tabbed", "controlled"] { assert text.contains(word) }
+    for word in ["secret", "dialogue", "spoken"] { assert !text.contains(word) }
+    let strict = run_at(page, "https://site.example/a", true).text
+    for word in ["folded", "tabbed", "controlled"] { assert !strict.contains(word) }
+}
+
+test "short texts and headings in Elementor blocks of their own are kept, not in compat" {
+    let page = "<html><body><div class=\"post\"><div class=\"elementor\"><section class=\"elementor-section\"><div>${filler("opening", 6)}</div></section>"
+    for i in 0..4 {
+        page = "$page<section class=\"elementor-section\"><div class=\"elementor-widget-wrap\"><div class=\"elementor-element elementor-widget elementor-widget-heading\"><h2>Step $i</h2></div></div></section>"
+        page = "$page<section class=\"elementor-section\"><div class=\"elementor-widget-wrap\"><div class=\"elementor-element elementor-widget elementor-widget-text-editor\"><p>Section$i tells in one short paragraph what this step asks of you.</p></div></div></section>"
+    }
+    page = "$page</div></div></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    for i in 0..4 { assert text.contains("Section$i") && text.contains("Step $i") }
+    assert !run_at(page, "https://site.example/a", true).text.contains("Section3")
+}
