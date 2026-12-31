@@ -17,7 +17,7 @@ The owner reviews outside changes, including work from vouched contributors. A v
 
 ## Prerequisites
 
-- [Blood](https://github.com/anomalyco/blood) `0.0.26` and `clang` / LLVM linker
+- [Blood](https://github.com/anomalyco/blood) `0.0.28` and `clang` / LLVM linker
 - Node.js 22.22.2+ on the 22.x line, 24.15.0+ on 24.x, or 26+ for the test suites. The oracle and benchmarks use jsdom 31.
 
 Install JS test dependencies once:
@@ -66,4 +66,4 @@ If an article extracts poorly, open a **Broken page** issue with a minimal HTML 
 
 - One branch per pull request; keep changes focused.
 - US spelling in docs and comments.
-- Follow Blood `v0.0.26` style (`//` and `///` comments only, no trailing semicolons, one statement per line). See `AGENTS.md` for details.
+- Follow Blood `v0.0.28` style (`//` and `///` comments only, no trailing semicolons, one statement per line). See `AGENTS.md` for details.

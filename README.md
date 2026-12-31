@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.26"><img alt="Blood 0.0.26" src="https://img.shields.io/badge/Blood-0.0.26-c52b30?style=flat-square"></a>
+  <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.28"><img alt="Blood 0.0.28" src="https://img.shields.io/badge/Blood-0.0.28-c52b30?style=flat-square"></a>
   <a href="https://github.com/v2nt/bleedability/actions/workflows/ci.yml"><img alt="CI status on main" src="https://img.shields.io/github/actions/workflow/status/v2nt/bleedability/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;color=4e5359"></a>
   <a href="https://github.com/v2nt/bleedability/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/v2nt/bleedability?style=flat-square&amp;color=4e5359"></a>
 </p>
@@ -56,7 +56,7 @@ Each installer verifies the downloaded archive against `SHA256SUMS.txt`. [Instal
 <details>
 <summary>Build from source</summary>
 
-From a checkout with [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang, build and try the included Wikipedia page.
+From a checkout with [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) and Clang, build and try the included Wikipedia page.
 
 ```sh
 blood pkg fetch

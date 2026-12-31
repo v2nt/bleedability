@@ -1,6 +1,6 @@
 # AGENTS.md — bleedability
 
-Fast, zero-Node, zero-JSDOM Readability HTML-to-article extractor written in **Blood `v0.0.26`**.
+Fast, zero-Node, zero-JSDOM Readability HTML-to-article extractor written in **Blood `v0.0.28`**.
 
 See [README.md](README.md) for usage, benchmarks, parity metrics, and known gaps, and [CONTRIBUTING.md](CONTRIBUTING.md) for the test gate and mode rules.
 
@@ -10,7 +10,7 @@ See [README.md](README.md) for usage, benchmarks, parity metrics, and known gaps
 - **No stack overflows & no HashDoS:** flat arena DOM (`Vec<Node>`, `NodeId = u32`), iterative explicit-stack traversals (never deep recursion on hostile HTML), and `std.SecureMap` for any map keyed by untrusted HTML names/classes/attrs.
 - **Two modes:** `--compat` must reproduce Readability main `ab4027a` exactly. Every improvement beyond it is gated with `!d.tune.compat`, needs a test through full extraction, and gets its row in `docs/upstream-status.md`.
 - **Two deliberate exceptions, both in `src/metadata.blood`:** the `<meta>` values use a plain `Map` because `property_key`/`name_matches` admit only keys built from fixed word lists, so a page cannot choose them (switch to `SecureMap` if that changes). `unescape` decodes the five XML named references and then numeric ones as two passes, to match Readability `_unescapeHtmlEntities`; it is not an entity table to extend.
-- **Blood `v0.0.26` syntax:** `pub`/`priv`, `let x: u64 = 0` (no `let mut`), `loop (i: u64 = 0) { ... continue(i + 1) }`, `s.len()` (method), `.Some(x)`/`.None`, `fn f(x: T) -> U needs { S } fails { E }`, `//`/`///` comments only (no `/* */`), one statement per line, no trailing `;`. Read the Blood skill doc bundled with your installation (`share/blood/skill/SKILL.md`) for full idioms.
+- **Blood `v0.0.28` syntax:** `pub`/`priv`, `let x: u64 = 0` (no `let mut`), `loop (i: u64 = 0) { ... continue(i + 1) }`, `s.len()` (method), `.Some(x)`/`.None`, `fn f(x: T) -> U needs { S } fails { E }`, `//`/`///` comments only (no `/* */`), one statement per line, no trailing `;`. Read the Blood skill doc bundled with your installation (`share/blood/skill/SKILL.md`) for full idioms.
 - **Inner loop:** `blood test` (fast incremental).
 - **Finish gate (after final edit):** `bash scripts/gate.sh dist/bleedability.exe full` (Git Bash; no `.exe` elsewhere). It runs every check with its thresholds and must end in `GATE PASS`. The compat step uses `--exact-text`; never lower a threshold to pass.
 - **Single-file ownership per parallel worker:** freeze `package.blood` and `src/types.blood` before fanning out. Never let two agents edit the same `.blood` file.

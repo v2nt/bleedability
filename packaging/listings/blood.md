@@ -10,7 +10,7 @@ The rules and format of both lists are unchecked. Read them first and shorten th
 
 > **Add bleedability**
 >
-> bleedability is a port of Mozilla Readability in Blood 0.0.26. With `--compat` it reproduces Readability's output on its 130 test pages; by default it also fixes problems that were reported to Readability.
+> bleedability is a port of Mozilla Readability in Blood 0.0.28. With `--compat` it reproduces Readability's output on its 130 test pages; by default it also fixes problems that were reported to Readability.
 >
 > - The core has `caps: []`: it cannot reach files, the network or the clock.
 > - The same core runs as WebAssembly in Node, with the command line running on `std.sys.MemFs` and `std.sys.Stdio.Capture`.
