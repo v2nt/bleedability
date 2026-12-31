@@ -31,6 +31,8 @@ priv const UNHIDE: u32 = 1
 /// Without the labels for screen readers, tooltips and menus from the start.
 priv const UNLABELED: u32 = 3
 priv const NOSCRIPT: u32 = 2
+/// Without the header, footer, menus and asides that stand outside the page's `<main>`.
+priv const MAIN: u32 = 4
 
 /// The best attempt of one run of the retry loop.
 priv struct Run {
@@ -88,6 +90,7 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
         remember_page_base(mut d)
         if mode == UNHIDE { changed = unhide(mut d) }
         if mode == NOSCRIPT { changed = open_noscript(mut d) }
+        if mode == MAIN { changed = drop_frame(mut d) }
         bleedability.codeblocks.mark(mut d)
         bleedability.math.mark(mut d)
         bleedability.notes.mark(mut d)
@@ -307,11 +310,14 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
     let best_enough = false
+    // An attempt counts only when it finds text, so a page without any needs none.
+    let barren = most_text(d, 1) == 0 && (opts.tune.compat || !may_gain_text(d))
     let remarks = bleedability.types.NONE
     let threaded = false
     // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
     let gone = bleedability.types.NONE
     loop (attempt: u64 = 0) {
+        if barren { break }
         // Each attempt takes the signature out of the text, also when an earlier one read it.
         let root = bleedability.arena.first_element(d, 0)
         let page = bleedability.score.body_of(d)
@@ -532,6 +538,19 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             }
         }
     }
+    // On a page of few words the header can say more than the text: what `<main>` says goes first, unless it
+    // is a word or two such as "Loading...".
+    if !opts.tune.compat && r.article != bleedability.types.NONE && r.len < TINY && bleedability.heuristics.has_any(bleedability.heuristics.lower(src), "main|content") {
+        let changed = false
+        let framed = load_changed(src, opts, MAIN, mut changed)
+        if changed {
+            let t = run(src, opts, MAIN, mut framed, meta.title, meta.byline, false)
+            if t.article != bleedability.types.NONE && t.len >= 15 && !shares(pieces(r.doc, r.article), pieces(t.doc, t.article)) {
+                r = t
+                primary = false
+            }
+        }
+    }
     // Where Readability finds only the headline, a scrap of streamed text (interface instructions,
     // a widget caption) is no improvement on it. Only near-empty streamed pages pay for a second run.
     if !opts.tune.compat && r.len > 0 && r.len < TINY && src.contains("S:") {
@@ -548,7 +567,8 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         let strict = opts.clone()
         strict.tune.compat = true
         strict.tune.keep_comments = false
-        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
+        let page = load(src, strict, PLAIN)
+        let t = if most_text(page, TINY) < TINY { Run { doc: bleedability.arena.new_doc(), article: bleedability.types.NONE, remarks: bleedability.types.NONE, threaded: false, len: 0, dir: "", byline: "", limits: 0, leads: Leads {} } } else { run(src, strict, PLAIN, mut page, meta.title, meta.byline, false) }
         if t.len >= TINY && bleedability.heuristics.link_density(t.doc, t.article) < 0.4 {
             r = t
             primary = false
@@ -814,6 +834,48 @@ priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
         c = bleedability.arena.next_sibling(d, c)
     }
     true
+}
+
+/// The one block of a page that is marked as its main one: by tag, else by role, else by id. NONE if there are more.
+priv fn main_of(d: bleedability.types.Doc) -> u32 {
+    let found: Vec<u32> = [bleedability.types.NONE, bleedability.types.NONE, bleedability.types.NONE]
+    let count: Vec<u64> = [0, 0, 0]
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_element(d, n) { continue }
+        let id = bleedability.arena.attr(d, n, "id")
+        let by: u64 = if bleedability.arena.is_tag(d, n, "main") { 0 } else if bleedability.arena.attr(d, n, "role") == "main" { 1 } else if id == "main" || id == "content" || id == "main-content" { 2 } else { 3 }
+        if by == 3 { continue }
+        found[by] = n
+        count[by] += 1
+    }
+    for by in 0..3 {
+        if count[by] > 0 { return if count[by] == 1 { found[by] } else { bleedability.types.NONE } }
+    }
+    bleedability.types.NONE
+}
+
+/// Drops the header, footer, menus and asides outside the main block of a page. Returns whether there were any.
+priv fn drop_frame(mut d: bleedability.types.Doc) -> bool {
+    let main = main_of(d)
+    if main == bleedability.types.NONE { return false }
+    let changed = false
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if n == main {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if bleedability.arena.is_any(d, n, "|header|footer|nav|aside|") {
+            let next = bleedability.arena.next_skip(d, 0, n)
+            bleedability.arena.detach(mut d, n)
+            changed = true
+            n = next
+            continue
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    changed
 }
 
 /// Reveals hidden elements, except dialogs, and drops the menus. Returns whether there were any.
@@ -1092,6 +1154,25 @@ pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length
     let yes = bleedability.readerable.is_probably_readerable(d, min_content_length, min_score)
     if !yes && !opts.tune.compat && is_near_empty(d) { yes = fallback_readerable(src, opts, min_content_length, min_score) }
     bleedability.extract.Check { yes, limits: d.limits }
+}
+
+/// At least the length of any text that can be found in `d`, blanks between two pieces included; counted up to `most`.
+priv fn most_text(d: bleedability.types.Doc, most: u64) -> u64 {
+    let len: u64 = 0
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if bleedability.arena.is_text(d, n) && !bleedability.heuristics.is_whitespace(d, n) { len += d.nodes[i].text.len() + 1 }
+        if len >= most { return len }
+    }
+    len
+}
+
+/// Whether default mode can write text that is not in the page: the name of a picture, or a link to an embed.
+priv fn may_gain_text(d: bleedability.types.Doc) -> bool {
+    for i in 0..d.nodes.len() {
+        if bleedability.arena.is_any(d, i.to_u32(), "|img|image|iframe|embed|object|video|audio|math|svg|") { return true }
+    }
+    false
 }
 
 /// Whether the page shows so little text that `extract` is certain to try its fallbacks.

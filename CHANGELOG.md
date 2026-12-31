@@ -5,6 +5,16 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- A page without any text is given up at once, instead of after every attempt: 10 MiB of empty `<p>` takes about 1 second instead of 20.
+- Default mode drops a list of cards under a heading such as "Related products" or "You may also like" that follows the text.
+- Default mode drops a narrow column of links that was joined to the article, such as `content-3` beside `content-9`.
+- Default mode no longer starts a front page with the list of the site's sections.
+- Default mode keeps the opening post of a GitHub issue however short it is, and the lines that link a commit, a pull request or another issue.
+- On a page of few words, default mode returns what `<main>`, or another block marked as the main one, says, not the header.
+- Default mode converts more MathML without TeX: fenced and enclosed formulas, braces, underlines, prescripts, labeled rows and actions.
+- Default mode moves sidenotes without a checkbox out of the sentence they stand in, to a paragraph below.
+- Default mode keeps an article whose block is named `extra`, also beside a list of related cards.
+- `--compat` writes a `<pre>` that starts with a newline as Readability does.
 - Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
 - Default mode keeps closed answers that follow their question, text laid out beside a picture, and the text that shops write about a category.
 - Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.

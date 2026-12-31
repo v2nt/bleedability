@@ -932,7 +932,9 @@ priv fn strip_heading_links(mut d: bleedability.types.Doc, article: u32) {
     for a in elements(d, article, "|a|") {
         let up = bleedability.arena.parent(d, a)
         if up == bleedability.types.NONE { continue }
-        let href = own(bleedability.arena.attr(d, a, "href"))
+        let target: view str = bleedability.arena.attr(d, a, "href")
+        if !target.starts_with("#") && !target.contains("action=edit") { continue }
+        let href = own(target)
         if href.contains("action=edit") {
             let cur = a
             let p = up
@@ -1064,8 +1066,9 @@ priv fn is_initials(short: str, long: str) -> bool {
 
 /// Of two headings side by side whose classes differ only in "desktop" and "mobile" and whose
 /// texts say the same, a page shows one at a time; the desktop one stays.
-priv fn drop_mobile_headings(mut d: bleedability.types.Doc, article: u32) {
-    for h in elements(d, article, HEADINGS) {
+priv fn drop_mobile_headings(mut d: bleedability.types.Doc, headings: Vec<u32>) {
+    for h in headings {
+        if bleedability.arena.attr(d, h, "class").is_empty() { continue }
         let class = bleedability.heuristics.lower(bleedability.arena.attr(d, h, "class"))
         if !class.contains("mobile") || bleedability.arena.parent(d, h) == bleedability.types.NONE { continue }
         for twin in [bleedability.arena.prev_element(d, h), bleedability.arena.next_element(d, h)] {
@@ -1243,6 +1246,131 @@ priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// Headings of a list of other pages, whole and in lower case.
+priv const RELATED: str = "|related products|related posts|related articles|related stories|related items|recommended products|you may also like|you might also like|customers also bought|more stories|"
+
+/// The links below `n`, counted up to `most`.
+priv fn count_links(d: bleedability.types.Doc, n: u32, most: u64) -> u64 {
+    let links: u64 = if bleedability.arena.is_tag(d, n, "a") { 1 } else { 0 }
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE && links < most {
+        if bleedability.arena.is_tag(d, c, "a") && !bleedability.arena.attr(d, c, "href").starts_with("#") { links += 1 }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    links
+}
+
+/// Drops a list of cards under a heading such as "Related products" that follows running text.
+priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings: Vec<u32>) {
+    let tried: u64 = 0
+    for h in headings {
+        if bleedability.arena.parent(d, h) == bleedability.types.NONE || !text_shorter_than(d, h, 40) { continue }
+        let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim()).replace(":", "")
+        if said.contains("|") || !RELATED.contains("|$said|") { continue }
+        tried += 1
+        if tried > 8 { return }
+        // Up to the next heading, or the first block that links nowhere.
+        let block: Vec<u32> = [h]
+        let links: u64 = 0
+        let len: u64 = 0
+        let c = bleedability.arena.next_element(d, h)
+        while c != bleedability.types.NONE && !bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") {
+            let held = count_links(d, c, 1000)
+            if held == 0 && !bleedability.heuristics.is_blank_tree(d, c) { break }
+            links += held
+            len += bleedability.heuristics.inner_len(d, c)
+            block.push(c)
+            c = bleedability.arena.next_element(d, c)
+        }
+        if links < 3 || len > links * 300 { continue }
+        // Where the cards are all there is, they are the page.
+        let before = false
+        for p in elements(d, article, "|p|") {
+            if p > h { break }
+            if !text_shorter_than(d, p, 80) && bleedability.heuristics.link_density(d, p) < 0.2 {
+                before = true
+                break
+            }
+        }
+        if !before { continue }
+        for b in block { bleedability.arena.detach(mut d, b) }
+    }
+}
+
+/// The columns, 1 to 11 of 12, that a class such as `content-3` gives a block, or 0.
+priv fn columns(d: bleedability.types.Doc, n: u32) -> u64 {
+    if !bleedability.arena.is_any(d, n, "|div|section|") { return 0 }
+    let names: view str = bleedability.arena.attr(d, n, "class")
+    for i in 2..names.len() {
+        // A hyphen after a letter or more, then one or two digits that end the name.
+        if names.byte(i) != 45 || names.byte(i - 1) <= 45 { continue }
+        let wide: u64 = 0
+        let k = i + 1
+        while k < names.len() && k < i + 3 && names.byte(k) >= 48 && names.byte(k) <= 57 {
+            wide = wide * 10 + (names.byte(k) - 48).to_u64()
+            k += 1
+        }
+        if wide > 0 && wide < 12 && (k == names.len() || names.byte(k) <= 32) { return wide }
+    }
+    0
+}
+
+/// Drops the narrow one of two columns that fill a row of 12 when it is mostly links and the other holds the article.
+priv fn drop_side_column(mut d: bleedability.types.Doc, article: u32) {
+    let tried: u64 = 0
+    // The columns of a page stand near its top; those deeper down lay out a part of the text.
+    let near: Vec<u32> = [article]
+    let ends: u64 = 1
+    let k: u64 = 0
+    let deep: u64 = 0
+    while k < near.len() && deep < 5 {
+        let c = bleedability.arena.first_element(d, near[k])
+        while c != bleedability.types.NONE {
+            if near.len() < 256 && bleedability.arena.is_any(d, c, "|div|section|main|article|") { near.push(c) }
+            c = bleedability.arena.next_element(d, c)
+        }
+        k += 1
+        if k == ends {
+            deep += 1
+            ends = near.len()
+        }
+    }
+    for n in near {
+        let narrow = columns(d, n)
+        if narrow == 0 || narrow > 4 || bleedability.arena.parent(d, n) == bleedability.types.NONE { continue }
+        let other = bleedability.arena.prev_element(d, n)
+        if other == bleedability.types.NONE { other = bleedability.arena.next_element(d, n) }
+        if other == bleedability.types.NONE || columns(d, other) + narrow != 12 { continue }
+        tried += 1
+        if tried > 8 { return }
+        let links = count_links(d, n, 1000)
+        let len = bleedability.heuristics.inner_len(d, n)
+        if links >= 3 && len <= links * 200 && prose_len(d, n) * 4 <= prose_len(d, other) && prose_len(d, other) >= 800 { bleedability.arena.detach(mut d, n) }
+    }
+}
+
+/// Drops the list of a site's sections, each under 30 characters, that a front page starts with: four headings of
+/// it or more are links to stories.
+priv fn drop_section_links(mut d: bleedability.types.Doc, article: u32) {
+    let first = bleedability.arena.first_element(d, article)
+    while first != bleedability.types.NONE && bleedability.arena.is_any(d, first, "|div|section|main|article|") { first = bleedability.arena.first_element(d, first) }
+    if first == bleedability.types.NONE || !bleedability.arena.is_any(d, first, "|ul|ol|") { return }
+    let items: u64 = 0
+    let c = bleedability.arena.first_element(d, first)
+    while c != bleedability.types.NONE {
+        if count_links(d, c, 2) != 1 || !text_shorter_than(d, c, 30) || bleedability.heuristics.link_density(d, c) < 0.99 { return }
+        items += 1
+        c = bleedability.arena.next_element(d, c)
+    }
+    if items < 3 { return }
+    let stories: u64 = 0
+    for h in elements(d, article, "|h2|h3|") {
+        if count_links(d, h, 1) == 1 && bleedability.heuristics.link_density(d, h) > 0.9 { stories += 1 }
+        if stories == 4 { break }
+    }
+    if stories == 4 { bleedability.arena.detach(mut d, first) }
+}
+
 /// A small block built around an email field is a signup prompt, text included.
 priv fn drop_signup_blocks(mut d: bleedability.types.Doc, article: u32) {
     for input in elements(d, article, "|input|") {
@@ -1410,7 +1538,9 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         unwrap_headings(mut d, article)
         drop_comment_links(mut d, article)
         drop_title_paragraph(mut d, article, title)
-        drop_mobile_headings(mut d, article)
+        let headings = elements(d, article, HEADINGS)
+        drop_mobile_headings(mut d, headings)
+        drop_related_lists(mut d, article, headings)
         drop_cut_twins(mut d, article)
     }
     fix_lazy_images(mut d, article)
@@ -1420,6 +1550,8 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         promote_lazy_sources(mut d, article)
         drop_signup_blocks(mut d, article)
         drop_named_furniture(mut d, article)
+        drop_side_column(mut d, article)
+        drop_section_links(mut d, article)
         drop_orphan_labels(mut d, article)
     }
     clean_conditionally(mut d, article, "form", f)
