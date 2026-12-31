@@ -1849,6 +1849,19 @@ test "a list of related products after the text goes, not in compat" {
     assert run_at(page.replace("<p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p>", ""), "https://site.example/a", false).text.contains("Our partner offers")
 }
 
+test "a list of related articles goes in other languages too, not in compat" {
+    let cards = ""
+    for i in 0..6 { cards = "$cards<div class=\"card\"><a href=\"/c$i\"><h3>Card title $i here</h3></a><p>Our partner offers a great deal, with free delivery, and returns.</p></div>" }
+    let page = "<html><body><main><h1>Clutch kit guide</h1><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p><div class=\"grid\"><h2>Related products</h2>$cards</div></main></body></html>"
+    for said in ["Ähnliche Artikel", "Das könnte Sie auch interessieren:", "Articles similaires", "Artículos relacionados", "Você também pode gostar", "Articoli correlati", "Podobne artykuły", "Похожие статьи", "関連記事", "相关文章"] {
+        let abroad = page.replace("Related products", said)
+        assert !run_at(abroad, "https://site.example/a", false).text.contains("Our partner offers")
+        assert run_at(abroad, "https://site.example/a", true).text.contains("Our partner offers")
+    }
+    // The words within a longer heading do not make it one.
+    assert run_at(page.replace("Related products", "Articles similaires dans la revue"), "https://site.example/a", false).text.contains("Our partner offers")
+}
+
 test "a narrow column of links beside the article goes, not in compat" {
     let links = ""
     for i in 0..6 { links = "$links<p><a href=\"/p$i\">Popular story number $i</a>, with a teaser, that says a bit more, about it, for the reader.</p>" }
