@@ -1306,6 +1306,9 @@ priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
 /// Headings of a list of other pages, whole and in lower case.
 priv const RELATED: str = "|related products|related posts|related articles|related stories|related items|recommended products|you may also like|you might also like|customers also bought|more stories|"
 
+/// The same in other languages. Only ASCII letters are lowered, so a first letter outside ASCII stands in both cases.
+priv const RELATED_ABROAD: str = "|ähnliche artikel|Ähnliche artikel|ähnliche produkte|Ähnliche produkte|ähnliche beiträge|Ähnliche beiträge|verwandte artikel|verwandte themen|weitere artikel|das könnte sie auch interessieren|das könnte dich auch interessieren|articles similaires|articles liés|produits similaires|sur le même sujet|vous aimerez aussi|artículos relacionados|noticias relacionadas|entradas relacionadas|productos relacionados|también te puede interesar|artigos relacionados|notícias relacionadas|posts relacionados|produtos relacionados|você também pode gostar|articoli correlati|prodotti correlati|potrebbe interessarti anche|gerelateerde artikelen|gerelateerde berichten|gerelateerde producten|podobne artykuły|powiązane artykuły|podobne produkty|relaterade artiklar|relaterade produkter|похожие статьи|Похожие статьи|читайте также|Читайте также|関連記事|関連商品|相关文章|相关阅读|相關文章|관련 기사|관련 글|"
+
 /// The links below `n`, counted up to `most`.
 priv fn count_links(d: bleedability.types.Doc, n: u32, most: u64) -> u64 {
     let links: u64 = if bleedability.arena.is_tag(d, n, "a") { 1 } else { 0 }
@@ -1321,16 +1324,19 @@ priv fn count_links(d: bleedability.types.Doc, n: u32, most: u64) -> u64 {
 priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings: Vec<u32>) {
     let tried: u64 = 0
     for h in headings {
-        if bleedability.arena.parent(d, h) == bleedability.types.NONE || !text_shorter_than(d, h, 40) { continue }
+        if bleedability.arena.parent(d, h) == bleedability.types.NONE { continue }
+        // Most headings lead into a paragraph, which is no list of cards: that is cheaper to see than what they say.
+        let next = bleedability.arena.next_element(d, h)
+        if next == bleedability.types.NONE || bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") || !text_shorter_than(d, h, 60) { continue }
         let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim()).replace(":", "")
-        if said.contains("|") || !RELATED.contains("|$said|") { continue }
+        if said.contains("|") || (!RELATED.contains("|$said|") && !RELATED_ABROAD.contains("|$said|")) { continue }
         tried += 1
         if tried > 8 { return }
         // Up to the next heading, or the first block that links nowhere.
         let block: Vec<u32> = [h]
         let links: u64 = 0
         let len: u64 = 0
-        let c = bleedability.arena.next_element(d, h)
+        let c = next
         while c != bleedability.types.NONE && !bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") {
             let held = count_links(d, c, 1000)
             if held == 0 && !bleedability.heuristics.is_blank_tree(d, c) { break }
