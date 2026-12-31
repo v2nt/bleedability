@@ -5,8 +5,11 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode drops a list of cards under a heading such as "Related products" or "You may also like" that follows the text.
+- Default mode drops a narrow column of links that was joined to the article, such as `content-3` beside `content-9`.
+- Default mode no longer starts a front page with the list of the site's sections.
 - Default mode keeps the opening post of a GitHub issue however short it is, and the lines that link a commit, a pull request or another issue.
-- On a page of few words, default mode returns what `<main>` says, not the header.
+- On a page of few words, default mode returns what `<main>`, or another block marked as the main one, says, not the header.
 - Default mode converts more MathML without TeX: fenced and enclosed formulas, braces, underlines, prescripts, labeled rows and actions.
 - Default mode moves sidenotes without a checkbox out of the sentence they stand in, to a paragraph below.
 - Default mode keeps an article whose block is named `extra`, also beside a list of related cards.

@@ -1835,3 +1835,48 @@ test "the few words of main go before those of the header, not in compat" {
     let waiting = page.replace("<h1>Closed</h1><p>We are closed today.</p>", "<p>Loading...</p>")
     assert run_at(waiting, "https://site.example/a", false).text.contains("Welcome to the shop")
 }
+
+test "a list of related products after the text goes, not in compat" {
+    let cards = ""
+    for i in 0..6 { cards = "$cards<div class=\"card\"><a href=\"/c$i\"><h3>Card title $i here</h3></a><p>Our partner offers a great deal, with free delivery, and returns.</p></div>" }
+    let page = "<html><body><main><h1>Clutch kit guide</h1><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p><div class=\"grid\"><h2>Related products</h2>$cards</div></main></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("fits without changes")
+    assert !got.contains("Our partner offers")
+    assert run_at(page, "https://site.example/a", true).text.contains("Our partner offers")
+    // A heading that says more, and cards that are all there is, stay.
+    assert run_at(page.replace("Related products", "Related products in the study"), "https://site.example/a", false).text.contains("Our partner offers")
+    assert run_at(page.replace("<p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p>", ""), "https://site.example/a", false).text.contains("Our partner offers")
+}
+
+test "a narrow column of links beside the article goes, not in compat" {
+    let links = ""
+    for i in 0..6 { links = "$links<p><a href=\"/p$i\">Popular story number $i</a>, with a teaser, that says a bit more, about it, for the reader.</p>" }
+    let page = "<html><body><div class=\"row\"><div class=\"content-9\">${filler("text", 9)}</div><div class=\"content-3\"><h4>Popular</h4>$links</div></div></body></html>"
+    assert !run_at(page, "https://site.example/a", false).text.contains("Popular story number")
+    assert run_at(page, "https://site.example/a", true).text.contains("Popular story number")
+    // A narrow column of prose is a part of the page.
+    let facts = page.replace(links, "<p>The kit was made in two sizes, for the older and the newer model, and each of them fits without changes to the car.</p>")
+    assert run_at(facts, "https://site.example/a", false).text.contains("made in two sizes")
+}
+
+test "a front page does not start with a list of its sections, not in compat" {
+    let stories = ""
+    for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }
+    let page = "<html><body><main><ul><li><a href=\"/w\">World</a></li><li><a href=\"/b\">Business</a></li><li><a href=\"/s\">Sport</a></li></ul>$stories</main></body></html>"
+    let got = run_at(page, "https://site.example/", false).text
+    assert got.contains("Story 5 of the day")
+    assert !got.contains("Business")
+    assert run_at(page, "https://site.example/", true).text.contains("Business")
+    // An article may start with a list of links.
+    let article = page.replace("<h2><a href", "<h2 title").replace("</a></h2>", "</h2>")
+    assert run_at(article, "https://site.example/a", false).text.contains("Business")
+}
+
+test "the few words of a block marked as the main one go before those of the header, not in compat" {
+    for mark in ["role=\"main\"", "id=\"content\""] {
+        let page = "<html><body><header><div class=\"top\"><p>Welcome to the shop of the town, open daily.</p></div></header><div $mark><h1>Closed</h1><p>We are closed today.</p></div></body></html>"
+        assert run_at(page, "https://site.example/a", false).text.contains("We are closed today.")
+        assert run_at(page, "https://site.example/a", true).text.contains("Welcome to the shop")
+    }
+}
