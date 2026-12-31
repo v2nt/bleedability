@@ -309,6 +309,11 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Give up a page without any text before the first attempt; the result is the same | both | `a page without text has no article` |
+| Drop a list of cards under a heading such as "Related products" after running text | default | `a list of related products after the text goes, not in compat` |
+| Drop the narrow one of two columns that fill a row of 12, when it is mostly links | default | `a narrow column of links beside the article goes, not in compat` |
+| Drop the list of sections, each under 30 characters, that a page of linked stories starts with | default | `a front page does not start with a list of its sections, not in compat` |
+| Take a block with `role="main"` or the id `main`, `content` or `main-content` for `<main>` on a page of few words | default | `the few words of a block marked as the main one go before those of the header, not in compat` |
 | Keep the opening post of a GitHub issue however short, and history lines that link a commit, a pull request or an issue | default | `a short opening post and the linked commits of an issue are kept, not in compat` |
 | Return the few words of the one `<main>` instead of those of the header | default | `the few words of main go before those of the header, not in compat` |
 | Convert `mfenced`, `menclose`, `mmultiscripts`, `munderover`, `mlabeledtr`, `merror` and `maction` | default | `math less common mathml` |

@@ -406,8 +406,10 @@ priv fn first_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>, s
 priv fn issue_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>) -> u32 {
     for i in 1..order.len() {
         let c = order[i]
-        if text[c.to_u64()] == 0 || !bleedability.arena.is_element(d, c) { continue }
-        if bleedability.arena.attr(d, c, "data-testid") == "issue-body" || bleedability.heuristics.has_any(bleedability.arena.attr(d, c, "class"), "js-comment-body") { return c }
+        if text[c.to_u64()] == 0 || d.nodes[c.to_u64()].attrs.is_empty() { continue }
+        if bleedability.arena.attr(d, c, "data-testid") == "issue-body" { return c }
+        let class: view str = bleedability.arena.attr(d, c, "class")
+        if class.contains("js-comment-body") { return c }
     }
     bleedability.types.NONE
 }
@@ -505,7 +507,8 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         if !is_no_thread(d, page, all[i].longest) { kinds.push(all[i].clone()) }
     }
     let best = kinds.len()
-    let issue = issue_post(d, order, text)
+    // Without a reply there is no thread, and most pages have none.
+    let issue = if kinds.is_empty() { bleedability.types.NONE } else { issue_post(d, order, text) }
     let least: u64 = if d.tune.keep_comments || issue != bleedability.types.NONE { 1 } else { 4 }
     for i in 0..kinds.len() {
         if kinds[i].count >= least && (best == kinds.len() || kinds[i].total > kinds[best].total) { best = i }
