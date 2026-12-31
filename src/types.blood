@@ -87,6 +87,9 @@ pub struct Doc {
     pub first_base: Vec<str> = []
     /// No attempt reached the length threshold, so Readability put the page back as it was.
     pub restored: bool = false
+    /// Indexed by node: the path to the body that the page marks for read-later services, which an
+    /// attempt keeps. Empty unless an attempt looks for the article along it (default mode only).
+    pub hint: Vec<bool> = []
 }
 
 /// Readability's three retry flags.

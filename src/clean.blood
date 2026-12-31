@@ -818,6 +818,8 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
         if held || (bleedability.arena.is_tag(d, c, "table") && d.nodes[c.to_u64()].data_table) { holds[up.to_u64()] = true }
     }
     let work: u64 = 0
+    let targets: Vec<str> = []
+    let looked = false
     let i = found.len()
     while i > 0 {
         i -= 1
@@ -825,6 +827,7 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
         if bleedability.arena.parent(d, node) == bleedability.types.NONE { continue }
         let at = node.to_u64()
         if tag == "table" && d.nodes[at].data_table { continue }
+        if tag == "div" && bleedability.score.hinted(d, node) { continue }
         if inside.get_cloned(at) ?? false { continue }
         if bleedability.heuristics.has_ancestor(d, node, "code", 3) { continue }
         if holds.get_cloned(at) ?? false { continue }
@@ -835,8 +838,62 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
                 continue
             }
         }
-        if should_remove(d, node, tag, f) { bleedability.arena.detach(mut d, node) }
+        if should_remove(d, node, tag, f) {
+            if tag == "div" && !d.tune.compat && is_linked_subheading(d, root, node, f, mut targets, mut looked) { continue }
+            bleedability.arena.detach(mut d, node)
+        }
     }
+}
+
+/// Readability pull request 1060: whether `node` is a subheading made of one link to itself, which a
+/// paragraph of `article` links to. Grabbing the article put the link in a paragraph of its own.
+/// `targets` holds the fragments that paragraphs link to, once `looked` is set.
+priv fn is_linked_subheading(d: bleedability.types.Doc, article: u32, node: u32, f: bleedability.types.Flags, mut targets: Vec<str>, mut looked: bool) -> bool {
+    let id = own(bleedability.arena.attr(d, node, "id"))
+    if id == "" || !bleedability.heuristics.has_single_tag(d, node, "p") { return false }
+    let p = bleedability.arena.first_element(d, node)
+    if !bleedability.heuristics.has_single_tag(d, p, "a") { return false }
+    let link = bleedability.arena.first_element(d, p)
+    if bleedability.arena.first_element(d, link) != bleedability.types.NONE || bleedability.arena.attr(d, link, "href") != "#${id}" { return false }
+    let text = bleedability.arena.inner_text(d, node)
+    // Readability drops a block that names an advertisement before it looks at the block's links.
+    if text == "" || text != bleedability.arena.inner_text(d, link) || is_ad_or_loading(text) { return false }
+    if bleedability.heuristics.class_weight(d, node, f) < 0.0 || bleedability.heuristics.has_ancestor(d, node, "nav", 0) { return false }
+    if !looked {
+        targets = paragraph_targets(d, article)
+        looked = true
+    }
+    index_of(targets, id) < targets.len()
+}
+
+/// The fragments that the links in running text of `article` point to. A link alone in its paragraph,
+/// or in a menu, does not count, nor does any link when a `<base>` sends fragments to another page.
+priv fn paragraph_targets(d: bleedability.types.Doc, article: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    if !d.first_base.is_empty() {
+        let page = d.page.clone()
+        let base = if page == "" { d.first_base[0].clone() } else { bleedability.url.resolve(page, d.first_base[0].clone()) }
+        if base[0..base.find("#") ?? base.len()] != page { return out }
+    }
+    for p in elements(d, article, "|p|") {
+        if bleedability.arena.first_element(d, p) == bleedability.types.NONE || bleedability.heuristics.has_ancestor(d, p, "nav", 0) { continue }
+        let prose = false
+        let c = bleedability.arena.first_child(d, p)
+        while c != bleedability.types.NONE && !prose {
+            if bleedability.arena.is_text(d, c) && bleedability.heuristics.has_letter(d.nodes[c.to_u64()].text) { prose = true }
+            c = bleedability.arena.next_sibling(d, c)
+        }
+        if !prose { continue }
+        let a = bleedability.arena.first_element(d, p)
+        while a != bleedability.types.NONE {
+            let href = own(bleedability.arena.attr(d, a, "href"))
+            if bleedability.arena.is_tag(d, a, "a") && href.len() > 1 && href.starts_with("#") && bleedability.arena.inner_text(d, a) != "" { out.push(href[1..].clone()) }
+            a = bleedability.arena.next_element(d, a)
+        }
+    }
+    // Sorted for `index_of`.
+    out.sort()
+    out
 }
 
 /// Whether `textContent.length` is below `limit`, stopping as soon as it is not.

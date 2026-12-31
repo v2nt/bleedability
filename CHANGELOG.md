@@ -15,6 +15,8 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - Default mode moves sidenotes without a checkbox out of the sentence they stand in, to a paragraph below.
 - Default mode keeps an article whose block is named `extra`, also beside a list of related cards.
 - `--compat` writes a `<pre>` that starts with a newline as Readability does.
+- Default mode looks for the article along the block that a page marks as `instapaper_body` before it lets unlikely blocks back in, so comments no longer join an article whose wrapper has `comment` in its name. Readability [pull request 1057](https://github.com/mozilla/readability/pull/1057).
+- Default mode keeps a subheading made of a link to itself when the running text of the article links to it. Readability [pull request 1060](https://github.com/mozilla/readability/pull/1060).
 - Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
 - Default mode keeps closed answers that follow their question, text laid out beside a picture, and the text that shops write about a category.
 - Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.
@@ -38,7 +40,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ### Development
 - CI retries its downloads after any connection failure.
 - GitHub Actions moved to the Node 24 releases of `checkout` (7.0.1), `setup-node` (7.2.0), `upload-artifact` (7.0.2) and `download-artifact` (8.0.2). The npm package is also tested on Node 26.
-- Test dependencies: `markdown-it` 15.2.2, `markdown-it-footnote` 4.2.0 and `marked` 18.4.5. The Markdown round trip and the scale self-test give the same results as before.
+- Test dependencies: `markdown-it` 15.3.0, `markdown-it-footnote` 4.2.0 and `marked` 18.4.5. The Markdown round trip and the scale self-test give the same results as before.
 - The mutation test lets jsdom free each closed window, so its memory stays flat over many rounds.
 - `tests/bench/deps.mjs` times the JavaScript reference tools with two locked sets of their dependencies, one set after the other, and keeps import, parsing, extraction and serialization apart. [deps.md](tests/bench/deps.md) has the results for the jsdom 31 update.
 
