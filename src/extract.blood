@@ -31,6 +31,8 @@ priv const UNHIDE: u32 = 1
 /// Without the labels for screen readers, tooltips and menus from the start.
 priv const UNLABELED: u32 = 3
 priv const NOSCRIPT: u32 = 2
+/// Without the header, footer, menus and asides that stand outside the page's `<main>`.
+priv const MAIN: u32 = 4
 
 /// The best attempt of one run of the retry loop.
 priv struct Run {
@@ -88,6 +90,7 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
         remember_page_base(mut d)
         if mode == UNHIDE { changed = unhide(mut d) }
         if mode == NOSCRIPT { changed = open_noscript(mut d) }
+        if mode == MAIN { changed = drop_frame(mut d) }
         bleedability.codeblocks.mark(mut d)
         bleedability.math.mark(mut d)
         bleedability.notes.mark(mut d)
@@ -532,6 +535,19 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             }
         }
     }
+    // On a page of few words the header can say more than the text: what `<main>` says goes first, unless it
+    // is a word or two such as "Loading...".
+    if !opts.tune.compat && r.article != bleedability.types.NONE && r.len < TINY && bleedability.heuristics.lower(src).contains("<main") {
+        let changed = false
+        let framed = load_changed(src, opts, MAIN, mut changed)
+        if changed {
+            let t = run(src, opts, MAIN, mut framed, meta.title, meta.byline, false)
+            if t.article != bleedability.types.NONE && t.len >= 15 && !shares(pieces(r.doc, r.article), pieces(t.doc, t.article)) {
+                r = t
+                primary = false
+            }
+        }
+    }
     // Where Readability finds only the headline, a scrap of streamed text (interface instructions,
     // a widget caption) is no improvement on it. Only near-empty streamed pages pay for a second run.
     if !opts.tune.compat && r.len > 0 && r.len < TINY && src.contains("S:") {
@@ -814,6 +830,32 @@ priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
         c = bleedability.arena.next_sibling(d, c)
     }
     true
+}
+
+/// Drops the header, footer, menus and asides outside the one `<main>` of a page. Returns whether there were any.
+priv fn drop_frame(mut d: bleedability.types.Doc) -> bool {
+    let mains: u64 = 0
+    for i in 0..d.nodes.len() {
+        if bleedability.arena.is_tag(d, i.to_u32(), "main") { mains += 1 }
+    }
+    if mains != 1 { return false }
+    let changed = false
+    let n: u32 = 0
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, n, "main") {
+            n = bleedability.arena.next_skip(d, 0, n)
+            continue
+        }
+        if bleedability.arena.is_any(d, n, "|header|footer|nav|aside|") {
+            let next = bleedability.arena.next_skip(d, 0, n)
+            bleedability.arena.detach(mut d, n)
+            changed = true
+            n = next
+            continue
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    changed
 }
 
 /// Reveals hidden elements, except dialogs, and drops the menus. Returns whether there were any.

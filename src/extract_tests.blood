@@ -1812,3 +1812,26 @@ test "the notice of a consent service is not taken for the article of a short pa
     assert !got.contains("We use cookies")
     assert run_at(page, "https://site.example/a", true).text.contains("We use cookies")
 }
+
+test "a short opening post and the linked commits of an issue are kept, not in compat" {
+    let long = "I can reproduce this on the latest release, with the default settings, and the log says that the socket was closed before the reply was read, which looks wrong to me."
+    let replies = ""
+    for i in 1..5 { replies = "$replies<div class=\"js-timeline-item\"><div class=\"timeline-comment\"><h3><a class=\"author\" href=\"/u$i\">user$i</a> commented</h3><div class=\"comment-body js-comment-body\"><p>$long</p></div></div></div>" }
+    let event = "<div class=\"js-timeline-item\"><div class=\"TimelineItem\"><div class=\"TimelineItem-body\"><a class=\"author\" href=\"/dev\">dev</a> added a commit that referenced this issue <a href=\"/o/r/commit/abc1234\">Fix the socket race</a></div></div></div>"
+    let first = "<div class=\"js-timeline-item\"><div class=\"timeline-comment\"><h3><a class=\"author\" href=\"/u0\">user0</a> commented</h3><div class=\"comment-body js-comment-body\"><p>Crash.</p></div></div></div>"
+    let page = "<html><body><main><h1>Socket closed early</h1><div class=\"js-discussion\">$first$replies$event</div></main></body></html>"
+    let got = run_at(page, "https://github.com/o/r/issues/12", false).text
+    assert got.contains("Crash.")
+    assert got.contains("Fix the socket race")
+    assert !run_at(page, "https://github.com/o/r/issues/12", true).text.contains("Fix the socket race")
+}
+
+test "the few words of main go before those of the header, not in compat" {
+    let page = "<html><body><header><div class=\"top\"><p>Welcome to the shop of the town, open daily.</p></div></header><main><h1>Closed</h1><p>We are closed today.</p></main></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("We are closed today.")
+    assert !got.contains("Welcome to the shop")
+    assert run_at(page, "https://site.example/a", true).text.contains("Welcome to the shop")
+    let waiting = page.replace("<h1>Closed</h1><p>We are closed today.</p>", "<p>Loading...</p>")
+    assert run_at(waiting, "https://site.example/a", false).text.contains("Welcome to the shop")
+}
