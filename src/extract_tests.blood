@@ -2076,6 +2076,17 @@ test "the second copy of a block goes, not in compat" {
     assert run_at(quoted, "https://site.example/a", false).text.split("The workshop opens at nine").len() == 4
 }
 
+test "a small element with the class d-none is hidden, not in compat" {
+    let page = "<html><body><article><span class=\"d-none\">MARK-A</span>${filler("text", 6)}<div class=\"note d-none\">MARK-B</div><p class=\"d-none d-md-block\">Shown on wide screens only.</p><p class=\"d-none md:d-block\">Shown on them as well.</p><p class=\"d-nonesuch\">Another class altogether.</p>${filler("rest", 3)}</article></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert !text.contains("MARK-A") && !text.contains("MARK-B")
+    assert text.contains("wide screens only") && text.contains("on them as well") && text.contains("Another class altogether")
+    assert run_at(page, "https://site.example/a", true).text.contains("MARK-B")
+    // A script opens a longer one.
+    let panel = page.replace("MARK-B", filler("panel", 6))
+    assert run_at(panel, "https://site.example/a", false).text.len() > text.len() + 500
+}
+
 test "a front page does not start with a list of its sections, not in compat" {
     let stories = ""
     for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }

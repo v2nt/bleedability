@@ -298,7 +298,36 @@ priv fn unfold_plain_sidenotes(mut d: bleedability.types.Doc) {
     }
 }
 
-pub fn mark(mut d: bleedability.types.Doc) {
+/// `d-none` is how Bootstrap and Stacks write `display: none`. With another `d-` class, such as `d-md-block`
+/// or `md:d-block`, the element is shown on some screens.
+priv fn class_hides(classes: view str) -> bool {
+    if !classes.contains("d-none") { return false }
+    let hides = false
+    for w in classes.split_whitespace() {
+        if w == "d-none" {
+            hides = true
+        } else if w.starts_with("d-") || w.contains(":d-") {
+            return false
+        }
+    }
+    hides
+}
+
+/// Whether `n` holds little. More than that behind a class is a panel that a script opens.
+priv fn is_small(d: bleedability.types.Doc, n: u32) -> bool {
+    let text: u64 = 0
+    let c = n
+    for _ in 0..60 {
+        c = bleedability.arena.next_in(d, n, c)
+        if c == bleedability.types.NONE { return true }
+        if bleedability.arena.is_text(d, c) { text += d.nodes[c.to_u64()].text.trim().len() }
+        if text > 500 { return false }
+    }
+    false
+}
+
+/// Also gives `hidden` to the small elements that a class hides, if `hide`.
+pub fn mark(mut d: bleedability.types.Doc, hide: bool) {
     unfold_sidenotes(mut d)
     unfold_plain_sidenotes(mut d)
     let links: Vec<u32> = []
@@ -308,12 +337,12 @@ pub fn mark(mut d: bleedability.types.Doc) {
         if !bleedability.arena.is_element(d, n) { continue }
         let item = bleedability.arena.is_tag(d, n, "li")
         if !item && d.nodes[i].attrs.is_empty() { continue }
-        if has_prefix(d, n, "data-note-") {
-            for name in [REF, DEF, BACK] {
+        if hide && class_hides(bleedability.arena.attr(d, n, "class")) && is_small(d, n) { bleedability.arena.set_attr(mut d, n, "hidden", "") }
+        if has_prefix(d, n, "data-") {
+            for name in [REF, DEF, BACK, TASK] {
                 if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
             }
         }
-        if bleedability.arena.has_attr(d, n, TASK) { bleedability.arena.remove_attr(mut d, n, TASK) }
         if item {
             let state = task(d, n)
             if !state.is_empty() { bleedability.arena.set_attr(mut d, n, TASK, state) }

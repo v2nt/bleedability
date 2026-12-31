@@ -82,7 +82,7 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
         d.page = page[0..page.find("#") ?? page.len()].clone()
     }
     if !opts.tune.compat {
-        if src.contains("S:") { splice_streamed(mut d) }
+        splice_streamed(mut d)
         flatten_shadow(mut d)
     }
     if !opts.url.is_empty() { d.base = base_of(d, opts.url) }
@@ -93,7 +93,8 @@ priv fn load_changed(src: str, opts: bleedability.types.Options, mode: u32, mut 
         if mode == MAIN { changed = drop_frame(mut d) }
         bleedability.codeblocks.mark(mut d)
         bleedability.math.mark(mut d)
-        bleedability.notes.mark(mut d)
+        // The search is for `d-none`, without the letter that every page is full of: it is quicker so.
+        bleedability.notes.mark(mut d, mode != UNHIDE && src.contains("-none"))
     }
     d
 }
@@ -1097,7 +1098,7 @@ priv const ARTICLE: u64 = 3000
 /// A cheap first look, which every page pays for: the length of the text from the start of the main block on,
 /// which is at least `listed_len`, or 0 if the block has long passages.
 priv fn main_bound(src: str, d: bleedability.types.Doc) -> u64 {
-    let tagged = src.contains("<main")
+    let tagged = bleedability.arena.may_hold(d, "main") && src.contains("<main")
     let marked = tagged || src.contains("role=\"main\"")
     if !marked { return 0 }
     let from: u64 = 0
