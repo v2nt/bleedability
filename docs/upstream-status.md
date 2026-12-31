@@ -311,6 +311,10 @@ Listed: every issue, and every pull request that was open or closed without merg
 | --- | --- | --- |
 | Give up a page without any text before the first attempt; the result is the same | both | `a page without text has no article` |
 | Drop a list of cards under a heading such as "Related products" after running text | default | `a list of related products after the text goes, not in compat`, `a list of related articles goes in other languages too, not in compat` |
+| Drop a related list whose heading stands in a wrapper of its own | default | `a related list goes when its heading stands in a wrapper of its own, not in compat` |
+| Drop a short box about the author, unless it is most of the page | default | `a box about the writer goes unless the page is about the writer, not in compat` |
+| Drop the counts beside a forum post and the prompt to log in | default | `a forum post loses the counts of its writer and the prompt to log in, not in compat` |
+| Do not take a sentence about the author, or badge counts after the name, as the byline | default | `a sentence about the writer is not the byline, and counts do not follow a name, not in compat` |
 | Drop the narrow one of two columns that fill a row of 12, when it is mostly links | default | `a narrow column of links beside the article goes, not in compat` |
 | Drop the list of sections, each under 30 characters, that a page of linked stories starts with | default | `a front page does not start with a list of its sections, not in compat` |
 | Take a block with `role="main"` or the id `main`, `content` or `main-content` for `<main>` on a page of few words | default | `the few words of a block marked as the main one go before those of the header, not in compat` |

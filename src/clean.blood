@@ -929,7 +929,9 @@ priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|m
 /// Marks of page furniture besides "widget", which alone says little.
 priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|recommend|newsletter|subscri|social|popup|nav"
 /// Names of page controls and notices.
-priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb"
+priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|bottom-notice|guestteaser|topicpostarea"
+/// Names of a box about the writer, which stands beside the story.
+priv const BIO_NAMES: str = "author-bio|author_bio|authorbio|author-box|author_box|authorbox|about-author|about-the-author"
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
 priv const SMALL: u64 = 64
 
@@ -1298,13 +1300,21 @@ priv fn drop_orphan_labels(mut d: bleedability.types.Doc, article: u32) {
 /// A short block whose class or id names a control or notice of the page, not of the story.
 priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
     for n in elements(d, article, "|div|section|aside|ul|ol|p|nav|form|") {
-        if bleedability.arena.parent(d, n) == bleedability.types.NONE || !bleedability.heuristics.has_any(label_of(d, n), FURNITURE_NAMES) { continue }
+        if bleedability.arena.parent(d, n) == bleedability.types.NONE { continue }
+        let label = label_of(d, n)
+        // On a page about the writer the box is the story.
+        if label.contains("author") && bleedability.heuristics.has_any(label, BIO_NAMES) && text_shorter_than(d, n, 1500) && !is_most_of(d, article, n, 1000000) {
+            bleedability.arena.detach(mut d, n)
+            continue
+        }
+        if !bleedability.heuristics.has_any(label, FURNITURE_NAMES) { continue }
         if text_shorter_than(d, n, 400) && !bleedability.heuristics.has_ancestor(d, n, "table", 0) { bleedability.arena.detach(mut d, n) }
     }
 }
 
 /// Headings of a list of other pages, whole and in lower case.
-priv const RELATED: str = "|related products|related posts|related articles|related stories|related items|recommended products|you may also like|you might also like|customers also bought|more stories|"
+/// "Latest news" and "Recent posts" are not among them: on a front page they are what it is about.
+priv const RELATED: str = "|related products|related posts|related articles|related stories|related items|recommended products|you may also like|you might also like|customers also bought|more stories|similar threads|similar questions|similar products|related content|related topics|related questions|related reading|related news|related threads|explore related questions|also in the news|read next|read more stories|you may also be interested in|you might be interested in|frequently bought together|frequently purchased with|customers also viewed|recently viewed|more like this|"
 
 /// The same in other languages. Only ASCII letters are lowered, so a first letter outside ASCII stands in both cases.
 priv const RELATED_ABROAD: str = "|ähnliche artikel|Ähnliche artikel|ähnliche produkte|Ähnliche produkte|ähnliche beiträge|Ähnliche beiträge|verwandte artikel|verwandte themen|weitere artikel|das könnte sie auch interessieren|das könnte dich auch interessieren|articles similaires|articles liés|produits similaires|sur le même sujet|vous aimerez aussi|artículos relacionados|noticias relacionadas|entradas relacionadas|productos relacionados|también te puede interesar|artigos relacionados|notícias relacionadas|posts relacionados|produtos relacionados|você também pode gostar|articoli correlati|prodotti correlati|potrebbe interessarti anche|gerelateerde artikelen|gerelateerde berichten|gerelateerde producten|podobne artykuły|powiązane artykuły|podobne produkty|relaterade artiklar|relaterade produkter|похожие статьи|Похожие статьи|читайте также|Читайте также|関連記事|関連商品|相关文章|相关阅读|相關文章|관련 기사|관련 글|"
@@ -1325,15 +1335,22 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
     let tried: u64 = 0
     for h in headings {
         if bleedability.arena.parent(d, h) == bleedability.types.NONE { continue }
+        // A heading may stand alone in a wrapper, with the cards after that.
+        let top = h
+        let up: u64 = 0
+        while up < 2 && bleedability.arena.next_element(d, top) == bleedability.types.NONE && bleedability.arena.prev_element(d, top) == bleedability.types.NONE && bleedability.arena.is_any(d, bleedability.arena.parent(d, top), "|div|header|p|") && bleedability.arena.parent(d, top) != article {
+            top = bleedability.arena.parent(d, top)
+            up += 1
+        }
         // Most headings lead into a paragraph, which is no list of cards: that is cheaper to see than what they say.
-        let next = bleedability.arena.next_element(d, h)
+        let next = bleedability.arena.next_element(d, top)
         if next == bleedability.types.NONE || bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") || !text_shorter_than(d, h, 60) { continue }
         let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim()).replace(":", "")
         if said.contains("|") || (!RELATED.contains("|$said|") && !RELATED_ABROAD.contains("|$said|")) { continue }
         tried += 1
         if tried > 8 { return }
         // Up to the next heading, or the first block that links nowhere.
-        let block: Vec<u32> = [h]
+        let block: Vec<u32> = [top]
         let links: u64 = 0
         let len: u64 = 0
         let c = next
