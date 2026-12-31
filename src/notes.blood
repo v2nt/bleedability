@@ -274,10 +274,10 @@ priv fn sentence_host(d: bleedability.types.Doc, n: u32) -> u32 {
 /// style sheet numbers them on the page, if anything does, so they get no number here.
 priv fn unfold_plain_sidenotes(mut d: bleedability.types.Doc) {
     let found: Vec<u32> = []
-    for i in 0..d.nodes.len() {
-        let n = i.to_u32()
-        if !bleedability.arena.is_any(d, n, "|span|small|") { continue }
-        if any_word(bleedability.arena.attr(d, n, "class"), "|sidenote|side-note|marginnote|margin-note|") { found.push(n) }
+    for n in bleedability.arena.by_tags(d, 0, "|span|small|") {
+        if d.nodes[n.to_u64()].attrs.is_empty() { continue }
+        let class: view str = bleedability.arena.attr(d, n, "class")
+        if class.contains("note") && any_word(bleedability.arena.attr(d, n, "class"), "|sidenote|side-note|marginnote|margin-note|") { found.push(n) }
     }
     let last = bleedability.types.NONE
     let below = bleedability.types.NONE

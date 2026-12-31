@@ -305,6 +305,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Give up a page without any text before the first attempt; the result is the same | both | `a page without text has no article` |
 | Drop a list of cards under a heading such as "Related products" after running text | default | `a list of related products after the text goes, not in compat` |
 | Drop the narrow one of two columns that fill a row of 12, when it is mostly links | default | `a narrow column of links beside the article goes, not in compat` |
 | Drop the list of sections, each under 30 characters, that a page of linked stories starts with | default | `a front page does not start with a list of its sections, not in compat` |

@@ -310,11 +310,14 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best_article = bleedability.types.NONE
     let best_len: u64 = 0
     let best_enough = false
+    // An attempt counts only when it finds text, so a page without any needs none.
+    let barren = most_text(d, 1) == 0 && (opts.tune.compat || !may_gain_text(d))
     let remarks = bleedability.types.NONE
     let threaded = false
     // Readability restores only body's children between attempts, so an `html` or `body` it removed stays away.
     let gone = bleedability.types.NONE
     loop (attempt: u64 = 0) {
+        if barren { break }
         // Each attempt takes the signature out of the text, also when an earlier one read it.
         let root = bleedability.arena.first_element(d, 0)
         let page = bleedability.score.body_of(d)
@@ -564,7 +567,8 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         let strict = opts.clone()
         strict.tune.compat = true
         strict.tune.keep_comments = false
-        let t = run(src, strict, PLAIN, mut load(src, strict, PLAIN), meta.title, meta.byline, false)
+        let page = load(src, strict, PLAIN)
+        let t = if most_text(page, TINY) < TINY { Run { doc: bleedability.arena.new_doc(), article: bleedability.types.NONE, remarks: bleedability.types.NONE, threaded: false, len: 0, dir: "", byline: "", limits: 0, leads: Leads {} } } else { run(src, strict, PLAIN, mut page, meta.title, meta.byline, false) }
         if t.len >= TINY && bleedability.heuristics.link_density(t.doc, t.article) < 0.4 {
             r = t
             primary = false
@@ -1150,6 +1154,25 @@ pub fn readerable(src: str, opts: bleedability.types.Options, min_content_length
     let yes = bleedability.readerable.is_probably_readerable(d, min_content_length, min_score)
     if !yes && !opts.tune.compat && is_near_empty(d) { yes = fallback_readerable(src, opts, min_content_length, min_score) }
     bleedability.extract.Check { yes, limits: d.limits }
+}
+
+/// At least the length of any text that can be found in `d`, blanks between two pieces included; counted up to `most`.
+priv fn most_text(d: bleedability.types.Doc, most: u64) -> u64 {
+    let len: u64 = 0
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if bleedability.arena.is_text(d, n) && !bleedability.heuristics.is_whitespace(d, n) { len += d.nodes[i].text.len() + 1 }
+        if len >= most { return len }
+    }
+    len
+}
+
+/// Whether default mode can write text that is not in the page: the name of a picture, or a link to an embed.
+priv fn may_gain_text(d: bleedability.types.Doc) -> bool {
+    for i in 0..d.nodes.len() {
+        if bleedability.arena.is_any(d, i.to_u32(), "|img|image|iframe|embed|object|video|audio|math|svg|") { return true }
+    }
+    false
 }
 
 /// Whether the page shows so little text that `extract` is certain to try its fallbacks.

@@ -5,6 +5,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- A page without any text is given up at once, instead of after every attempt: 10 MiB of empty `<p>` takes about 1 second instead of 20.
 - Default mode drops a list of cards under a heading such as "Related products" or "You may also like" that follows the text.
 - Default mode drops a narrow column of links that was joined to the article, such as `content-3` beside `content-9`.
 - Default mode no longer starts a front page with the list of the site's sections.

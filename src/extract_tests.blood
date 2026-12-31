@@ -1880,3 +1880,10 @@ test "the few words of a block marked as the main one go before those of the hea
         assert run_at(page, "https://site.example/a", true).text.contains("Welcome to the shop")
     }
 }
+
+test "a page without text has no article" {
+    for compat in [false, true] {
+        assert run_at("<html><head><title>T</title></head><body><p><p> <div></div></body></html>", "https://site.example/a", compat).text == ""
+        assert run_at("<p><p><p>word<p>", "https://site.example/a", compat).text.contains("word")
+    }
+}
