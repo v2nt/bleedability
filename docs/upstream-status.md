@@ -305,6 +305,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Move sidenotes and margin notes marked up as in Tufte CSS below their paragraph, numbered ones as footnotes | default | `notes in the margin become notes below their paragraph, not in compat` |
 | On a page whose address, host or schema.org type marks it as a discussion, keep the opening post and the replies even when the post reads like an article, and keep comments written inside forms | default | `a thread whose opening post is an article keeps its replies`, `comments written inside forms are kept on a discussion page` |
 | Keep the closed parts of accordions and tabs, but not hidden menus, dialogs or transcripts | default | `the closed parts of an accordion and of tabs are kept, menus and dialogs are not, not in compat` |
 | Keep Elementor's heading and text blocks at any length, although their names contain `widget` | default | `short texts and headings in Elementor blocks of their own are kept, not in compat` |

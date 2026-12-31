@@ -200,7 +200,60 @@ pub fn has_prefix(d: bleedability.types.Doc, n: u32, start: str) -> bool {
     false
 }
 
+/// Notes in the margin, as Tufte CSS writes them: a `<label>` for the number, a checkbox that opens the note on a
+/// small screen, and the note in a `<span>`, all within the sentence. A numbered one becomes a link to a paragraph
+/// below its own, as other footnotes are, and one without a number just becomes that paragraph.
+priv fn unfold_sidenotes(mut d: bleedability.types.Doc) {
+    let labels: Vec<u32> = []
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if bleedability.arena.is_tag(d, n, "label") && any_word(bleedability.arena.attr(d, n, "class"), "|margin-toggle|") { labels.push(n) }
+    }
+    let number: u64 = 0
+    let last = bleedability.types.NONE
+    let below = bleedability.types.NONE
+    for sign in labels {
+        let box = bleedability.arena.next_element(d, sign)
+        if box == bleedability.types.NONE || !bleedability.arena.is_tag(d, box, "input") { continue }
+        let note = bleedability.arena.next_element(d, box)
+        if note == bleedability.types.NONE || !bleedability.arena.is_tag(d, note, "span") { continue }
+        if !any_word(bleedability.arena.attr(d, note, "class"), "|sidenote|marginnote|") { continue }
+        let host = bleedability.arena.parent(d, sign)
+        for _ in 0..CLIMB {
+            if host == bleedability.types.NONE || bleedability.arena.is_tag(d, host, "p") { break }
+            host = bleedability.arena.parent(d, host)
+        }
+        if host == bleedability.types.NONE || !bleedability.arena.is_tag(d, host, "p") { continue }
+        let holder = bleedability.arena.parent(d, host)
+        if holder == bleedability.types.NONE { continue }
+        if host != last {
+            last = host
+            below = bleedability.arena.next_sibling(d, host)
+        }
+        let text = bleedability.arena.new_element(mut d, "p")
+        bleedability.arena.move_children(mut d, note, text)
+        bleedability.arena.insert_before(mut d, holder, text, below)
+        if any_word(bleedability.arena.attr(d, sign, "class"), "|sidenote-number|") {
+            number += 1
+            let id = "margin-sidenote-${number}"
+            bleedability.arena.set_attr(mut d, text, "id", id)
+            let link = bleedability.arena.new_element(mut d, "a")
+            bleedability.arena.set_attr(mut d, link, "href", "#$id")
+            let digits = bleedability.arena.new_text(mut d, "${number}")
+            bleedability.arena.append(mut d, link, digits)
+            let raised = bleedability.arena.new_element(mut d, "sup")
+            bleedability.arena.append(mut d, raised, link)
+            bleedability.arena.replace(mut d, sign, raised)
+        } else {
+            bleedability.arena.detach(mut d, sign)
+        }
+        bleedability.arena.detach(mut d, box)
+        bleedability.arena.detach(mut d, note)
+    }
+}
+
 pub fn mark(mut d: bleedability.types.Doc) {
+    unfold_sidenotes(mut d)
     let links: Vec<u32> = []
     let page = ""
     for i in 0..d.nodes.len() {

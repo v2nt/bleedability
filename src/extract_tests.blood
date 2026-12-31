@@ -1622,3 +1622,16 @@ test "short texts and headings in Elementor blocks of their own are kept, not in
     for i in 0..4 { assert text.contains("Section$i") && text.contains("Step $i") }
     assert !run_at(page, "https://site.example/a", true).text.contains("Section3")
 }
+
+test "notes in the margin become notes below their paragraph, not in compat" {
+    let toggle = "class=\"margin-toggle"
+    let first = "${filler("opening", 4)}<p>The claim<label for=\"sn\" $toggle sidenote-number\"></label><input type=\"checkbox\" id=\"sn\" $toggle\"/><span class=\"sidenote\">Numbered note.</span> goes on.</p>"
+    let second = "${filler("closing", 4)}<p>The aside<label for=\"mn\" $toggle\">&#8853;</label><input type=\"checkbox\" id=\"mn\" $toggle\"/><span class=\"marginnote\">Plain note.</span> goes on.</p>"
+    let page = "<html><body><article>$first$second</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).markdown
+    assert got.contains("The claim[^1] goes on.")
+    assert got.contains("[^1]: Numbered note.")
+    assert got.contains("The aside goes on.")
+    assert got.contains("Plain note.")
+    assert run_at(page, "https://site.example/a", true).text.contains("Plain note. goes on.")
+}
