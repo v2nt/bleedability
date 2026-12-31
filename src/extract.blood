@@ -497,6 +497,8 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         if !out.image.is_empty() { break }
     }
     let wanted = !opts.tune.compat && opts.keep_images && may_have_lead(src)
+    // A page with a publication time is an article.
+    let most_listed = if opts.tune.compat || !meta.published_time.is_empty() { 0 } else { main_bound(src, d) }
     let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline, wanted)
     if !opts.tune.compat && opts.tune.keep_comments {
         // Comments are an addition: they never cost a part of the article.
@@ -561,6 +563,21 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             let t = run(src, opts, MAIN, mut framed, meta.title, meta.byline, false)
             if t.article != bleedability.types.NONE && t.len >= 15 && !shares(pieces(r.doc, r.article), pieces(t.doc, t.article)) {
                 r = t
+                primary = false
+            }
+        }
+    }
+    // A page of products, stories or papers has no article: a small part of its main block is not its text, unless it is long already.
+    if most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3 {
+        let whole = load(src, opts, PLAIN)
+        let listed = listed_len(whole)
+        prepare(mut whole, PLAIN)
+        let block = main_block(whole)
+        if listed >= TINY && r.len * 10 < listed * 3 && block != bleedability.types.NONE && !covers_items(whole, block, r) {
+            let article = whole_block(mut whole, block, meta.title)
+            let len = bleedability.heuristics.inner_len(whole, article)
+            if len > 2 * r.len {
+                r = Run { doc: move whole, article, remarks: bleedability.types.NONE, threaded: false, len, dir: r.dir.clone(), byline: r.byline.clone(), limits: r.limits, leads: Leads {} }
                 primary = false
             }
         }
@@ -848,6 +865,165 @@ priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
         c = bleedability.arena.next_sibling(d, c)
     }
     true
+}
+
+/// Elements of a main block that are not what the page lists.
+priv const ASIDE: str = "|nav|footer|form|button|select|aside|svg|iframe|script|style|noscript|template|dialog|"
+
+/// The only `<main>` of a page, or else the only block with that role.
+priv fn main_block(d: bleedability.types.Doc) -> u32 {
+    let n = main_of(d)
+    if n == bleedability.types.NONE { return n }
+    if bleedability.arena.is_tag(d, n, "main") || bleedability.arena.attr(d, n, "role") == "main" { n } else { bleedability.types.NONE }
+}
+
+/// Whether `n` is a part of a main block that a list of the page's items leaves out.
+priv fn is_beside(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_any(d, n, ASIDE) || bleedability.arena.attr(d, n, "role") == "navigation" || !bleedability.heuristics.is_visible(d, n)
+}
+
+/// So much running text is an article, whatever else the page lists.
+priv const ARTICLE: u64 = 3000
+
+/// A cheap first look, which every page pays for: the length of the text from the start of the main block on,
+/// which is at least `listed_len`, or 0 if the block has long passages.
+priv fn main_bound(src: str, d: bleedability.types.Doc) -> u64 {
+    let tagged = src.contains("<main")
+    if !tagged && !src.contains("role=\"main\"") { return 0 }
+    let from: u64 = 0
+    while from < d.nodes.len() {
+        let n = from.to_u32()
+        if if tagged { bleedability.arena.is_tag(d, n, "main") } else { bleedability.arena.attr(d, n, "role") == "main" } { break }
+        from += 1
+    }
+    let len: u64 = 0
+    let prose: u64 = 0
+    for i in from..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_text(d, n) { continue }
+        let size = d.nodes[i].text.len()
+        if size < 40 {
+            if !bleedability.heuristics.is_whitespace(d, n) { len += size + 1 }
+            continue
+        }
+        let up = bleedability.arena.parent(d, n)
+        if bleedability.arena.is_any(d, up, "|script|style|noscript|template|") || bleedability.heuristics.is_whitespace(d, n) { continue }
+        len += size + 1
+        // Text beside a link or an emphasis is a part of a passage, however short.
+        let part = size >= 160 || d.nodes[i].prev != bleedability.types.NONE || bleedability.arena.next_sibling(d, n) != bleedability.types.NONE
+        if part && bleedability.arena.is_tag(d, up, "p") { prose += size }
+        if prose >= ARTICLE { return 0 }
+    }
+    if prose * 10 >= len { 0 } else { len }
+}
+
+/// The length of the text in the main block of a page without running text, 0 for any other page.
+priv fn listed_len(d: bleedability.types.Doc) -> u64 {
+    let block = main_block(d)
+    if block == bleedability.types.NONE { return 0 }
+    let len: u64 = 0
+    let n = bleedability.arena.next_in(d, block, block)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && is_beside(d, n) {
+            n = bleedability.arena.next_skip(d, block, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) && !bleedability.heuristics.is_whitespace(d, n) {
+            len += bleedability.arena.js_len(bleedability.score.js_trim(d.nodes[n.to_u64()].text)) + 1
+        }
+        n = bleedability.arena.next_in(d, block, n)
+    }
+    // A short paragraph that stands alone describes an item.
+    let prose: u64 = 0
+    let p = bleedability.arena.next_in(d, block, block)
+    while p != bleedability.types.NONE {
+        if !bleedability.arena.is_tag(d, p, "p") {
+            p = bleedability.arena.next_in(d, block, p)
+            continue
+        }
+        let size = bleedability.heuristics.inner_len(d, p)
+        if (size >= 160 || (size >= 80 && follows_text(d, p))) && bleedability.heuristics.link_density(d, p) < 0.2 { prose += size }
+        p = bleedability.arena.next_skip(d, block, p)
+    }
+    if prose * 10 >= len { 0 } else { len }
+}
+
+/// Whether another paragraph stands right before or after `p`.
+priv fn follows_text(d: bleedability.types.Doc, p: u32) -> bool {
+    let next = bleedability.arena.next_element(d, p)
+    if next != bleedability.types.NONE && bleedability.arena.is_tag(d, next, "p") { return true }
+    let before = bleedability.arena.prev_element(d, p)
+    before != bleedability.types.NONE && bleedability.arena.is_tag(d, before, "p")
+}
+
+/// Whether the article of `r` has text from most items of the longest list in `block`.
+priv fn covers_items(d: bleedability.types.Doc, block: u32, r: Run) -> bool {
+    // The length of the text below each element, and how many of its children say something.
+    let order: Vec<u32> = []
+    let len: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let filled: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let n = block
+    while n != bleedability.types.NONE {
+        if n != block && bleedability.arena.is_element(d, n) && is_beside(d, n) {
+            n = bleedability.arena.next_skip(d, block, n)
+            continue
+        }
+        if bleedability.arena.is_text(d, n) { len[n.to_u64()] = bleedability.score.js_trim(d.nodes[n.to_u64()].text).len() }
+        order.push(n)
+        n = bleedability.arena.next_in(d, block, n)
+    }
+    let list = bleedability.types.NONE
+    let most: u64 = 4
+    let left = order.len()
+    while left > 0 {
+        left -= 1
+        let at = order[left]
+        let k = at.to_u64()
+        if filled[k] > most {
+            most = filled[k]
+            list = at
+        }
+        if at == block { continue }
+        let up = bleedability.arena.parent(d, at).to_u64()
+        len[up] += len[k]
+        if len[k] > 40 && bleedability.arena.is_element(d, at) { filled[up] += 1 }
+    }
+    if list == bleedability.types.NONE { return false }
+    let found = pieces(r.doc, r.article)
+    let items: u64 = 0
+    let kept: u64 = 0
+    let c = bleedability.arena.first_element(d, list)
+    while c != bleedability.types.NONE && items < 40 {
+        let some = pieces(d, c)
+        if !some.is_empty() {
+            items += 1
+            if shares(found, some) { kept += 1 }
+        }
+        c = bleedability.arena.next_element(d, c)
+    }
+    items >= 3 && kept * 2 > items
+}
+
+/// Makes what `block` holds the article of a page, and returns that.
+priv fn whole_block(mut d: bleedability.types.Doc, block: u32, title: str) -> u32 {
+    let n = bleedability.arena.next_in(d, block, block)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && is_beside(d, n) {
+            let next = bleedability.arena.next_skip(d, block, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+            continue
+        }
+        n = bleedability.arena.next_in(d, block, n)
+    }
+    let article = bleedability.arena.new_element(mut d, "div")
+    let page = bleedability.arena.new_element(mut d, "div")
+    bleedability.arena.set_attr(mut d, page, "id", "readability-page-1")
+    bleedability.arena.set_attr(mut d, page, "class", "page")
+    bleedability.arena.move_children(mut d, block, page)
+    bleedability.arena.append(mut d, article, page)
+    bleedability.clean.prep_article(mut d, article, bleedability.types.Flags { strip_unlikely: false, weight_classes: false, clean_conditionally: false }, title)
+    article
 }
 
 /// The one block of a page that is marked as its main one: by tag, else by role, else by id. NONE if there are more.
