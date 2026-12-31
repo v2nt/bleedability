@@ -1267,7 +1267,10 @@ priv fn count_links(d: bleedability.types.Doc, n: u32, most: u64) -> u64 {
 priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings: Vec<u32>) {
     let tried: u64 = 0
     for h in headings {
-        if bleedability.arena.parent(d, h) == bleedability.types.NONE || !text_shorter_than(d, h, 60) { continue }
+        if bleedability.arena.parent(d, h) == bleedability.types.NONE { continue }
+        // Most headings lead into a paragraph, which is no list of cards: that is cheaper to see than what they say.
+        let next = bleedability.arena.next_element(d, h)
+        if next == bleedability.types.NONE || bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") || !text_shorter_than(d, h, 60) { continue }
         let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim()).replace(":", "")
         if said.contains("|") || (!RELATED.contains("|$said|") && !RELATED_ABROAD.contains("|$said|")) { continue }
         tried += 1
@@ -1276,7 +1279,7 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
         let block: Vec<u32> = [h]
         let links: u64 = 0
         let len: u64 = 0
-        let c = bleedability.arena.next_element(d, h)
+        let c = next
         while c != bleedability.types.NONE && !bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") {
             let held = count_links(d, c, 1000)
             if held == 0 && !bleedability.heuristics.is_blank_tree(d, c) { break }
