@@ -919,6 +919,11 @@ priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
             at = bleedability.arena.next_skip(d, n, at)
             continue
         }
+        // Stack Exchange puts reputation and badge counts after the name.
+        if at != n && bleedability.arena.is_element(d, at) && bleedability.arena.attr(d, at, "class").contains("-flair") {
+            at = bleedability.arena.next_skip(d, n, at)
+            continue
+        }
         // A list after the name is a menu: "View Profile", "Email", "RSS".
         if at != n && (bleedability.arena.is_tag(d, at, "ul") || bleedability.arena.is_tag(d, at, "ol")) && !is_byline_stub(one_line(out.to_str() ?? "")) {
             at = bleedability.arena.next_skip(d, n, at)
@@ -933,8 +938,19 @@ priv fn clean_byline(d: bleedability.types.Doc, n: u32) -> str {
     let text = one_line(out.to_str() ?? "")
     // Only "By" or "Published on" is left: the date was the content, so keep it.
     if is_byline_stub(text) { text = one_line(bleedability.arena.text_content(d, n)) }
-    if bleedability.arena.js_len(text) >= 100 { return "" }
+    if bleedability.arena.js_len(text) >= 100 || is_sentence(text) { return "" }
     text
+}
+
+/// Whether `text` is a sentence about the writer, such as a short biography, and not a line that names them.
+priv fn is_sentence(text: str) -> bool {
+    if !text.ends_with(".") { return false }
+    let words = bleedability.heuristics.lower(text).split(" ")
+    if words.len() < 8 { return false }
+    for w in words {
+        if w == "by" { return false }
+    }
+    true
 }
 
 /// Whether `text` has no word besides those that introduce a name or a date.

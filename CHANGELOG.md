@@ -5,6 +5,10 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode drops related lists whose heading stands in a wrapper of its own, and knows more English headings, such as "Similar threads" and "Read next".
+- Default mode drops a short box about the author, such as `author-bio`, unless it is most of the page.
+- Default mode drops the join date and message counts beside a forum post, and Stack Exchange's prompt to log in.
+- Default mode no longer takes a sentence about the author as the byline, which also removed it from the text, and leaves Stack Exchange's reputation and badge counts out of the byline.
 - A page without any text is given up at once, instead of after every attempt: 10 MiB of empty `<p>` takes about 1 second instead of 20.
 - Default mode drops a list of cards under a heading such as "Related products" or "You may also like" that follows the text, also under the common headings of twelve other languages.
 - Default mode drops a narrow column of links that was joined to the article, such as `content-3` beside `content-9`.

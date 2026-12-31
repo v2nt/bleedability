@@ -72,4 +72,8 @@ Development, 1,497 pages. These scores are not evidence for unseen pages: the ne
 | precision | | 0.8092 | 0.818 | 0.8240 | 0.8318 | 0.8528 | 0.8365 |
 | recall | | 0.8053 | 0.852 | 0.9170 | 0.8043 | 0.8963 | 0.8538 |
 
+On 2026-12-31, after more rules for related lists, author boxes and forum counts, default scored 0.8439 on the development pages (precision 0.8250, recall 0.9172). The held-out pages were not scored again.
+
+Text output writes `[image: description]` for a picture, and the marked text has no such lines. With `--no-images`, the same build scored 0.8603 (precision 0.8544, recall 0.9128). The tables keep the scores of plain default output.
+
 rs-trafilatura leads overall on both splits. On held-out pages, default leads it on service pages (0.8574 to 0.8321) and products (0.7904 to 0.7767) and trails it on articles (0.9455 to 0.9512). Default scores above Defuddle overall (0.8778 to 0.8643). The two are close on articles. Default leads on service pages, forums, listings and products, and Defuddle leads on documentation and collections. Default has the highest recall and lowest precision of the five, keeping more text and more clutter.

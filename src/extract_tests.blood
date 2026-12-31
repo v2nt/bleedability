@@ -1953,6 +1953,50 @@ test "a list of related articles goes in other languages too, not in compat" {
     assert run_at(page.replace("Related products", "Articles similaires dans la revue"), "https://site.example/a", false).text.contains("Our partner offers")
 }
 
+test "a related list goes when its heading stands in a wrapper of its own, not in compat" {
+    let cards = ""
+    for i in 0..6 { cards = "$cards<div class=\"card\"><a href=\"/c$i\"><h3>Card title $i here</h3></a><p>Our partner offers a great deal, with free delivery, and returns.</p></div>" }
+    let page = "<html><body><main><h1>Clutch kit guide</h1><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p><div class=\"grid\"><div class=\"top\"><h2>Similar threads</h2></div><div>$cards</div></div></main></body></html>"
+    assert !run_at(page, "https://site.example/a", false).text.contains("Our partner offers")
+    assert run_at(page, "https://site.example/a", true).text.contains("Our partner offers")
+    // On a front page the latest news is what the page is about.
+    assert run_at(page.replace("Similar threads", "Latest news"), "https://site.example/a", false).text.contains("Our partner offers")
+}
+
+test "a box about the writer goes unless the page is about the writer, not in compat" {
+    let bio = "<div class=\"author-bio\"><h4>Kim Doe</h4><p>Kim Doe has covered schools, teachers and budgets for ten years, first for a daily paper and then for this site, and lives by the sea.</p></div>"
+    let page = "<html><body><article><h1>School budgets</h1>${filler("text", 6)}$bio</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("text")
+    assert !got.contains("lives by the sea")
+    assert run_at(page, "https://site.example/a", true).text.contains("lives by the sea")
+    let about = "<html><body><article><h1>Kim Doe</h1>$bio</article></body></html>"
+    assert run_at(about, "https://site.example/a", false).text.contains("lives by the sea")
+}
+
+test "a sentence about the writer is not the byline, and counts do not follow a name, not in compat" {
+    let line = "<p class=\"author-note\">Kim Doe has covered schools and budgets for ten years.</p>"
+    let page = "<html><body><article><h1>School budgets</h1>$line${filler("text", 6)}</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false)
+    assert got.byline == ""
+    assert got.text.contains("covered schools")
+    assert run_at(page, "https://site.example/a", true).byline.contains("covered schools")
+    let user = "<div class=\"user-details\" itemprop=\"author\"><a href=\"/u/1\">Cleb</a><div class=\"-flair\"><span>26.3k</span><span>23 gold badges</span></div></div>"
+    let post = page.replace(line, user)
+    assert run_at(post, "https://site.example/a", false).byline == "Cleb"
+    assert run_at(post, "https://site.example/a", true).byline.contains("gold badges")
+}
+
+test "a forum post loses the counts of its writer and the prompt to log in, not in compat" {
+    let post = "<div class=\"message\"><div class=\"message-user\"><h4>marlin42</h4><div class=\"message-userExtras\"><p>Joined on May 4, 2011, and still here.</p><p>Messages so far, in all forums: 4,726.</p></div></div>${filler("text", 6)}<div class=\"js-bottom-notice\"><p>You must log in to answer this question, or look at the others.</p><p>Not the answer you need?</p></div></div>"
+    let page = "<html><body><main>$post</main></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert !got.contains("4,726")
+    assert !got.contains("You must log in")
+    let same = run_at(page, "https://site.example/a", true).text
+    assert same.contains("You must log in")
+}
+
 test "a narrow column of links beside the article goes, not in compat" {
     let links = ""
     for i in 0..6 { links = "$links<p><a href=\"/p$i\">Popular story number $i</a>, with a teaser, that says a bit more, about it, for the reader.</p>" }
