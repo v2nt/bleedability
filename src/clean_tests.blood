@@ -616,11 +616,22 @@ priv fn page_with(body: str, outside: str, compat: bool) -> bleedability.types.A
 }
 
 test "issue 963: the id of a removed subhead moves to what it introduced" {
-    let src = "<p>There is a <a href=\"#update\">later update</a>, which is described further below in this same article.</p>${PROSE}<div class=\"subhead\" id=\"update\"><a href=\"#update\">Update, August</a></div><p>As of the new edition, the official style calls for one space, not two, after a period.</p>"
+    // A link alone in its paragraph is no reference from the text, so the subhead goes and its id moves on.
+    let src = "<p><a href=\"#update\">Later update</a></p>${PROSE}<div class=\"subhead\" id=\"update\"><a href=\"#update\">Update, August</a></div><p>As of the new edition, the official style calls for one space, not two, after a period.</p>"
     let a = page(src)
     assert a.content.contains("<p id=\"update\">As of the new edition")
     assert !a.content.contains("Update, August")
     assert !page_with(src, "", true).content.contains("id=\"update\"")
+}
+
+test "issue 963: a subhead that the text links to stays with its id" {
+    let src = "<p>There is a <a href=\"#update\">later update</a>, which is described further below in this same article.</p>${PROSE}<div class=\"subhead\" id=\"update\"><a href=\"#update\">Update, August</a></div><p>As of the new edition, the official style calls for one space, not two, after a period.</p>"
+    let a = page(src)
+    assert a.content.contains("<div id=\"update\"><p><a href=\"#update\">Update, August</a></p></div>")
+    let first = a.content.find("id=\"update\"") ?? 0
+    let rest: view str = a.content[first + 1..a.content.len()]
+    assert !rest.contains("id=\"update\"")
+    assert !page_with(src, "", true).content.contains("Update, August")
 }
 
 test "issue 963: empty anchors and overwritten wrapper ids stay reachable" {
