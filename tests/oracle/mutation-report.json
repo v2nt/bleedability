@@ -21,7 +21,7 @@
         "crashed": 0,
         "exact": 390,
         "htmlCompared": 365,
-        "htmlSame": 364,
+        "htmlSame": 365,
         "noopEdits": 14,
         "duplicates": 1,
         "distinctChanged": 375
@@ -50,7 +50,7 @@
         "crashed": 0,
         "exact": 390,
         "htmlCompared": 364,
-        "htmlSame": 362,
+        "htmlSame": 363,
         "noopEdits": 10,
         "duplicates": 0,
         "distinctChanged": 380
@@ -90,7 +90,7 @@
     "crashed": 0,
     "exact": 780,
     "htmlCompared": 729,
-    "htmlSame": 726,
+    "htmlSame": 728,
     "noopEdits": 24,
     "duplicates": 1,
     "distinctChanged": 755

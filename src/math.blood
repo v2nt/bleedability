@@ -390,7 +390,7 @@ priv fn combine(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
         "none" | "mprescripts" => .Some(""),
         // Only the part that is shown first.
         "maction" if k > 0 => {
-            let chosen = std.num.parse_u64(bleedability.arena.attr(d, n, "selection").trim()) catch { _ => 1 }
+            let chosen = std.num.parse_u64(bleedability.arena.attr(d, n, "selection").trim()) catch { std.Malformed => 1, std.Overflow => 1 }
             .Some(if chosen >= 1 && chosen <= k { p[chosen - 1].clone() } else { p[0].clone() })
         },
         "mtable" => .Some("\\begin{matrix} ${std.text.join(p, " \\\\ ")} \\end{matrix}"),

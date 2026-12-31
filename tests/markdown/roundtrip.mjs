@@ -186,6 +186,10 @@ function translate(body) {
 }
 
 /** What the Markdown of this HTML must still contain. */
+// Readability, and so --compat, writes a code block that starts with an empty line as it is, and a parser
+// drops one newline after `<pre>`. One more keeps the text that was written.
+const asWritten = (html) => html.replace(/<pre(?:\s[^<>]*)?>(?=\n)/g, '$&\n');
+
 function expect(html, base, compat) {
   const body = compat ? parse(html) : translate(parse(html));
   const images = [], links = new Set(), titles = [], code = [], cells = [], rows = [], grids = [];
@@ -441,7 +445,7 @@ async function generated(count, seed) {
       const r = await new Promise((done) => execFile(bin, [file, '--format', 'json', ...(compat ? ['--compat'] : [])], { timeout: 30000 }, (err, out) => {
         try { done(JSON.parse(out)); } catch { done({ markdown: '', content: '<pre>failed</pre>' }); }
       }));
-      const want = outline(compat ? parse(r.content) : withoutEmptyBullets(parse(r.content))), got = outline(parse((compat ? PLAIN : EXTENDED).any.render(r.markdown)));
+      const want = outline(compat ? parse(asWritten(r.content)) : withoutEmptyBullets(parse(r.content))), got = outline(parse((compat ? PLAIN : EXTENDED).any.render(r.markdown)));
       seen += want.length;
       const bad = Math.max(want.length, got.length) && [...Array(Math.max(want.length, got.length)).keys()].find((j) => want[j] !== got[j]);
       if (want[bad] !== got[bad]) failed.push(`generated ${seed}/${i}${compat ? ' (compat)' : ''}: ${want[bad]}\n   != ${got[bad]}${process.argv.includes('--source') ? `\n   ${cases[i]}\n${r.markdown.split('\n').slice(2, -2).join('\n')}` : ''}`);
