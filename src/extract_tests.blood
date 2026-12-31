@@ -1646,3 +1646,12 @@ test "a main column that waits for a script is kept, a hidden dialog or copy is 
     let copy = "<html><body><article>${filler("shown", 12)}</article>$column</body></html>"
     assert !run_at(copy, "https://site.example/a", false).text.contains("hidden report")
 }
+
+test "an article in a block named banner is kept beside related cards, not in compat" {
+    let cards = ""
+    for i in 0..8 { cards = "$cards<li class=\"card\"><a href=\"/r$i\"><h3>Related story $i about the town</h3></a><p>The card says, in a few plain words, what the story is about and why the town, or some of it, cares about that.</p></li>" }
+    let page = "<html><body><div class=\"page\"><div class=\"banner\">${filler("banner", 9)}</div><div class=\"cards\"><ul>$cards</ul></div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("banner report number 8")
+    assert !run_at(page, "https://site.example/a", true).text.contains("banner report")
+    assert !run_at(page.replace("\"banner\"", "\"banner sponsor\""), "https://site.example/a", false).text.contains("banner report")
+}

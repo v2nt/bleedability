@@ -305,6 +305,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Keep a block named `banner` that holds at least three paragraphs side by side with 1,000 characters | default | `an article in a block named banner is kept beside related cards, not in compat` |
 | Keep a hidden block that holds at least twice the running text that can be seen: a main column that a script would show. Hidden dialogs and menus stay out | default | `a main column that waits for a script is kept, a hidden dialog or copy is not, not in compat` |
 | Move sidenotes and margin notes marked up as in Tufte CSS below their paragraph, numbered ones as footnotes | default | `notes in the margin become notes below their paragraph, not in compat` |
 | On a page whose address, host or schema.org type marks it as a discussion, keep the opening post and the replies even when the post reads like an article, and keep comments written inside forms | default | `a thread whose opening post is an article keeps its replies`, `comments written inside forms are kept on a discussion page` |

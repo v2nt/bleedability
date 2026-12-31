@@ -5,6 +5,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps an article whose block is named `banner`, also beside a list of related cards.
 - Default mode keeps a main column that stays hidden until a script runs, when it holds most of the page's running text.
 - Default mode turns sidenotes marked up as in Tufte CSS into footnotes, instead of running them into the sentence.
 - Default mode keeps the replies on more forum and discussion pages, including old Reddit, where each comment sits in a form.

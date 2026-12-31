@@ -997,6 +997,44 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
+/// Whether `n`, a block named `banner`, is an article all the same: a run of at least three paragraphs side by side, with
+/// 1,000 characters or more.
+priv fn is_prose_banner(d: bleedability.types.Doc, n: u32, names: str, mut budget: u64) -> bool {
+    let rest = bleedability.heuristics.lower(names)
+    if !rest.contains("banner") { return false }
+    rest = rest.replace("banner", " ")
+    if bleedability.heuristics.is_unlikely(rest) || named(d, n, BOILERPLATE) { return false }
+    let first: u32 = bleedability.types.NONE
+    let count: u64 = 0
+    let size: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE && budget > 0 {
+        budget -= 1
+        if bleedability.arena.is_any(d, c, "|aside|nav|footer|form|") {
+            c = bleedability.arena.next_skip(d, n, c)
+            continue
+        }
+        if !bleedability.arena.is_tag(d, c, "p") {
+            c = bleedability.arena.next_in(d, n, c)
+            continue
+        }
+        let up = bleedability.arena.parent(d, c)
+        if up != first {
+            first = up
+            count = 0
+            size = 0
+        }
+        let len = bleedability.heuristics.inner_len(d, c)
+        if len >= 80 && bleedability.heuristics.link_density(d, c) < 0.2 {
+            count += 1
+            size += len
+        }
+        if count >= 3 && size >= 1000 { return true }
+        c = bleedability.arena.next_skip(d, n, c)
+    }
+    false
+}
+
 /// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", when they
 /// are at least half of the page's unlinked text, `page_text`; else 0. Scripts that keep a sidebar in view wrap
 /// the main column in the same way.
@@ -1310,7 +1348,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 if is_header_heading(d, node, tag, match_string) || (tag == "table" && is_data_table(d, node, mut looks)) {
                     kept = true
                 } else {
-                    kept = holds_article(d, node, mut looks)
+                    kept = holds_article(d, node, mut looks) || is_prose_banner(d, node, match_string, mut looks)
                     // A block that goes is not walked, so each one is measured once.
                     if !kept && match_string.contains("idebar") {
                         if !measured {
