@@ -1192,15 +1192,20 @@ priv fn afford(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
     true
 }
 
+/// Whether `n` itself is a dialog, a menu or another part that its reader opens.
+pub fn is_overlay(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal") || bleedability.arena.is_tag(d, n, "dialog") { return true }
+    let class = bleedability.arena.attr(d, n, "class")
+    let id = bleedability.arena.attr(d, n, "id")
+    class.len() + id.len() > 2000 || bleedability.heuristics.has_any(bleedability.heuristics.lower("$class $id"), NO_FOLDS)
+}
+
 /// Whether `n` is part of a dialog or a menu, up to the body.
 priv fn in_dialog(d: bleedability.types.Doc, n: u32) -> bool {
     let above = bleedability.arena.parent(d, n)
     for i in 0..6 {
         if above == bleedability.types.NONE || !bleedability.arena.is_element(d, above) || bleedability.arena.is_any(d, above, "|body|html|") { return false }
-        if bleedability.arena.attr(d, above, "role").contains("dialog") || bleedability.arena.has_attr(d, above, "aria-modal") || bleedability.arena.is_tag(d, above, "dialog") { return true }
-        let class = bleedability.arena.attr(d, above, "class")
-        let id = bleedability.arena.attr(d, above, "id")
-        if class.len() + id.len() > 2000 || bleedability.heuristics.has_any(bleedability.heuristics.lower("$class $id"), NO_FOLDS) { return true }
+        if is_overlay(d, above) { return true }
         above = bleedability.arena.parent(d, above)
     }
     false

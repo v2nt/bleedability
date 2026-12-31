@@ -2116,6 +2116,16 @@ test "a thread is found by its JSON-LD and the ids of its replies" {
     assert text.contains("REPLY-1") && text.contains("REPLY-8") && text.contains("OPENING")
 }
 
+test "a hidden element that holds most of the page is shown, not in compat" {
+    let goods = ""
+    for i in 0..40 { goods = "$goods<li><a href=\"/p$i\">SHOP-$i Clutch kit</a><span>19.99 USD</span></li>" }
+    let page = "<html><body><main><div><p>NOTICE We are checking your visit, and the shop opens in a moment, so please wait here. NOTICE We are checking your visit, and the shop opens in a moment, so please wait here. NOTICE We are checking your visit, and the shop opens in a moment, so please wait here. NOTICE We are checking your visit, and the shop opens in a moment, so please wait here.</p></div><div class=\"lock\" style=\"display:none\"><ul>$goods</ul></div></main></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("SHOP-39")
+    assert !run_at(page, "https://site.example/a", true).text.contains("SHOP-39")
+    let dialog = page.replace("class=\"lock\"", "role=\"dialog\"")
+    assert !run_at(dialog, "https://site.example/a", false).text.contains("SHOP-39")
+}
+
 test "a front page does not start with a list of its sections, not in compat" {
     let stories = ""
     for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }

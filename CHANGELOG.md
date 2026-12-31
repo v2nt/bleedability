@@ -7,6 +7,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ### Fixed
 - Default mode keeps a sentence in a link or paragraph with `aria-hidden="true"`: that attribute only hides it from screen readers.
 - Default mode finds a thread by the `DiscussionForumPosting` type in its JSON-LD, and replies by ids such as `reply-body-12`. Mumsnet threads no longer stop after the first post.
+- Default mode shows a hidden element that holds more than two thirds of the page, which a script reveals later, unless it is a dialog or a menu.
 - Default mode drops a list of other goods, such as "Similar items" or "Customers also viewed", beside a short description, and when more wrappers stand around its heading.
 - Default mode treats a small element with the class `d-none` as hidden, unless another class shows it on some screens. Stack Exchange pages no longer print `$\begingroup$` and the bare dates of dropped comments.
 - When a page holds the same block of several texts, 300 bytes or more, twice, such as one copy for telephones and one for wide screens, default mode keeps the first. Code, formulas, tables and quotations are left alone.
