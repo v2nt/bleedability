@@ -567,8 +567,9 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
             }
         }
     }
-    // A page of products, stories or papers has no article: a small part of its main block is not its text, unless it is long already.
-    if most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3 {
+    // A page of products, stories or papers has no article: a small part of its main block is not its text, unless it is long already. Where nothing marks the main block, only a result of almost nothing gives way.
+    let bare = !opts.tune.compat && r.article != bleedability.types.NONE && r.len < 500 && !r.threaded && meta.published_time.is_empty() && bleedability.clean.prose_len(r.doc, r.article) < 300 && !marks_main(src) && has_links(src, 30)
+    if bare || (most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3) {
         let whole = load(src, opts, PLAIN)
         let listed = listed_len(whole)
         prepare(mut whole, PLAIN)
@@ -870,16 +871,59 @@ priv fn is_phrasing_only(d: bleedability.types.Doc, n: u32) -> bool {
 /// Elements of a main block that are not what the page lists.
 priv const ASIDE: str = "|nav|footer|form|button|select|aside|svg|iframe|script|style|noscript|template|dialog|"
 
-/// The only `<main>` of a page, or else the only block with that role.
-priv fn main_block(d: bleedability.types.Doc) -> u32 {
-    let n = main_of(d)
-    if n == bleedability.types.NONE { return n }
-    if bleedability.arena.is_tag(d, n, "main") || bleedability.arena.attr(d, n, "role") == "main" { n } else { bleedability.types.NONE }
+/// Names of the parts around the content of a page that marks no main block.
+priv const FRAME: str = "|header|footer|nav|navbar|navigation|menu|sidebar|cookie|breadcrumb|breadcrumbs|topbar|masthead|modal|popup|"
+
+/// Whether `src` has `least` links, as a page that lists items does.
+priv fn has_links(src: str, least: u64) -> bool {
+    let from: u64 = 0
+    for _ in 0..least {
+        let at = src[from..].find("<a ") ?? src.len()
+        if at == src.len() { return false }
+        from += at + 3
+    }
+    true
 }
 
-/// Whether `n` is a part of a main block that a list of the page's items leaves out.
-priv fn is_beside(d: bleedability.types.Doc, n: u32) -> bool {
-    bleedability.arena.is_any(d, n, ASIDE) || bleedability.arena.attr(d, n, "role") == "navigation" || !bleedability.heuristics.is_visible(d, n)
+/// Whether a page may mark its main block.
+priv fn marks_main(src: str) -> bool { src.contains("<main") || src.contains("role=\"main\"") }
+
+/// The only `<main>` of a page, or else the only block with that role, or else, if there is neither, the body.
+priv fn main_block(d: bleedability.types.Doc) -> u32 {
+    let tagged = bleedability.types.NONE
+    let stated = bleedability.types.NONE
+    let tags: u64 = 0
+    let roles: u64 = 0
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_element(d, n) { continue }
+        if bleedability.arena.is_tag(d, n, "main") {
+            tagged = n
+            tags += 1
+        } else if bleedability.arena.attr(d, n, "role") == "main" {
+            stated = n
+            roles += 1
+        }
+    }
+    if tags > 0 { return if tags == 1 { tagged } else { bleedability.types.NONE } }
+    if roles > 0 { return if roles == 1 { stated } else { bleedability.types.NONE } }
+    bleedability.score.body_of(d)
+}
+
+/// Whether a word of the id or the class of `n` names a part around the content.
+priv fn is_frame(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_any(d, n, "|div|section|ul|table|") { return false }
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "id")} ${bleedability.arena.attr(d, n, "class")}")
+    for w in names.replace("-", " ").replace("_", " ").split(" ") {
+        if !w.is_empty() && !w.contains("|") && FRAME.contains("|$w|") { return true }
+    }
+    false
+}
+
+/// Whether `n` is a part of `block` that a list of the page's items leaves out.
+priv fn is_beside(d: bleedability.types.Doc, block: u32, n: u32) -> bool {
+    if bleedability.arena.is_any(d, n, ASIDE) || bleedability.arena.attr(d, n, "role") == "navigation" || !bleedability.heuristics.is_visible(d, n) { return true }
+    bleedability.arena.is_tag(d, block, "body") && (bleedability.arena.is_tag(d, n, "header") || is_frame(d, n))
 }
 
 /// So much running text is an article, whatever else the page lists.
@@ -889,7 +933,8 @@ priv const ARTICLE: u64 = 3000
 /// which is at least `listed_len`, or 0 if the block has long passages.
 priv fn main_bound(src: str, d: bleedability.types.Doc) -> u64 {
     let tagged = src.contains("<main")
-    if !tagged && !src.contains("role=\"main\"") { return 0 }
+    let marked = tagged || src.contains("role=\"main\"")
+    if !marked { return 0 }
     let from: u64 = 0
     while from < d.nodes.len() {
         let n = from.to_u32()
@@ -922,9 +967,10 @@ priv fn listed_len(d: bleedability.types.Doc) -> u64 {
     let block = main_block(d)
     if block == bleedability.types.NONE { return 0 }
     let len: u64 = 0
+    let prose: u64 = 0
     let n = bleedability.arena.next_in(d, block, block)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && is_beside(d, n) {
+        if bleedability.arena.is_element(d, n) && is_beside(d, block, n) {
             n = bleedability.arena.next_skip(d, block, n)
             continue
         }
@@ -934,7 +980,6 @@ priv fn listed_len(d: bleedability.types.Doc) -> u64 {
         n = bleedability.arena.next_in(d, block, n)
     }
     // A short paragraph that stands alone describes an item.
-    let prose: u64 = 0
     let p = bleedability.arena.next_in(d, block, block)
     while p != bleedability.types.NONE {
         if !bleedability.arena.is_tag(d, p, "p") {
@@ -964,7 +1009,7 @@ priv fn covers_items(d: bleedability.types.Doc, block: u32, r: Run) -> bool {
     let filled: Vec<u64> = Vec.filled(d.nodes.len(), 0)
     let n = block
     while n != bleedability.types.NONE {
-        if n != block && bleedability.arena.is_element(d, n) && is_beside(d, n) {
+        if n != block && bleedability.arena.is_element(d, n) && is_beside(d, block, n) {
             n = bleedability.arena.next_skip(d, block, n)
             continue
         }
@@ -1008,7 +1053,7 @@ priv fn covers_items(d: bleedability.types.Doc, block: u32, r: Run) -> bool {
 priv fn whole_block(mut d: bleedability.types.Doc, block: u32, title: str) -> u32 {
     let n = bleedability.arena.next_in(d, block, block)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && is_beside(d, n) {
+        if bleedability.arena.is_element(d, n) && is_beside(d, block, n) {
             let next = bleedability.arena.next_skip(d, block, n)
             bleedability.arena.detach(mut d, n)
             n = next
