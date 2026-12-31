@@ -946,8 +946,13 @@ priv fn nameless(d: bleedability.types.Doc, n: u32) -> bool {
 
 priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
     if nameless(d, n) { return false }
+    bleedability.heuristics.has_any(names_of(d, n), words)
+}
+
+/// The class and id of `n` in lowercase; the default mode leaves out the words that only look like page furniture.
+priv fn names_of(d: bleedability.types.Doc, n: u32) -> str {
     let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
-    bleedability.heuristics.has_any(if d.tune.compat { names } else { bleedability.heuristics.whole_words(names) }, words)
+    if d.tune.compat { names } else { bleedability.heuristics.whole_words(names) }
 }
 
 /// Whether `n` holds a real article body: an `article` or `itemprop=articleBody` with much unlinked text.
@@ -1000,14 +1005,14 @@ priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
 /// The panel of a consent service, which is never article text, not even on a retry.
 priv fn is_consent_panel(d: bleedability.types.Doc, n: u32, tag: str, cls: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
-    bleedability.heuristics.has_any(cls, "onetrust-|ot-sdk|cybotcookiebot|didomi-|qc-cmp2|usercentrics|truste-") && !holds_article(d, n, mut 2000)
+    bleedability.heuristics.has_one(cls, bleedability.heuristics.CONSENT, bleedability.heuristics.CONSENT_AT) && !holds_article(d, n, mut 2000)
 }
 
 /// Consent dialogs, video player controls and modals, which are never article text.
 priv fn is_chrome(d: bleedability.types.Doc, n: u32, tag: str, cls: str) -> bool {
     if tag == "html" || tag == "body" || tag == "article" || tag == "main" || tag == "a" { return false }
     // Each name below holds one of these, and most classes hold none.
-    if !bleedability.heuristics.has_any(cls, "next-|prev|post-nav|adjacent-|control|jw-|cookie|consent|privacy-pc|preference-|modal") { return false }
+    if !bleedability.heuristics.has_one(cls, bleedability.heuristics.CHROME, bleedability.heuristics.CHROME_AT) { return false }
     // The way on to another post, often with its headline.
     if bleedability.heuristics.has_any(cls, "next-post|next-article|next-story|prev-post|previous-post|post-navigation|post-nav|adjacent-post") && bleedability.heuristics.inner_len(d, n) < 400 { return true }
     // `vjs-controls-enabled` is a state of the whole player, video included.
@@ -1881,7 +1886,9 @@ pub fn is_furniture(d: bleedability.types.Doc, f: bleedability.types.Flags, n: u
     let tag: view str = bleedability.arena.tag_of(d, n)
     if tag == "nav" || tag == "aside" || tag == "footer" || tag == "form" || tag == "dialog" || tag == "pre" || tag == "script" || tag == "style" || tag == "noscript" { return true }
     if tag != "div" && tag != "section" && tag != "ul" && tag != "ol" { return false }
-    named(d, n, "comment|disqus|reply|related|recirc|promo|share|social|newsletter|subscri|sidebar|teaser|footer|author|bio|advert|sponsor|recommend|popular|trending|cookie|consent|modal|popup|profile|slideshow")
+    if nameless(d, n) { return false }
+    let names = names_of(d, n)
+    bleedability.heuristics.has_one(names, bleedability.heuristics.FURNITURE, bleedability.heuristics.FURNITURE_AT)
 }
 
 priv const BOILERPLATE: str = "comment|disqus|related|footer|sidebar|menu"

@@ -223,4 +223,7 @@ test "each word list goes with its table" {
     assert starts(bleedability.heuristics.NEGATIVE) == copied(bleedability.heuristics.NEGATIVE_AT)
     assert starts(bleedability.heuristics.POSITIVE) == copied(bleedability.heuristics.POSITIVE_AT)
     assert starts(bleedability.heuristics.TRIMMED) == copied(bleedability.heuristics.TRIMMED_AT)
+    assert starts(bleedability.heuristics.FURNITURE) == copied(bleedability.heuristics.FURNITURE_AT)
+    assert starts(bleedability.heuristics.CONSENT) == copied(bleedability.heuristics.CONSENT_AT)
+    assert starts(bleedability.heuristics.CHROME) == copied(bleedability.heuristics.CHROME_AT)
 }

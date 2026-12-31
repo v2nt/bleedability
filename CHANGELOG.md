@@ -5,9 +5,14 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
-- A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
+- A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser that runs scripts, so a `<base>` inside `<noscript>` does not count. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
+
+### Changed
+- Built with Blood 0.0.28. The output is the same.
+- Default mode runs 3% to 9% fewer instructions on documentation, listing and product pages, because its longest lists of class names are now matched with tables. The output is the same.
 
 ### Development
+- CI retries its downloads after any connection failure.
 - GitHub Actions moved to the Node 24 releases of `checkout` (7.0.1), `setup-node` (7.2.0), `upload-artifact` (7.0.2) and `download-artifact` (8.0.2). The npm package is also tested on Node 26.
 - Test dependencies: `markdown-it` 15.2.2, `markdown-it-footnote` 4.2.0 and `marked` 18.4.5. The Markdown round trip and the scale self-test give the same results as before.
 - The mutation test lets jsdom free each closed window, so its memory stays flat over many rounds.
