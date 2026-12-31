@@ -2126,6 +2126,20 @@ test "a hidden element that holds most of the page is shown, not in compat" {
     assert !run_at(dialog, "https://site.example/a", false).text.contains("SHOP-39")
 }
 
+test "a title given twice in a row is kept once, not in compat" {
+    let twice = "<div><h3>Clutch kit for all</h3></div><div><h3><a href=\"/kit\">Clutch kit for all</a></h3></div>"
+    let named = "<h3>Older Model</h3><p><a href=\"/old\">Older Model</a> is still sold here, and the kit fits it as well.</p>"
+    let files = "<ul><li><a href=\"/1.pdf\">Download the sheet</a></li><li><a href=\"/2.pdf\">Download the sheet</a></li></ul>"
+    let page = "<html><body><article>${filler("story", 6)}$twice${filler("more", 2)}$named$files</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false)
+    assert got.text.split("Clutch kit for all").len() == 2
+    assert got.content.contains("/kit")
+    // A sentence may start with the name above it, and two links may share their words.
+    assert got.text.contains("Older Model is still sold here")
+    assert got.content.contains("/1.pdf") && got.content.contains("/2.pdf")
+    assert run_at(page, "https://site.example/a", true).text.split("Clutch kit for all").len() == 3
+}
+
 test "a front page does not start with a list of its sections, not in compat" {
     let stories = ""
     for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }
