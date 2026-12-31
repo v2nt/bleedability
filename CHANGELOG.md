@@ -5,6 +5,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.
 - Default mode keeps long passages of an article whose block has `media` in its name.
 - Default mode finds more pages whose main column has a name with `header` in it.
 - Default mode no longer loses the rest of a page after a tag manager's `<noscript><iframe … /></noscript>`.

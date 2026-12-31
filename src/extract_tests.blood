@@ -1701,3 +1701,22 @@ test "prose in a block named media is kept, a row of captions is not, not in com
     assert !got.contains("Photo of the shop")
     assert !run_at(page, "https://site.example/a", true).text.contains("oil number 3")
 }
+
+priv fn steps(topic: str) -> str {
+    let s = ""
+    for i in 0..14 { s = "$s<p>Check the $topic number $i every month and write the result in the book that came with the car.</p>" }
+    s
+}
+
+test "a class about a hidden label or the place of a heading does not cost a block its text, not in compat" {
+    let label = "<div class=\"field field--label-hidden\">${steps("brake")}</div>"
+    let pane = "<div class=\"kt-accordion-pane kt-pane-header-alignment-left\"><h3>Tyres</h3><div class=\"kt-accordion-panel kt-accordion-panel-hidden\">${steps("tyre")}</div></div>"
+    let head = "<section class=\"listicle-header\">${filler("choice", 9)}</section>"
+    let page = "<html><body><article>${filler("opening", 10)}$label$pane$head${filler("ending", 4)}</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    let old = run_at(page, "https://site.example/a", true).text
+    for part in ["brake number 3", "tyre number 3", "choice report number 3"] {
+        assert got.contains(part)
+        assert !old.contains(part)
+    }
+}

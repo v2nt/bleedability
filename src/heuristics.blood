@@ -75,7 +75,7 @@ pub const NEGATIVE: [str; 24] = ["-ad-", "hidden", "banner", "combx", "comment",
 pub const POSITIVE: [str; 13] = ["article", "body", "content", "entry", "hentry", "h-entry", "main", "page", "pagination", "post", "text", "blog", "story"]
 
 /// The same for a word that only contains the name of page furniture (`whole_words`).
-pub const TRIMMED: [str; 11] = ["commentar", "commentat", "nrelated", "rrelated", "autopagerize", "-promoted", "_promoted", "extrabold", "extra-bold", "extralight", "extra-light"]
+pub const TRIMMED: [str; 12] = ["commentar", "commentat", "nrelated", "rrelated", "autopagerize", "-promoted", "_promoted", "extrabold", "extra-bold", "extralight", "extra-light", "header-align"]
 
 /// Where the words of each list above can begin. Bit `w` of entry `32 * k + c` is set if the byte at place `k` of word
 /// `w` is `c` in its low five bits, for the first three places. A test makes each table
@@ -85,7 +85,7 @@ pub const OK_MAYBE_AT: [u32; 96] = [0, 3, 4, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 
 pub const BYLINE_AT: [u32; 96] = [0, 2, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 8, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 pub const NEGATIVE_AT: [u32; 96] = [0, 0, 4, 120, 0, 0, 128, 256, 2, 0, 0, 0, 0, 3585, 0, 4096, 8192, 0, 16384, 4161536, 4194304, 0, 0, 8388608, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4194821, 0, 32768, 256, 19456, 0, 0, 2293760, 8650754, 0, 524288, 0, 0, 0, 248, 1048576, 0, 8192, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65536, 0, 0, 8651779, 0, 0, 4194304, 0, 0, 0, 0, 16384, 56, 68, 3285120, 256, 0, 32768, 512, 6144, 0, 0, 0, 0, 524288, 0, 0, 0, 0, 0, 0]
 pub const POSITIVE_AT: [u32; 96] = [0, 1, 2050, 4, 0, 8, 0, 0, 48, 0, 0, 0, 0, 64, 0, 0, 896, 0, 0, 4096, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 448, 0, 0, 0, 1040, 0, 0, 0, 0, 0, 0, 2048, 32, 8, 518, 0, 0, 1, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 384, 0, 64, 0, 0, 0, 0, 20, 6144, 0, 0, 0, 512, 9, 0, 0, 0, 1024, 0, 0, 0, 0, 0, 0, 0]
-pub const TRIMMED_AT: [u32; 96] = [0, 16, 0, 3, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 32, 4, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 96, 0, 12, 0, 0, 16, 0, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 96, 0, 1936, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+pub const TRIMMED_AT: [u32; 96] = [0, 16, 0, 3, 0, 1920, 0, 0, 2048, 0, 0, 0, 0, 32, 4, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 2048, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 96, 0, 12, 0, 0, 16, 0, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 0, 2048, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 96, 0, 1936, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 /// The names of page furniture, for `is_furniture`.
 pub const FURNITURE: [str; 26] = ["comment", "disqus", "reply", "related", "recirc", "promo", "share", "social", "newsletter", "subscri", "sidebar", "teaser", "footer", "author", "bio", "advert", "sponsor", "recommend", "popular", "trending", "cookie", "consent", "modal", "popup", "profile", "slideshow"]
@@ -148,6 +148,8 @@ pub fn whole_words(names: str) -> str {
         for word in ["node--promoted ", "node-promoted ", "node_promoted "] { low = low.replace(word, "node ") }
         low = low.trim()
     }
+    // Where the heading of a panel stands.
+    low = low.replace("header-align", "align")
     // The weights of a typeface.
     for word in ["extrabold", "extra-bold", "extralight", "extra-light"] { low = low.replace(word, "bold") }
     for word in ["commentary", "commentaries", "commentator", "unrelated", "correlated", "interrelated"] { low = low.replace(word, "words") }
@@ -281,7 +283,7 @@ priv fn allowed_url(d: bleedability.types.Doc, token: str) -> bool {
 }
 
 /// Class tokens that say nothing about the content: Office `Mso*` styles, `overflow-hidden` utilities, and
-/// "widget" on a block that is a page builder's layout of columns.
+/// "widget" on a block that is a page builder's layout of columns, a field whose label is hidden, or a closed panel.
 pub fn scrub_class(s: str) -> str {
     let layout = s.contains("widget") && (s.contains("layout") || s.contains("columns"))
     if !layout && !s.contains("Mso") && !s.contains("-hidden") { return "${s}" }
@@ -291,7 +293,7 @@ pub fn scrub_class(s: str) -> str {
         if i < s.len() && !is_gap(s.byte(i)) { continue }
         let t: str = s[start..i]
         start = i + 1
-        if t.len() == 0 || t.starts_with("Mso") || t.ends_with("overflow-hidden") || t.ends_with("overflow-x-hidden") || t.ends_with("overflow-y-hidden") || (layout && t.ends_with("widget")) { continue }
+        if t.len() == 0 || t.starts_with("Mso") || t.ends_with("overflow-hidden") || t.ends_with("overflow-x-hidden") || t.ends_with("overflow-y-hidden") || t.ends_with("label-hidden") || t.ends_with("labels-hidden") || t.ends_with("panel-hidden") || (layout && t.ends_with("widget")) { continue }
         if out.len() > 0 { out.push_byte(32) }
         for k in 0..t.len() { out.push_byte(t.byte(k)) }
     }
