@@ -292,6 +292,14 @@ priv fn may_be_signed(d: bleedability.types.Doc) -> bool {
     false
 }
 
+/// Whether any element states the direction of its text.
+priv fn states_dir(d: bleedability.types.Doc) -> bool {
+    for i in 0..d.nodes.len() {
+        if bleedability.arena.has_attr(d, i.to_u32(), "dir") { return true }
+    }
+    false
+}
+
 /// Readability's retry loop over one source.
 priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleedability.types.Doc, title: str, first_byline: str, wanted: bool) -> Run {
     // As in Readability, a zero threshold means the default.
@@ -313,7 +321,12 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
     let best_len: u64 = 0
     let best_enough = false
     // An attempt counts only when it finds text, so a page without any needs none.
-    let barren = most_text(d, 1) == 0 && (opts.tune.compat || !may_gain_text(d))
+    let most = most_text(d, threshold)
+    let barren = most == 0 && (opts.tune.compat || !may_gain_text(d))
+    // On a page with too little text for any attempt, the first one that has all of it is the best: a later one can
+    // only be as long. The others would still look for a signature and a direction, so there must be none to find.
+    let settled = most > 0 && most < threshold && !states_dir(d) && (!byline.is_empty() || !may_be_signed(d)) && (opts.tune.compat || !may_gain_text(d))
+    let all = if settled { bleedability.heuristics.inner_len(d, bleedability.score.body_of(d)) } else { 0 }
     let remarks = bleedability.types.NONE
     let threaded = false
     // Whether an attempt looked along the body that the page marks for read-later services.
@@ -365,7 +378,7 @@ priv fn run(src: str, opts: bleedability.types.Options, mode: u32, mut d: bleeda
             d = bleedability.arena.new_doc()
         }
         // The last attempt has no flag left to clear.
-        if enough || !flags.clean_conditionally { break }
+        if enough || !flags.clean_conditionally || (settled && len > 0 && len >= all) { break }
         // Every attempt starts from an unmodified prepared document.
         d = bleedability.arena.new_doc()
         let last = !flags.strip_unlikely && !flags.weight_classes
