@@ -1201,7 +1201,7 @@ pub fn is_overlay(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 /// Whether `n` is part of a dialog or a menu, up to the body.
-priv fn in_dialog(d: bleedability.types.Doc, n: u32) -> bool {
+pub fn in_dialog(d: bleedability.types.Doc, n: u32) -> bool {
     let above = bleedability.arena.parent(d, n)
     for i in 0..6 {
         if above == bleedability.types.NONE || !bleedability.arena.is_element(d, above) || bleedability.arena.is_any(d, above, "|body|html|") { return false }

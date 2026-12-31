@@ -1293,8 +1293,8 @@ priv fn reveal_page(mut d: bleedability.types.Doc) {
             n = bleedability.arena.next_sibling(d, n)
             continue
         }
-        if bleedability.arena.is_any(d, n, "|nav|header|footer|aside|") || (!bleedability.arena.is_any(d, n, "|html|body|") && bleedability.score.is_overlay(d, n)) { return }
         if bleedability.arena.is_element(d, n) && !bleedability.heuristics.is_visible(d, n) {
+            if bleedability.arena.is_any(d, n, "|nav|header|footer|aside|") || (!bleedability.arena.is_any(d, n, "|html|body|") && (bleedability.score.is_overlay(d, n) || bleedability.score.in_dialog(d, n))) { return }
             for name in ["hidden", "aria-hidden", "style"] {
                 if bleedability.arena.has_attr(d, n, name) { bleedability.arena.remove_attr(mut d, n, name) }
             }
