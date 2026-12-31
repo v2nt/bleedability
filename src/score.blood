@@ -1238,6 +1238,7 @@ priv fn unfold(mut d: bleedability.types.Doc, n: u32) {
     bleedability.arena.remove_attr(mut d, n, "hidden")
     bleedability.arena.remove_attr(mut d, n, "aria-hidden")
     bleedability.arena.remove_attr(mut d, n, "style")
+    if !bleedability.heuristics.is_visible(d, n) { bleedability.arena.remove_attr(mut d, n, "class") }
 }
 
 /// Whether a name of `n` that holds one of `CONSENT` is the service's own. The heading of a passage can be the source of

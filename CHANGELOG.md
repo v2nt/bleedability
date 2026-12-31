@@ -5,6 +5,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode treats a small element with the class `d-none` as hidden, unless another class shows it on some screens. Stack Exchange pages no longer print `$\begingroup$` and the bare dates of dropped comments.
 - When a page holds the same block of several texts, 300 bytes or more, twice, such as one copy for telephones and one for wide screens, default mode keeps the first. Code, formulas, tables and quotations are left alone.
 - On a page that lists stories, products or papers, default mode returns all of `<main>` when it had found only a small part of it.
 - On a page with no `<main>`, such as a list of jobs in a table, default mode returns the body without its header, footer and menus when it had found almost nothing.

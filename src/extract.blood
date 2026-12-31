@@ -1297,6 +1297,7 @@ priv fn unhide(mut d: bleedability.types.Doc) -> bool {
                 bleedability.arena.remove_attr(mut d, n, "hidden")
                 bleedability.arena.remove_attr(mut d, n, "aria-hidden")
                 bleedability.arena.remove_attr(mut d, n, "style")
+                if !bleedability.heuristics.is_visible(d, n) { bleedability.arena.remove_attr(mut d, n, "class") }
             }
         }
         n = bleedability.arena.next_in(d, 0, n)

@@ -861,12 +861,41 @@ priv fn inline_style(style: str) -> (bool, bool) {
     (no_display, invisible)
 }
 
+/// `d-none` is how Bootstrap and Stacks write `display: none`. With another `d-` class, such as `d-md-block`
+/// or `md:d-block`, the element is shown on some screens.
+priv fn class_hides(classes: view str) -> bool {
+    if !classes.contains("d-none") { return false }
+    let hides = false
+    for w in classes.split_whitespace() {
+        if w == "d-none" {
+            hides = true
+        } else if w.starts_with("d-") || w.contains(":d-") {
+            return false
+        }
+    }
+    hides
+}
+
+/// Whether `n` holds little. More than that behind a class is a panel that a script opens.
+priv fn is_small(d: bleedability.types.Doc, n: u32) -> bool {
+    let text: u64 = 0
+    let c = n
+    for _ in 0..60 {
+        c = bleedability.arena.next_in(d, n, c)
+        if c == bleedability.types.NONE { return true }
+        if bleedability.arena.is_text(d, c) { text += d.nodes[c.to_u64()].text.trim().len() }
+        if text > 500 { return false }
+    }
+    false
+}
+
 /// Readability _isProbablyVisible.
 pub fn is_visible(d: bleedability.types.Doc, n: u32) -> bool {
     let style: view str = bleedability.arena.attr(d, n, "style")
     if style != "" && style_hides(style) { return false }
     if style != "" && !d.tune.compat && style_clips(style) { return false }
     if bleedability.arena.has_attr(d, n, "hidden") { return false }
+    if !d.tune.compat && class_hides(bleedability.arena.attr(d, n, "class")) && is_small(d, n) { return false }
     if bleedability.arena.attr(d, n, "aria-hidden") != "true" { return true }
     bleedability.arena.attr(d, n, "class").contains("fallback-image")
 }
