@@ -2015,6 +2015,22 @@ test "a page that lists stories gives all of its main block, not one section, no
     assert !run_at(post, "https://site.example/news", false).text.contains("Story number 39")
 }
 
+test "a page that lists items without a main block gives them without its header and menu, not in compat" {
+    let jobs = ""
+    for i in 0..40 { jobs = "$jobs<tr><td><span>$i.</span></td><td><span><a href=\"/j$i\">Clutch maker number $i is hiring fitters in town</a></span></td></tr><tr><td colspan=\"2\"></td><td><a href=\"/i$i\">$i hours ago</a></td></tr><tr></tr>" }
+    let page = "<html><body><header><a href=\"/\">Site header</a></header><div class=\"menu\"><a href=\"/m\">Site menu</a></div><table><tr><td><a href=\"/l\">login</a></td></tr><tr><td><div>These are jobs at car startups. See more at <a href=\"/all\">carmakers.example/jobs</a>.</div><table>$jobs</table></td></tr></table><div class=\"footer\"><a href=\"/f\">Site footer</a></div></body></html>"
+    let got = run_at(page, "https://site.example/jobs", false).text
+    assert got.contains("Clutch maker number 0 ")
+    assert got.contains("Clutch maker number 39 ")
+    assert !got.contains("Site header")
+    assert !got.contains("Site menu")
+    assert !got.contains("Site footer")
+    assert !run_at(page, "https://site.example/jobs", true).text.contains("Clutch maker number 39 ")
+    // A page with an article leaves the list out.
+    let post = page.replace("<table><tr><td><a href=\"/l\">", "<div class=\"post\">${filler("text", 6)}</div><table><tr><td><a href=\"/l\">")
+    assert !run_at(post, "https://site.example/jobs", false).text.contains("Clutch maker number 39 ")
+}
+
 test "a narrow column of links beside the article goes, not in compat" {
     let links = ""
     for i in 0..6 { links = "$links<p><a href=\"/p$i\">Popular story number $i</a>, with a teaser, that says a bit more, about it, for the reader.</p>" }
