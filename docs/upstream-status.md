@@ -309,6 +309,11 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Keep the opening post of a GitHub issue however short, and history lines that link a commit, a pull request or an issue | default | `a short opening post and the linked commits of an issue are kept, not in compat` |
+| Return the few words of the one `<main>` instead of those of the header | default | `the few words of main go before those of the header, not in compat` |
+| Convert `mfenced`, `menclose`, `mmultiscripts`, `munderover`, `mlabeledtr`, `merror` and `maction` | default | `math less common mathml` |
+| Move sidenotes without a checkbox to a paragraph below | default | `a note in the margin without a checkbox leaves its sentence, not in compat` |
+| Keep an article in a block named `extra` | default | `an article in a block named extra is kept beside related cards, not in compat` |
 | Know the notices of more consent services (`gdpr-banner`, CookieYes, Complianz, Moove, iubenda, Osano, Termly, Borlabs, Klaro, tarteaucitron), which are not article text on a retry either | default | `the notice of a consent service is not taken for the article of a short page, not in compat` |
 | Open a hidden block that follows a short line ending in a question mark, as an answer whose reader has yet to open it. Do not take `with-media` in a class for a media block, or `seofooter` for a footer | default | `a closed answer right after its question is kept, a closed block after another line is not, not in compat`, `text named for a layout with media or for a category is kept, not in compat` |
 | Give no weight to class names about a hidden label or a closed panel (`field--label-hidden`, `kt-accordion-panel-hidden`) or about the place of a heading (`header-alignment`), and keep a block named `header` that is a run of paragraphs, as one named `banner` | default | `a class about a hidden label or the place of a heading does not cost a block its text, not in compat` |

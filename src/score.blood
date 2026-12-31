@@ -402,6 +402,27 @@ priv fn first_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>, s
     bleedability.types.NONE
 }
 
+/// The opening post of an issue or a pull request, which its markup names: it counts however short it is.
+priv fn issue_post(d: bleedability.types.Doc, order: Vec<u32>, text: Vec<u64>) -> u32 {
+    for i in 1..order.len() {
+        let c = order[i]
+        if text[c.to_u64()] == 0 || !bleedability.arena.is_element(d, c) { continue }
+        if bleedability.arena.attr(d, c, "data-testid") == "issue-body" || bleedability.heuristics.has_any(bleedability.arena.attr(d, c, "class"), "js-comment-body") { return c }
+    }
+    bleedability.types.NONE
+}
+
+/// Whether a block is the line in an issue's history that links a commit, a pull request or another issue.
+priv fn is_issue_event(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_tag(d, n, "div") || !bleedability.heuristics.has_any(bleedability.arena.attr(d, n, "class"), "TimelineItem-body|Timeline-Body") { return false }
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "a") && bleedability.heuristics.has_any(bleedability.arena.attr(d, c, "href"), "/commit/|/pull/|/issues/") { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
 /// The least text of a reply: when comments are kept, a short "Thanks!" is one too.
 priv fn least_reply(d: bleedability.types.Doc) -> u64 { if d.tune.keep_comments { 1 } else { 20 } }
 
@@ -484,7 +505,8 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         if !is_no_thread(d, page, all[i].longest) { kinds.push(all[i].clone()) }
     }
     let best = kinds.len()
-    let least: u64 = if d.tune.keep_comments { 1 } else { 4 }
+    let issue = issue_post(d, order, text)
+    let least: u64 = if d.tune.keep_comments || issue != bleedability.types.NONE { 1 } else { 4 }
     for i in 0..kinds.len() {
         if kinds[i].count >= least && (best == kinds.len() || kinds[i].total > kinds[best].total) { best = i }
     }
@@ -497,6 +519,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         }
     }
     if best == kinds.len() { return bleedability.types.NONE }
+    if opening == bleedability.types.NONE { opening = issue }
     let total = kinds[best].total
     let forum = !d.tune.keep_comments && total >= 500 && is_forum(d)
     if forum && opening == bleedability.types.NONE { opening = first_post(d, order, text, size, kinds[best].first) }
@@ -576,6 +599,15 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
             mark_kept(mut d, c)
             // Comments that were asked for are no aside, which cleaning removes.
             if d.tune.keep_comments && bleedability.arena.is_tag(d, c, "aside") { bleedability.arena.set_tag(mut d, c, "section") }
+        }
+        if issue != bleedability.types.NONE && within(d, c, root) && is_issue_event(d, c) {
+            // Its wrappers too: they hold little but links.
+            a = c
+            while a != root && held[a.to_u64()] == 0 {
+                held[a.to_u64()] = 2
+                mark_kept(mut d, a)
+                a = bleedability.arena.parent(d, a)
+            }
         }
     }
     root
@@ -997,12 +1029,12 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
-/// Whether `n`, a block named `banner`, `header` or `community`, is an article all the same: a run of at least three paragraphs side by side, with
-/// 1,000 characters or more.
+/// Whether `n`, a block named `banner`, `header`, `community` or `extra`, is an article all the same: a run of at least three paragraphs side by
+/// side, with 1,000 characters or more.
 priv fn is_prose_banner(d: bleedability.types.Doc, n: u32, names: str, mut budget: u64) -> bool {
     let rest = bleedability.heuristics.lower(names)
-    if !bleedability.heuristics.has_any(rest, "banner|header|community") { return false }
-    for word in ["banner", "header", "community"] { rest = rest.replace(word, " ") }
+    if !bleedability.heuristics.has_any(rest, "banner|header|community|extra") { return false }
+    for word in ["banner", "header", "community", "extra"] { rest = rest.replace(word, " ") }
     if bleedability.heuristics.is_unlikely(rest) || named(d, n, BOILERPLATE) { return false }
     let first: u32 = bleedability.types.NONE
     let count: u64 = 0

@@ -256,8 +256,51 @@ priv fn unfold_sidenotes(mut d: bleedability.types.Doc) {
     }
 }
 
+/// The nearest `p`, `li`, `dd` or `blockquote` around `n`, when `n` and all between them can be seen, else NONE.
+priv fn sentence_host(d: bleedability.types.Doc, n: u32) -> u32 {
+    if !bleedability.heuristics.is_visible(d, n) { return bleedability.types.NONE }
+    let host = bleedability.arena.parent(d, n)
+    for _ in 0..CLIMB {
+        if host == bleedability.types.NONE || !bleedability.arena.is_element(d, host) || !bleedability.heuristics.is_visible(d, host) { return bleedability.types.NONE }
+        if bleedability.arena.is_any(d, host, "|p|li|dd|blockquote|") { return host }
+        if !bleedability.arena.is_any(d, host, "|span|em|i|strong|b|small|") { return bleedability.types.NONE }
+        host = bleedability.arena.parent(d, host)
+    }
+    bleedability.types.NONE
+}
+
+/// Notes in the margin without the checkbox of Tufte CSS: a `<span>` or `<small>` with a class for such notes in
+/// the middle of a sentence, which it would otherwise run into. Each becomes a paragraph below its sentence. A
+/// style sheet numbers them on the page, if anything does, so they get no number here.
+priv fn unfold_plain_sidenotes(mut d: bleedability.types.Doc) {
+    let found: Vec<u32> = []
+    for i in 0..d.nodes.len() {
+        let n = i.to_u32()
+        if !bleedability.arena.is_any(d, n, "|span|small|") { continue }
+        if any_word(bleedability.arena.attr(d, n, "class"), "|sidenote|side-note|marginnote|margin-note|") { found.push(n) }
+    }
+    let last = bleedability.types.NONE
+    let below = bleedability.types.NONE
+    for note in found {
+        let host = sentence_host(d, note)
+        if host == bleedability.types.NONE { continue }
+        let item = !bleedability.arena.is_tag(d, host, "p")
+        let holder = if item { host } else { bleedability.arena.parent(d, host) }
+        if holder == bleedability.types.NONE { continue }
+        if host != last {
+            last = host
+            below = if item { bleedability.types.NONE } else { bleedability.arena.next_sibling(d, host) }
+        }
+        let text = bleedability.arena.new_element(mut d, "p")
+        bleedability.arena.move_children(mut d, note, text)
+        bleedability.arena.insert_before(mut d, holder, text, below)
+        bleedability.arena.detach(mut d, note)
+    }
+}
+
 pub fn mark(mut d: bleedability.types.Doc) {
     unfold_sidenotes(mut d)
+    unfold_plain_sidenotes(mut d)
     let links: Vec<u32> = []
     let page = ""
     for i in 0..d.nodes.len() {

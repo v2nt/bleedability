@@ -5,6 +5,12 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps the opening post of a GitHub issue however short it is, and the lines that link a commit, a pull request or another issue.
+- On a page of few words, default mode returns what `<main>` says, not the header.
+- Default mode converts more MathML without TeX: fenced and enclosed formulas, braces, underlines, prescripts, labeled rows and actions.
+- Default mode moves sidenotes without a checkbox out of the sentence they stand in, to a paragraph below.
+- Default mode keeps an article whose block is named `extra`, also beside a list of related cards.
+- `--compat` writes a `<pre>` that starts with a newline as Readability does.
 - Default mode looks for the article along the block that a page marks as `instapaper_body` before it lets unlikely blocks back in, so comments no longer join an article whose wrapper has `comment` in its name. Readability [pull request 1057](https://github.com/mozilla/readability/pull/1057).
 - Default mode keeps a subheading made of a link to itself when the running text of the article links to it. Readability [pull request 1060](https://github.com/mozilla/readability/pull/1060).
 - Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
