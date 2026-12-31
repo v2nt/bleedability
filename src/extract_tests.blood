@@ -1656,7 +1656,7 @@ test "an article in a block named banner is kept beside related cards, not in co
     assert !run_at(page.replace("\"banner\"", "\"banner sponsor\""), "https://site.example/a", false).text.contains("banner report")
 }
 
-test "a list of reviews in a block named for a footer is found, the footer of a shop is not, not in compat" {
+test "a list of reviews in a block named for a footer is found, the footer of a shop is not" {
     let reviews = ""
     for i in 0..5 { reviews = "$reviews<article class=\"venue\"><h3>Place $i</h3>${filler("venue$i", 4)}</article>" }
     let head = "<div class=\"page-head\"><p>Discover the places to love, with guides, interviews and new openings.</p></div>"
@@ -1672,4 +1672,15 @@ test "a hidden copy of the text does not hide a main column named as a sidebar" 
     let copy = "<div style=\"display:none\"><div>${body.replace("<p>", "").replace("</p>", " ")}</div></div>"
     let page = "<html><body><section class=\"hero\"><p>Six shows to watch, and we could all use some help with our gardens this year.</p></section><article><div class=\"sidebar-content\">$body</div><div class=\"sidebar\">$copy</div></article></body></html>"
     assert run_at(page, "https://site.example/a", false).text.contains("garden report number 8")
+}
+
+test "a frame left open in a noscript does not hide the rest of the page, not in compat" {
+    let tail = "<article>${filler("story", 6)}</article></body></html>"
+    let open = "<html><body><noscript><iframe src=\"https://tags.example/ns.html\" height=\"0\" /></noscript>$tail"
+    assert run_at(open, "https://site.example/a", false).text.contains("story report number 3")
+    assert !run_at(open, "https://site.example/a", true).text.contains("story report number 3")
+    let inner = "<html><body><iframe src=\"/f\"><noscript>No frames here</noscript> frame words</iframe>$tail"
+    let got = run_at(inner, "https://site.example/a", false).text
+    assert got.contains("story report number 3")
+    assert !got.contains("frame words")
 }

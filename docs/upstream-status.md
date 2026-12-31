@@ -305,7 +305,8 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
-| Find a main column whose block is named for a footer, when it has at least 2,000 characters in paragraphs, half of the page's visible text, and does not stand outside a `<main>`. Measure a main column named as a sidebar against the visible text only | default | `a list of reviews in a block named for a footer is found, the footer of a shop is not, not in compat`, `a hidden copy of the text does not hide a main column named as a sidebar` |
+| End an `<iframe>` without an end tag at the `</noscript>` around it, as in `<noscript><iframe src="…" /></noscript>`, instead of reading the rest of the page as its text | default | `a frame left open in a noscript does not hide the rest of the page, not in compat` |
+| Find a main column whose block is named for a footer, when it has at least 2,000 characters in paragraphs, half of the page's visible text, and does not stand outside a `<main>`. Measure a main column named as a sidebar against the visible text only | default | `a list of reviews in a block named for a footer is found, the footer of a shop is not`, `a hidden copy of the text does not hide a main column named as a sidebar` |
 | Keep a block named `banner` that holds at least three paragraphs side by side with 1,000 characters | default | `an article in a block named banner is kept beside related cards, not in compat` |
 | Keep a hidden block that holds at least twice the running text that can be seen: a main column that a script would show. Hidden dialogs and menus stay out | default | `a main column that waits for a script is kept, a hidden dialog or copy is not, not in compat` |
 | Move sidenotes and margin notes marked up as in Tufte CSS below their paragraph, numbered ones as footnotes | default | `notes in the margin become notes below their paragraph, not in compat` |
