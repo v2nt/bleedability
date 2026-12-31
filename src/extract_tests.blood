@@ -2126,6 +2126,18 @@ test "a hidden element that holds most of the page is shown, not in compat" {
     assert !run_at(dialog, "https://site.example/a", false).text.contains("SHOP-39")
 }
 
+test "a page of few words keeps its direction and its signature" {
+    for compat in [false, true] {
+        let plain = run_at("<html><body><div><p>Only a few words stand here.</p></div></body></html>", "https://site.example/a", compat)
+        assert plain.text.trim() == "Only a few words stand here."
+        assert plain.dir.is_empty()
+        let marked = run_at("<html><body><div dir=\"rtl\"><div><p>Only a few words stand here.</p></div></div></body></html>", "https://site.example/a", compat)
+        assert marked.text == plain.text && marked.dir == "rtl"
+        let signed = run_at("<html><body><div><p class=\"byline\">Ann Example</p><p>Only a few words stand here.</p></div></body></html>", "https://site.example/a", compat)
+        assert signed.byline == "Ann Example"
+    }
+}
+
 test "a title given twice in a row is kept once, not in compat" {
     let twice = "<div><h3>Clutch kit for all</h3></div><div><h3><a href=\"/kit\">Clutch kit for all</a></h3></div>"
     let named = "<h3>Older Model</h3><p><a href=\"/old\">Older Model</a> is still sold here, and the kit fits it as well.</p>"
