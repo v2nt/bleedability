@@ -358,6 +358,7 @@ pub fn mark(mut d: bleedability.types.Doc) {
             }
             used.insert(key.clone(), ())
             bleedability.arena.set_attr(mut d, def, DEF, key)
+            d.noted = true
             defs.push(def)
         }
         let key = bleedability.arena.attr(d, def, DEF).to_owned()
@@ -400,6 +401,8 @@ pub fn mark(mut d: bleedability.types.Doc) {
 /// Unmarks references and definitions that lost their partner. With `rescue`, first brings back
 /// definitions that cleaning cut although the article refers to them.
 pub fn settle(mut d: bleedability.types.Doc, article: u32, rescue: bool) {
+    // `mark` took the marks a page came with, so without a note there is none to look for.
+    if !d.noted { return }
     let refs: Vec<u32> = []
     let defs: Vec<u32> = []
     let wanted: std.BTreeMap<str, ()> = std.BTreeMap.new()

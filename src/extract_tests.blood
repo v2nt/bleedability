@@ -2059,6 +2059,23 @@ test "a narrow column of links beside the article goes, not in compat" {
     assert run_at(facts, "https://site.example/a", false).text.contains("made in two sizes")
 }
 
+test "the second copy of a block goes, not in compat" {
+    let said = "The workshop opens at nine and the first group starts with the older engines, which are taken apart, cleaned and put together again before lunch by the people who came to learn how that is done."
+    let more = "After lunch the second group works on the newer engines, with the tools that the first group left on the bench, and writes down what was found, so that the next group can go on from there."
+    let block = "<div><p>$said</p><p>$more</p></div>"
+    let page = "<html><body><article>${filler("text", 6)}<section class=\"wide\">$block</section><section class=\"small\">$block</section><section class=\"tiny\">$block</section>${filler("rest", 3)}</article></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.split("The workshop opens at nine").len() == 2
+    assert run_at(page, "https://site.example/a", true).text.split("The workshop opens at nine").len() == 4
+    // A short text, and one in a quotation, can come again.
+    let brief = page.replace("<p>$more</p>", "")
+    assert run_at(brief, "https://site.example/a", false).text.split("The workshop opens at nine").len() == 4
+    // So can one long paragraph.
+    let single = page.replace("</p><p>$more", " $more")
+    assert run_at(single, "https://site.example/a", false).text.split("The workshop opens at nine").len() == 4
+    let quoted = page.replace(block, "<blockquote>$block</blockquote>")
+    assert run_at(quoted, "https://site.example/a", false).text.split("The workshop opens at nine").len() == 4
+}
+
 test "a front page does not start with a list of its sections, not in compat" {
     let stories = ""
     for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }

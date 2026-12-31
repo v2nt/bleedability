@@ -615,7 +615,10 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     let Run { doc: best, article: best_article, dir, byline, leads, .. } = r
     if best_article == bleedability.types.NONE { return out }
     if primary && !leads.pictures.is_empty() && !has_media(best, best_article) { add_lead_image(mut best, best_article, leads) }
-    if !opts.tune.compat { bleedability.notes.settle(mut best, best_article, true) }
+    if !opts.tune.compat {
+        drop_repeats(mut best, best_article)
+        bleedability.notes.settle(mut best, best_article, true)
+    }
     bleedability.clean.post_process(mut best, best_article, opts)
     if !opts.tune.compat { bleedability.notes.settle(mut best, best_article, false) }
     out.limits = limits | best.limits
@@ -888,6 +891,108 @@ priv fn has_links(src: str, least: u64) -> bool {
         from += at + 3
     }
     true
+}
+
+/// Text as long as this is not said twice on purpose.
+priv const REPEAT: u64 = 300
+
+/// A number that is the same for equal texts, and mostly another for others: the length and a few bytes.
+priv fn mark_of(s: str) -> u64 {
+    let b: [u8] = s
+    let mark: u64 = 0
+    for i in 0..12 { mark = (mark * 31 + b[i * 4].to_u64() + b[b.len() - 1 - i].to_u64() * 7) % 1048576 }
+    (if b.len() > 1048575 { 1048575 } else { b.len() }) * 1048576 + mark
+}
+
+/// Whether `n` stands in code, a formula, a table or a quotation, where the same text can come again, or is dropped already.
+priv fn may_repeat(d: bleedability.types.Doc, article: u32, n: u32) -> bool {
+    let up = n
+    while up != bleedability.types.NONE && up != article {
+        if bleedability.arena.is_any(d, up, "|pre|code|math|table|blockquote|") { return true }
+        up = bleedability.arena.parent(d, up)
+    }
+    up == bleedability.types.NONE
+}
+
+/// Whether `n` is text that is not only white space.
+priv fn says(d: bleedability.types.Doc, n: u32) -> bool {
+    bleedability.arena.is_text(d, n) && d.nodes[n.to_u64()].text.trim().len() > 0
+}
+
+/// Drops the second copy of a block, as pages have that hold one for telephones and one for wide screens.
+priv fn drop_repeats(mut d: bleedability.types.Doc, article: u32) {
+    let long: Vec<u32> = []
+    let order: Vec<u64> = []
+    let c = bleedability.arena.next_in(d, article, article)
+    while c != bleedability.types.NONE {
+        let node: view bleedability.types.Node = d.nodes[c.to_u64()]
+        if node.text.len() >= 100 && node.kind == .Text {
+            order.push(mark_of(node.text) * 16777216 + long.len() % 16777216)
+            long.push(c)
+        }
+        c = bleedability.arena.next_in(d, article, c)
+    }
+    if long.len() < 2 { return }
+    // Texts with the same mark come together, in the order of the page.
+    order.sort()
+    let kept = long[order[0] % 16777216]
+    // The text compared for one page has a limit, whatever it holds.
+    let spent: u64 = 0
+    for i in 1..order.len() {
+        let one = kept
+        let two = long[order[i] % 16777216]
+        if order[i] / 16777216 != order[i - 1] / 16777216 || d.nodes[one.to_u64()].text != d.nodes[two.to_u64()].text || may_repeat(d, article, one) {
+            kept = two
+            continue
+        }
+        if may_repeat(d, article, two) { continue }
+        let found = bleedability.types.NONE
+        let len: u64 = 0
+        loop {
+            let a = bleedability.arena.parent(d, one)
+            let b = bleedability.arena.parent(d, two)
+            if a == b || a == article || b == article { break }
+            // Both are read side by side, up to the first text that differs.
+            let x = a
+            let y = b
+            let size: u64 = 0
+            let texts: u64 = 0
+            let pictures: u64 = 0
+            let more: u64 = 0
+            let same = true
+            while same && x != bleedability.types.NONE {
+                x = bleedability.arena.next_in(d, a, x)
+                while x != bleedability.types.NONE && !says(d, x) {
+                    if bleedability.arena.is_tag(d, x, "img") { pictures += 1 }
+                    spent += 1
+                    x = bleedability.arena.next_in(d, a, x)
+                }
+                y = bleedability.arena.next_in(d, b, y)
+                while y != bleedability.types.NONE && !says(d, y) {
+                    if bleedability.arena.is_tag(d, y, "img") { more += 1 }
+                    spent += 1
+                    y = bleedability.arena.next_in(d, b, y)
+                }
+                if x == bleedability.types.NONE || y == bleedability.types.NONE {
+                    same = x == y
+                } else {
+                    let text = d.nodes[y.to_u64()].text.trim()
+                    same = d.nodes[x.to_u64()].text.trim() == text
+                    size += text.len()
+                    texts += 1
+                    spent += text.len()
+                }
+                if spent > 4000000 { return }
+            }
+            if !same || pictures < more { break }
+            one = a
+            two = b
+            found = b
+            // One paragraph can be said again, a block of several is a copy.
+            len = if texts > 1 { size } else { 0 }
+        }
+        if found != bleedability.types.NONE && len >= REPEAT { bleedability.arena.detach(mut d, found) }
+    }
 }
 
 /// A result as short as this may be one section of a page.
