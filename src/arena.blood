@@ -307,6 +307,12 @@ pub fn next_skip(d: bleedability.types.Doc, root: u32, n: u32) -> u32 {
     bleedability.types.NONE
 }
 
+/// Whether an element may have this tag. It costs no walk; `false` is certain.
+pub fn may_hold(d: bleedability.types.Doc, tag: str) -> bool {
+    let bit = tag_bit(tag, 0, tag.len())
+    (d.tags[bit >> 6] >> (bit & 63).to_u32()) & 1 == 1
+}
+
 /// Descendant elements named `tag` in document order (`"*"` matches all), excluding `root`.
 pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
     let out: Vec<u32> = []
