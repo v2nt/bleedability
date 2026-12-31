@@ -1997,6 +1997,24 @@ test "a forum post loses the counts of its writer and the prompt to log in, not 
     assert same.contains("You must log in")
 }
 
+test "a page that lists stories gives all of its main block, not one section, not in compat" {
+    let stories = ""
+    for i in 0..40 { stories = "$stories<div class=\"tile\"><a href=\"/s$i\"><h3>Story number $i about the clutch trade and its many makers</h3><span>2 hrs ago</span></a></div>" }
+    let told = ""
+    for i in 0..6 { told = "$told<div class=\"tile\"><a href=\"/t$i\"><h3>Told $i</h3></a><p>A short summary, with a comma, of what this one says, for readers who want more than a title.</p></div>" }
+    let page = "<html><body><main><section class=\"promo\"><h2>News</h2><div>$stories</div></section><nav><a href=\"/m\">Menu</a></nav><section><h2>Keeping tabs</h2><div>$told</div></section></main></body></html>"
+    let got = run_at(page, "https://site.example/news", false).text
+    assert got.contains("Story number 39")
+    assert got.contains("Told 5")
+    assert !got.contains("Menu")
+    let same = run_at(page, "https://site.example/news", true).text
+    assert !same.contains("Story number 39")
+    assert same.contains("Told 5")
+    // A page with running text has an article, which leaves such a list out.
+    let post = page.replace(told, filler("text", 6))
+    assert !run_at(post, "https://site.example/news", false).text.contains("Story number 39")
+}
+
 test "a narrow column of links beside the article goes, not in compat" {
     let links = ""
     for i in 0..6 { links = "$links<p><a href=\"/p$i\">Popular story number $i</a>, with a teaser, that says a bit more, about it, for the reader.</p>" }

@@ -311,6 +311,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | --- | --- | --- |
 | Give up a page without any text before the first attempt; the result is the same | both | `a page without text has no article` |
 | Drop a list of cards under a heading such as "Related products" after running text | default | `a list of related products after the text goes, not in compat`, `a list of related articles goes in other languages too, not in compat` |
+| Return all of `<main>` when it has almost no running text, the article found is under 30% of it, and most items of its longest list are missing | default | `a page that lists stories gives all of its main block, not one section, not in compat` |
 | Drop a related list whose heading stands in a wrapper of its own | default | `a related list goes when its heading stands in a wrapper of its own, not in compat` |
 | Drop a short box about the author, unless it is most of the page | default | `a box about the writer goes unless the page is about the writer, not in compat` |
 | Drop the counts beside a forum post and the prompt to log in | default | `a forum post loses the counts of its writer and the prompt to log in, not in compat` |
