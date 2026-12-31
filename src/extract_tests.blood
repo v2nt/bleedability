@@ -1656,6 +1656,15 @@ test "an article in a block named banner is kept beside related cards, not in co
     assert !run_at(page.replace("\"banner\"", "\"banner sponsor\""), "https://site.example/a", false).text.contains("banner report")
 }
 
+test "an article in a block named community is kept beside related cards, not in compat" {
+    let cards = ""
+    for i in 0..8 { cards = "$cards<li class=\"card\"><a href=\"/r$i\"><h3>Related story $i about the town</h3></a><p>The card says, in a few plain words, what the story is about and why the town, or some of it, cares about that.</p></li>" }
+    let page = "<html><body><div class=\"page\"><div class=\"community\">${filler("community", 9)}</div><div class=\"cards\"><ul>$cards</ul></div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("community report number 8")
+    assert !run_at(page, "https://site.example/a", true).text.contains("community report")
+    assert !run_at(page.replace("\"community\"", "\"community sponsor\""), "https://site.example/a", false).text.contains("community report")
+}
+
 test "a list of reviews in a block named for a footer is found, the footer of a shop is not" {
     let reviews = ""
     for i in 0..5 { reviews = "$reviews<article class=\"venue\"><h3>Place $i</h3>${filler("venue$i", 4)}</article>" }
