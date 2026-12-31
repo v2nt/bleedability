@@ -95,7 +95,7 @@ One process per tool, reading **130 Mozilla fixtures** (25.7 MB) in one stream a
 
 ## Known gaps
 
-Default mode can lose sections or include unrelated cards. Its largest fixture difference is `wikipedia-3` (0.865 token F1), where formulas become text. In `--compat`, three [mutation cases](docs/benchmarks.md#parity-with-readability) differ in HTML escaping or whitespace. [All limitations](docs/limits.md) · [Upstream issues](docs/upstream-status.md)
+Default mode can lose sections or include unrelated cards. Its largest fixture difference is `wikipedia-3` (0.865 token F1), where formulas become text. In `--compat`, one [mutation case](docs/benchmarks.md#parity-with-readability) differs, in how `<iframe>` contents are escaped. [All limitations](docs/limits.md) · [Upstream issues](docs/upstream-status.md)
 
 <details>
 <summary>Default-mode differences on the 130 reference pages</summary>

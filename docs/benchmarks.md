@@ -56,7 +56,7 @@ These pages guided the port, so they are not an independent sample. [mutate.mjs]
 
 - 780 comparisons, 755 of them on distinct changed inputs, with no crashes.
 - All 780 matched on article presence. All 729 with a reference article also matched on text and metadata. The seven table-text differences seen with jsdom 26.1.0 disappeared with jsdom 31.3.0.
-- 726 of 729 articles (99.6%) matched on normalized HTML. Two differed by a newline in `<pre>` (`visibility-hidden` in seed 73 and `hidden-nodes` in seed 404). One differed in how markup inside `<iframe>` was escaped (`embedded-videos` in seed 404).
+- 728 of 729 articles (99.9%) matched on normalized HTML. The other differs in how markup inside `<iframe>` is escaped (`embedded-videos` in seed 404), which is deliberate: it is never written as live markup.
 
 A third check on an earlier build used 306 live pages linked from upstream issues, which played no part in the original port. `--compat` returned the same text as Readability with jsdom on all 306. Metadata differed only where Readability returns null and this tool an empty value, or the reverse. Those pages are not in the repository, because they belong to their publishers.
 
