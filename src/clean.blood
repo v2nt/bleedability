@@ -2555,7 +2555,7 @@ priv fn link_in(d: bleedability.types.Doc, n: u32, mut media: bool) -> u32 {
 }
 
 /// Cards often give their title twice in a row, for the picture and for the text or for two layouts. One stays, the
-/// heading with a link if there is one. Two links are the same title only if they lead to the same page.
+/// heading with a link if there is one. One of them has to be a heading. Two links are the same title only if they lead to the same page.
 priv fn drop_repeated_titles(mut d: bleedability.types.Doc, article: u32) {
     let last = bleedability.types.NONE
     let n = bleedability.arena.next_in(d, article, article)
@@ -2585,14 +2585,15 @@ priv fn drop_repeated_titles(mut d: bleedability.types.Doc, article: u32) {
         let before = last
         last = n
         n = next
-        if before == bleedability.types.NONE || len < 10 || len > 300 || bleedability.arena.inner_text(d, before) != bleedability.arena.inner_text(d, last) { continue }
+        if before == bleedability.types.NONE { continue }
+        let headed = bleedability.arena.is_any(d, before, "|h1|h2|h3|h4|h5|h6|")
+        if (!heading && !headed) || len < 10 || len > 300 || bleedability.arena.inner_text(d, before) != bleedability.arena.inner_text(d, last) { continue }
         let seen_first = false
         let seen_second = false
         let first = link_in(d, before, mut seen_first)
         let second = link_in(d, last, mut seen_second)
         let linked = first != bleedability.types.NONE && second != bleedability.types.NONE
         if linked && bleedability.arena.attr(d, first, "href") != bleedability.arena.attr(d, second, "href") { continue }
-        let headed = bleedability.arena.is_any(d, before, "|h1|h2|h3|h4|h5|h6|")
         let later = (heading && !headed) || (heading == headed && !linked && second != bleedability.types.NONE)
         if (later && seen_first) || (!later && seen_second) { continue }
         let gone = if later { before } else { last }

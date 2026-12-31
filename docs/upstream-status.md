@@ -321,7 +321,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Keep a sentence of at least 40 characters in a link or paragraph with `aria-hidden="true"`, unless it is named as a menu, dialog or cookie notice | default | `a sentence with aria-hidden is kept, not in compat` |
 | Find a thread by `DiscussionForumPosting` in its JSON-LD, and its replies by ids such as `reply-body-12` | default | `a thread is found by its JSON-LD and the ids of its replies` |
 | Show a hidden element that holds more than two thirds of the page's nodes, unless it is a dialog, menu, header, footer or sidebar | default | `a hidden element that holds most of the page is shown, not in compat` |
-| Keep one of two equal headings or links in a row; links must lead to the same page and stand alone in their block | default | `a title given twice in a row is kept once, not in compat` |
+| Keep one of two equal titles in a row, a heading and another heading or a link; links must lead to the same page and stand alone in their block | default | `a title given twice in a row is kept once, not in compat` |
 | Drop a short box about the author, unless it is most of the page | default | `a box about the writer goes unless the page is about the writer, not in compat` |
 | Drop the counts beside a forum post and the prompt to log in | default | `a forum post loses the counts of its writer and the prompt to log in, not in compat` |
 | Do not take a sentence about the author, or badge counts after the name, as the byline | default | `a sentence about the writer is not the byline, and counts do not follow a name, not in compat` |
