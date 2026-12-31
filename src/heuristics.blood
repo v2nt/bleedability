@@ -87,9 +87,19 @@ pub const NEGATIVE_AT: [u32; 96] = [0, 0, 4, 120, 0, 0, 128, 256, 2, 0, 0, 0, 0,
 pub const POSITIVE_AT: [u32; 96] = [0, 1, 2050, 4, 0, 8, 0, 0, 48, 0, 0, 0, 0, 64, 0, 0, 896, 0, 0, 4096, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 448, 0, 0, 0, 1040, 0, 0, 0, 0, 0, 0, 2048, 32, 8, 518, 0, 0, 1, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 384, 0, 64, 0, 0, 0, 0, 20, 6144, 0, 0, 0, 512, 9, 0, 0, 0, 1024, 0, 0, 0, 0, 0, 0, 0]
 pub const TRIMMED_AT: [u32; 96] = [0, 16, 0, 3, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 32, 4, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 96, 0, 12, 0, 0, 16, 0, 0, 1920, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 96, 0, 1936, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
+/// The names of page furniture, for `is_furniture`.
+pub const FURNITURE: [str; 26] = ["comment", "disqus", "reply", "related", "recirc", "promo", "share", "social", "newsletter", "subscri", "sidebar", "teaser", "footer", "author", "bio", "advert", "sponsor", "recommend", "popular", "trending", "cookie", "consent", "modal", "popup", "profile", "slideshow"]
+pub const FURNITURE_AT: [u32; 96] = [0, 40960, 16384, 3145729, 2, 0, 4096, 0, 0, 0, 0, 0, 0, 4194304, 256, 0, 25428000, 0, 131100, 33621696, 526336, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32768, 133404, 0, 0, 64, 17410, 0, 0, 33554432, 0, 0, 15995009, 65536, 0, 17301536, 0, 0, 8704, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2112, 512, 131216, 4195328, 524288, 0, 0, 0, 33554432, 0, 0, 8, 1, 2097152, 17911840, 8650756, 0, 0, 2, 8192, 0, 32768, 256, 0, 0, 0, 0, 0, 0, 0, 0]
+/// The panels of consent services.
+pub const CONSENT: [str; 7] = ["onetrust-", "ot-sdk", "cybotcookiebot", "didomi-", "qc-cmp2", "usercentrics", "truste-"]
+pub const CONSENT_AT: [u32; 96] = [0, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 16, 0, 0, 64, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1, 0, 0, 0, 64, 32, 2, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 8, 33, 0, 0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+/// Every name that `is_chrome` looks for holds one of these.
+pub const CHROME: [str; 11] = ["next-", "prev", "post-nav", "adjacent-", "control", "jw-", "cookie", "consent", "privacy-pc", "preference-", "modal"]
+pub const CHROME_AT: [u32; 96] = [0, 8, 0, 208, 0, 0, 0, 0, 0, 0, 32, 0, 0, 1024, 1, 0, 774, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1236, 0, 0, 770, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1024, 514, 0, 0, 0, 256, 8, 0, 0, 32, 144, 64, 0, 0, 0, 4, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+
 /// `has_any` for a list with a table, on the lowercase form of `s`: the low five bits of a letter are the same in both
 /// cases, so nothing is copied, and the few places where a word can begin are compared.
-priv fn has_one(s: str, words: [str], at: [u32; 96]) -> bool {
+pub fn has_one(s: str, words: [str], at: [u32; 96]) -> bool {
     let t: [u8] = s
     let i: u64 = 0
     while i + 2 < t.len() {
