@@ -305,6 +305,8 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Know the notices of more consent services (`gdpr-banner`, CookieYes, Complianz, Moove, iubenda, Osano, Termly, Borlabs, Klaro, tarteaucitron), which are not article text on a retry either | default | `the notice of a consent service is not taken for the article of a short page, not in compat` |
+| Open a hidden block that follows a short line ending in a question mark, as an answer whose reader has yet to open it. Do not take `with-media` in a class for a media block, or `seofooter` for a footer | default | `a closed answer right after its question is kept, a closed block after another line is not, not in compat`, `text named for a layout with media or for a category is kept, not in compat` |
 | Give no weight to class names about a hidden label or a closed panel (`field--label-hidden`, `kt-accordion-panel-hidden`) or about the place of a heading (`header-alignment`), and keep a block named `header` that is a run of paragraphs, as one named `banner` | default | `a class about a hidden label or the place of a heading does not cost a block its text, not in compat` |
 | Keep a block of at least 1,000 characters in paragraphs although its class or id says `media` | default | `prose in a block named media is kept, a row of captions is not, not in compat` |
 | Find a main column whose block is named for a header, under the same conditions as one named for a footer | default | `a main column in a block named for a header is found, not in compat` |

@@ -840,7 +840,7 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
 }
 
 /// Whether `textContent.length` is below `limit`, stopping as soon as it is not.
-priv fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> bool {
+pub fn text_shorter_than(d: bleedability.types.Doc, root: u32, limit: u64) -> bool {
     let total: u64 = 0
     let n = root
     while n != bleedability.types.NONE {

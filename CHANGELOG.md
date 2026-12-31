@@ -5,6 +5,8 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
+- Default mode keeps closed answers that follow their question, text laid out beside a picture, and the text that shops write about a category.
 - Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.
 - Default mode keeps long passages of an article whose block has `media` in its name.
 - Default mode finds more pages whose main column has a name with `header` in it.

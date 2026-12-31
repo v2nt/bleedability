@@ -1110,6 +1110,10 @@ priv fn is_folded(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
             if bleedability.arena.has_attr(d, c, "aria-expanded") { folds = true }
             c = bleedability.arena.next_in(d, control, c)
         }
+        // So does a question, whose answer this is.
+        if !folds && control != bleedability.types.NONE && bleedability.clean.text_shorter_than(d, control, 200) {
+            folds = js_trim(bleedability.arena.text_content(d, control)).ends_with("?")
+        }
     }
     if !folds || bleedability.heuristics.has_any(own, NO_FOLDS) { return false }
     for tag in ["nav", "header", "footer", "aside", "form"] {

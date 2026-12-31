@@ -1720,3 +1720,35 @@ test "a class about a hidden label or the place of a heading does not cost a blo
         assert !old.contains(part)
     }
 }
+
+test "a closed answer right after its question is kept, a closed block after another line is not, not in compat" {
+    let hidden = "style=\"visibility:hidden\" height=\"0\""
+    let answer = "<div><div>What does it cost?</div><div $hidden><div>A visit costs forty euros, and members pay half of that amount.</div></div></div>"
+    let other = "<div><div>Settings</div><div $hidden><div>Choose the language of these pages, and the size of the letters.</div></div></div>"
+    let page = "<html><body><article>${filler("opening", 10)}$answer$other${filler("ending", 4)}</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("A visit costs forty euros")
+    assert !got.contains("Choose the language")
+    assert !run_at(page, "https://site.example/a", true).text.contains("A visit costs forty euros")
+}
+
+test "text named for a layout with media or for a category is kept, not in compat" {
+    let sake = ""
+    for i in 0..6 { sake = "$sake<p>Pour the sake number $i slowly and taste it before you read on.</p>" }
+    let beside = "<div class=\"copy-with-media-holder\">$sake</div>"
+    let page = "<html><body><article>${filler("opening", 10)}$beside${filler("ending", 4)}</article></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("sake number 3")
+    assert !run_at(page, "https://site.example/a", true).text.contains("sake number 3")
+    let category = "<html><body><div class=\"lead-in\">${filler("lead", 6)}</div><div id=\"field-seofootercopy\">${filler("clog", 9)}</div></body></html>"
+    assert run_at(category, "https://site.example/a", false).text.contains("clog report number 3")
+    assert !run_at(category, "https://site.example/a", true).text.contains("clog report number 3")
+}
+
+test "the notice of a consent service is not taken for the article of a short page, not in compat" {
+    let notice = "<div class=\"page-notice\"><div class=\"gdpr-banner\"><p>We use cookies, and other technologies, that are essential to provide you our services, and to measure how you use them, as described in our notice.</p><p>We would also like to use cookies, with your consent, to show you advertising, and to share data with partners.</p></div></div>"
+    let page = "<html><body>$notice<div id=\"item\"><h1>Clutch kit</h1><p>A clutch kit for the older model, new, in its box.</p></div></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("A clutch kit for the older model")
+    assert !got.contains("We use cookies")
+    assert run_at(page, "https://site.example/a", true).text.contains("We use cookies")
+}
