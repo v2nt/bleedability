@@ -1684,3 +1684,20 @@ test "a frame left open in a noscript does not hide the rest of the page, not in
     assert got.contains("story report number 3")
     assert !got.contains("frame words")
 }
+
+test "a main column in a block named for a header is found, not in compat" {
+    let page = "<html><body><div class=\"lead-in\">${filler("lead", 6)}</div><section class=\"headerWrapper\">${filler("service", 24)}</section></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("service report number 3")
+    assert !run_at(page, "https://site.example/a", true).text.contains("service report number 3")
+}
+
+test "prose in a block named media is kept, a row of captions is not, not in compat" {
+    let steps = ""
+    for i in 0..14 { steps = "$steps<p>Check the oil number $i every month and write the result in the book that came with the car.</p>" }
+    let captions = "<div class=\"media-block\"><p>Photo of the shop.</p><ul><li><a href=\"/1\">One</a></li><li><a href=\"/2\">Two</a></li></ul></div>"
+    let page = "<html><body><article>${filler("opening", 10)}<div class=\"media-block-wrapper\">$steps</div>$captions</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("oil number 3")
+    assert !got.contains("Photo of the shop")
+    assert !run_at(page, "https://site.example/a", true).text.contains("oil number 3")
+}

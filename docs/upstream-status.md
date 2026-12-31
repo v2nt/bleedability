@@ -305,6 +305,8 @@ Listed: every issue, and every pull request that was open or closed without merg
 
 | Change | Mode | Test |
 | --- | --- | --- |
+| Keep a block of at least 1,000 characters in paragraphs although its class or id says `media` | default | `prose in a block named media is kept, a row of captions is not, not in compat` |
+| Find a main column whose block is named for a header, under the same conditions as one named for a footer | default | `a main column in a block named for a header is found, not in compat` |
 | End an `<iframe>` without an end tag at the `</noscript>` around it, as in `<noscript><iframe src="…" /></noscript>`, instead of reading the rest of the page as its text | default | `a frame left open in a noscript does not hide the rest of the page, not in compat` |
 | Find a main column whose block is named for a footer, when it has at least 2,000 characters in paragraphs, half of the page's visible text, and does not stand outside a `<main>`. Measure a main column named as a sidebar against the visible text only | default | `a list of reviews in a block named for a footer is found, the footer of a shop is not`, `a hidden copy of the text does not hide a main column named as a sidebar` |
 | Keep a block named `banner` that holds at least three paragraphs side by side with 1,000 characters | default | `an article in a block named banner is kept beside related cards, not in compat` |

@@ -697,10 +697,10 @@ pub fn prose_len(d: bleedability.types.Doc, n: u32) -> u64 {
     prose
 }
 
-/// Whether `node` is an article although it is named `banner`.
+/// Whether `node` is an article, or a good part of one, although it is named `banner` or `media`.
 priv fn is_prose_banner(d: bleedability.types.Doc, node: u32) -> bool {
     let label = label_of(d, node)
-    label.contains("banner") && !bleedability.heuristics.has_any(label.replace("banner", " "), NOT_PROSE) && !text_shorter_than(d, node, 1000) && prose_len(d, node) >= 1000
+    (label.contains("banner") || label.contains("media")) && !bleedability.heuristics.has_any(label.replace("banner", " ").replace("media", " "), NOT_PROSE) && !text_shorter_than(d, node, 1000) && prose_len(d, node) >= 1000
 }
 
 /// Whether `node` is the main column under a sidebar's name: its paragraphs are at least half of what its parent holds.

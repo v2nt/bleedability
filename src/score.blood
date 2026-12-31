@@ -1051,16 +1051,17 @@ priv fn shown_len(d: bleedability.types.Doc, n: u32) -> u64 {
     if hidden < all { all - hidden } else { 0 }
 }
 
-/// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar" or "footer", when they
+/// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", "footer" or "header", when they
 /// are at least half of the page's unlinked text, `page_text`; else 0. Scripts that keep a sidebar in view wrap
 /// the main column in the same way.
 priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u64) -> u64 {
     let rest = bleedability.heuristics.lower(names)
-    if bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest).replace("footer", " ")) { return 0 }
+    if bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest).replace("footer", " ").replace("header", " ")) { return 0 }
     let prose = bleedability.clean.prose_len(d, n)
-    if rest.contains("footer") && !bleedability.heuristics.has_ancestor(d, n, "main", 0) && !bleedability.arena.by_tag(d, 0, "main").is_empty() { return 0 }
+    let edge = rest.contains("footer") || rest.contains("header")
+    if edge && !bleedability.heuristics.has_ancestor(d, n, "main", 0) && !bleedability.arena.by_tag(d, 0, "main").is_empty() { return 0 }
     // The end of a page often has a text of its own, about the shop or the law.
-    let least: u64 = if rest.contains("footer") { 2000 } else { 500 }
+    let least: u64 = if edge { 2000 } else { 500 }
     if prose >= least && prose * 2 >= page_text { prose } else { 0 }
 }
 
@@ -1369,7 +1370,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 } else {
                     kept = holds_article(d, node, mut looks) || is_prose_banner(d, node, match_string, mut looks)
                     // A block that goes is not walked, so each one is measured once.
-                    if !kept && (match_string.contains("idebar") || (tag != "footer" && match_string.contains("ooter"))) {
+                    if !kept && (match_string.contains("idebar") || (tag != "footer" && match_string.contains("ooter")) || (tag != "header" && match_string.contains("eader"))) {
                         if !measured {
                             page_text = shown_len(d, body_of(d))
                             measured = true

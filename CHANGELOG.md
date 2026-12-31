@@ -5,6 +5,8 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps long passages of an article whose block has `media` in its name.
+- Default mode finds more pages whose main column has a name with `header` in it.
 - Default mode no longer loses the rest of a page after a tag manager's `<noscript><iframe … /></noscript>`.
 - Default mode finds more articles whose main column has a name with `footer` or `sidebar` in it.
 - Default mode keeps an article whose block is named `banner`, also beside a list of related cards.
