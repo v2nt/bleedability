@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/v2nt/bleedability.svg)](https://bloodpkg.org/pkg/v2nt/bleedability/)
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
