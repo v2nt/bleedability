@@ -365,13 +365,14 @@ priv fn is_reply_item(d: bleedability.types.Doc, n: u32) -> bool {
 /// `all` less `part`, or 0: text in links counts for a reply inside the link but not for the blocks around it.
 priv fn beyond(all: u64, part: u64) -> u64 { if all > part { all - part } else { 0 } }
 
-/// Whether an id names one comment by its number, as in "comment-12"; "comments" and "comment-form" do not.
-priv fn is_reply_id(id: str) -> bool {
+/// Whether an id names one comment by its number, as in "comment-12" or "reply-body-12"; "comments" and "comment-form" do not.
+priv fn is_reply_id(id: view str) -> bool {
+    // Most blocks have no such id, which its last letter tells: 48 to 57 are the digits.
+    if id.len() < 6 || id.byte(id.len() - 1) < 48 || id.byte(id.len() - 1) > 57 { return false }
     let name = bleedability.heuristics.lower(id)
-    if !name.starts_with("comment") { return false }
-    let number = name.replace("comment", "").replace("-", "").replace("_", "")
+    if !name.starts_with("comment") && !name.starts_with("reply") { return false }
+    let number = name.replace("comment", "").replace("reply", "").replace("body", "").replace("-", "").replace("_", "")
     if number.is_empty() { return false }
-    // 48 to 57 are the digits.
     for i in 0..number.len() {
         if number.byte(i) < 48 || number.byte(i) > 57 { return false }
     }
@@ -380,6 +381,7 @@ priv fn is_reply_id(id: str) -> bool {
 
 /// Whether a page says that it is a discussion, in its address or in schema.org terms.
 priv fn is_forum(d: bleedability.types.Doc) -> bool {
+    if d.forum { return true }
     let address = bleedability.heuristics.lower(d.page)
     let from = address.find("://") ?? 0
     let host = address[from..address.len()]
@@ -450,8 +452,8 @@ priv fn is_reply_block(d: bleedability.types.Doc, n: u32) -> bool {
     if is_reply_item(d, n) { return true }
     let class = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class"))
     // A card that says its story can be commented on is no comment.
+    if !d.tune.compat && is_reply_id(bleedability.arena.attr(d, n, "id")) { return true }
     if d.tune.keep_comments {
-        if is_reply_id(bleedability.arena.attr(d, n, "id")) { return true }
         class = class.replace("commentable", " ")
     }
     bleedability.heuristics.has_any(class, REPLIES)

@@ -2100,6 +2100,22 @@ test "a list of other goods beside a short description is dropped" {
     assert run_at(only, "https://site.example/a", false).text.contains("Clutch kit number 3")
 }
 
+test "a sentence with aria-hidden is kept, not in compat" {
+    let page = "<html><body><article>${filler("text", 6)}<p><a href=\"/b\" aria-hidden=\"true\">MARK-A says in one sentence what the next story is about.</a></p><p aria-hidden=\"true\">MARK-B</p><div aria-hidden=\"true\">MARK-C is a slide that a script shows after the other ones.</div><p class=\"modal-text\" aria-hidden=\"true\">MARK-D asks to accept what nobody has read to the end.</p>${filler("rest", 3)}</article></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("MARK-A") && !text.contains("MARK-B") && !text.contains("MARK-C") && !text.contains("MARK-D")
+    assert !run_at(page, "https://site.example/a", true).text.contains("MARK-A")
+}
+
+test "a thread is found by its JSON-LD and the ids of its replies" {
+    let replies = ""
+    for i in 1..9 { replies = "$replies<div class=\"p-4\" id=\"$i\"><div><div><b>Reader $i</b></div><div class=\"text\" id=\"reply-body-10$i\"><p>REPLY-$i The clutch kit fits the older model as well.</p><p>It took an hour to install here.</p></div></div></div>" }
+    let body = "<body><main><h1>Which clutch kit fits?</h1><div><div class=\"px-4\"><div><div id=\"original-post\"><div class=\"text\" id=\"thread-body\">${filler("OPENING", 8)}</div></div></div></div></div>$replies</main></body></html>"
+    let page = "<html><head><script type=\"application/ld+json\">{\"@type\": \"DiscussionForumPosting\"}</script></head>$body"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("REPLY-1") && text.contains("REPLY-8") && text.contains("OPENING")
+}
+
 test "a front page does not start with a list of its sections, not in compat" {
     let stories = ""
     for i in 0..6 { stories = "$stories<section><h2><a href=\"/a$i\">Story $i of the day</a></h2><p>The clutch kit for the older model, which is still sold here, fits without changes, and it takes an hour to install.</p></section>" }

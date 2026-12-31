@@ -92,6 +92,8 @@ pub struct Doc {
     pub hint: Vec<bool> = []
     /// `notes.mark` found a note, so there are notes to settle.
     pub noted: bool = false
+    /// The JSON-LD of the page calls it a discussion.
+    pub forum: bool = false
 }
 
 /// Readability's three retry flags.
