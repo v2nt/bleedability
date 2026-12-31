@@ -997,12 +997,12 @@ priv fn holds_article(d: bleedability.types.Doc, n: u32, mut budget: u64) -> boo
     false
 }
 
-/// Whether `n`, a block named `banner`, `header` or `community`, is an article all the same: a run of at least three paragraphs side by side, with
-/// 1,000 characters or more.
+/// Whether `n`, a block named `banner`, `header`, `community` or `extra`, is an article all the same: a run of at least three paragraphs side by
+/// side, with 1,000 characters or more.
 priv fn is_prose_banner(d: bleedability.types.Doc, n: u32, names: str, mut budget: u64) -> bool {
     let rest = bleedability.heuristics.lower(names)
-    if !bleedability.heuristics.has_any(rest, "banner|header|community") { return false }
-    for word in ["banner", "header", "community"] { rest = rest.replace(word, " ") }
+    if !bleedability.heuristics.has_any(rest, "banner|header|community|extra") { return false }
+    for word in ["banner", "header", "community", "extra"] { rest = rest.replace(word, " ") }
     if bleedability.heuristics.is_unlikely(rest) || named(d, n, BOILERPLATE) { return false }
     let first: u32 = bleedability.types.NONE
     let count: u64 = 0

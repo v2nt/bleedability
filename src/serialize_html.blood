@@ -43,7 +43,8 @@ priv fn open(d: bleedability.types.Doc, n: u32, mut out: std.bytes.Bytes) -> boo
     }
     out.push_byte(62)
     if is_childless(d, n, tag) { return false }
-    if tag == "pre" || tag == "textarea" || tag == "listing" {
+    // A parser drops one newline there, so another keeps it. jsdom writes none, and neither does `--compat`.
+    if !d.tune.compat && (tag == "pre" || tag == "textarea" || tag == "listing") {
         let c = bleedability.arena.first_child(d, n)
         if c != bleedability.types.NONE && bleedability.arena.is_text(d, c) && d.nodes[c.to_u64()].text.len() > 0 {
             if d.nodes[c.to_u64()].text.byte(0) == 10 { out.push_byte(10) }

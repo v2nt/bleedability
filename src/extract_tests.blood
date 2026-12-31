@@ -1717,6 +1717,26 @@ test "a hidden block in a modal stays hidden" {
     }
 }
 
+test "a note in the margin without a checkbox leaves its sentence, not in compat" {
+    let first = "<p>The claim <span class=\"sidenote\">Bare note.</span>goes on.</p>"
+    let list = "<ul><li>The item <small class=\"marginnote\">Item note.</small>goes on.</li></ul>"
+    let page = "<html><body><article>${filler("opening", 4)}$first$list${filler("closing", 4)}</article></body></html>"
+    let got = run_at(page, "https://site.example/a", false).markdown
+    assert got.contains("The claim goes on.\n\nBare note.")
+    assert got.contains("The item goes on.")
+    assert got.contains("Item note.")
+    assert run_at(page, "https://site.example/a", true).text.contains("Bare note.goes on.")
+}
+
+test "an article in a block named extra is kept beside related cards, not in compat" {
+    let cards = ""
+    for i in 0..8 { cards = "$cards<li class=\"card\"><a href=\"/r$i\"><h3>Related story $i about the town</h3></a><p>The card says, in a few plain words, what the story is about and why the town, or some of it, cares about that.</p></li>" }
+    let page = "<html><body><div class=\"page\"><div class=\"extra\">${filler("extra", 9)}</div><div class=\"cards\"><ul>$cards</ul></div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("extra report number 8")
+    assert !run_at(page, "https://site.example/a", true).text.contains("extra report")
+    assert !run_at(page.replace("\"extra\"", "\"extra sponsor\""), "https://site.example/a", false).text.contains("extra report")
+}
+
 test "a sidenote in something hidden stays hidden" {
     let mark = "<label class=\"margin-toggle\"></label><input type=\"checkbox\"><span class=\"marginnote\">Secret note.</span>"
     let page = "<html><body><article>${filler("story", 6)}<p>Start <span hidden>$mark</span> more words.</p><p hidden>Gone $mark</p></article></body></html>"

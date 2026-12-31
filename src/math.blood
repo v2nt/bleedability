@@ -351,7 +351,7 @@ priv fn arg(s: str) -> str { if s.len() == 1 { s.clone() } else { "{${s}}" } }
 priv fn combine(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
     let k = p.len()
     match bleedability.arena.tag_of(d, n) {
-        "math" | "mrow" | "mstyle" | "mpadded" | "msqrt" | "mtd" => {
+        "math" | "mrow" | "mstyle" | "mpadded" | "msqrt" | "mtd" | "merror" => {
             let all = join(p)
             if bleedability.arena.is_tag(d, n, "msqrt") { return .Some("\\sqrt{${all}}") }
             .Some(all)
@@ -367,6 +367,9 @@ priv fn combine(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
         "mfrac" if k == 2 && bleedability.arena.attr(d, n, "linethickness").starts_with("0") => .Some("{${p[0]} \\atop ${p[1]}}"),
         "mfrac" if k == 2 => .Some("\\frac{${p[0]}}{${p[1]}}"),
         "mroot" if k == 2 => .Some("\\sqrt[${p[1]}]{${p[0]}}"),
+        "munderover" if k == 3 => .Some("\\overset{${p[2]}}{\\underset{${p[1]}}{${p[0]}}}"),
+        "munder" if k == 2 && p[1] == "⏟" => .Some("\\underbrace{${p[0]}}"),
+        "munder" if k == 2 && (p[1] == "\\_" || p[1] == "̲" || p[1] == "¯" || p[1] == "‾") => .Some("\\underline{${p[0]}}"),
         "munder" if k == 2 => .Some(if takes_limits(p[0]) { "${p[0]}_${arg(p[1])}" } else { "\\underset{${p[1]}}{${p[0]}}" }),
         "mover" if k == 2 => .Some(match p[1] {
             "\\hat{}" | "ˆ" => "\\hat{${p[0]}}",
@@ -375,14 +378,120 @@ priv fn combine(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
             "\\to" | "⃗" => "\\vec{${p[0]}}",
             "˙" | "." => "\\dot{${p[0]}}",
             "¨" => "\\ddot{${p[0]}}",
+            "⏞" => "\\overbrace{${p[0]}}",
             _ => if takes_limits(p[0]) { "${p[0]}^${arg(p[1])}" } else { "\\overset{${p[1]}}{${p[0]}}" },
         }),
         "mtr" => .Some(std.text.join(p, " & ")),
+        // The first cell is the row's label, which stands beside the row.
+        "mlabeledtr" if k > 1 => .Some("${std.text.join(p[1..k].to_vec(), " & ")} & ${p[0]}"),
+        "mfenced" => fenced(d, n, p),
+        "menclose" => enclosed(bleedability.arena.attr(d, n, "notation").trim(), join(p)),
+        "mmultiscripts" if k > 0 => scripts(d, n, p),
+        "none" | "mprescripts" => .Some(""),
+        // Only the part that is shown first.
+        "maction" if k > 0 => {
+            let chosen = std.num.parse_u64(bleedability.arena.attr(d, n, "selection").trim()) catch { _ => 1 }
+            .Some(if chosen >= 1 && chosen <= k { p[chosen - 1].clone() } else { p[0].clone() })
+        },
         "mtable" => .Some("\\begin{matrix} ${std.text.join(p, " \\\\ ")} \\end{matrix}"),
         // An unknown element, or a known one with the wrong number of children.
         _ => .None,
     }
 }
+
+/// `mfenced`: its children between two fences, with separators, by default `(a,b)`.
+priv fn fenced(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
+    let open: str = if bleedability.arena.has_attr(d, n, "open") { bleedability.arena.attr(d, n, "open").trim() } else { "(" }
+    let shut: str = if bleedability.arena.has_attr(d, n, "close") { bleedability.arena.attr(d, n, "close").trim() } else { ")" }
+    let .Some(left) = fence(open) else { return .None }
+    let .Some(right) = fence(shut) else { return .None }
+    let marks: Vec<str> = []
+    if bleedability.arena.has_attr(d, n, "separators") {
+        for c in bleedability.arena.attr(d, n, "separators").split_whitespace() {
+            let at: u64 = 0
+            while at < c.len() {
+                let to = at + 1
+                while to < c.len() && !c.is_char_boundary(to) { to += 1 }
+                marks.push(symbol(c[at..to].clone(), false))
+                at = to
+            }
+        }
+    } else {
+        marks.push(",")
+    }
+    let parts: Vec<str> = []
+    for i in 0..p.len() {
+        // The last separator is used again when there are too few.
+        if i > 0 && marks.len() > 0 { parts.push(marks[std.num.min(i - 1, marks.len() - 1)].clone()) }
+        parts.push(p[i].clone())
+    }
+    .Some("\\left$left ${join(parts)} \\right$right")
+}
+
+/// TeX for a fence that can follow `\left`.
+priv fn fence(s: str) -> Option<str> {
+    match s {
+        "" => .Some("."),
+        "(" | ")" | "[" | "]" | "|" | "/" => .Some(s.clone()),
+        "{" => .Some("\\{"),
+        "}" => .Some("\\}"),
+        "‖" | "∥" | "||" => .Some("\\|"),
+        "⟨" | "〈" | "<" => .Some("\\langle"),
+        "⟩" | "〉" | ">" => .Some("\\rangle"),
+        "⌊" => .Some("\\lfloor"),
+        "⌋" => .Some("\\rfloor"),
+        "⌈" => .Some("\\lceil"),
+        "⌉" => .Some("\\rceil"),
+        _ => .None,
+    }
+}
+
+/// `menclose` with one notation TeX has a command for.
+priv fn enclosed(notation: str, inner: str) -> Option<str> {
+    match notation {
+        "box" => .Some("\\boxed{${inner}}"),
+        "radical" => .Some("\\sqrt{${inner}}"),
+        "top" => .Some("\\overline{${inner}}"),
+        "bottom" => .Some("\\underline{${inner}}"),
+        "updiagonalstrike" => .Some("\\cancel{${inner}}"),
+        "downdiagonalstrike" => .Some("\\bcancel{${inner}}"),
+        "updiagonalstrike downdiagonalstrike" | "downdiagonalstrike updiagonalstrike" => .Some("\\xcancel{${inner}}"),
+        _ => .None,
+    }
+}
+
+/// `mmultiscripts`: a base, pairs of lower and upper scripts, and after `mprescripts` the pairs that stand before it.
+priv fn scripts(d: bleedability.types.Doc, n: u32, p: Vec<str>) -> Option<str> {
+    let split = p.len()
+    let at: u64 = 0
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE && at < p.len() {
+        if bleedability.arena.is_tag(d, c, "mprescripts") {
+            split = at
+            break
+        }
+        at += 1
+        c = bleedability.arena.next_element(d, c)
+    }
+    if split == 0 || split % 2 == 0 || (split < p.len() && (p.len() - split) % 2 == 0) { return .None }
+    let out: str = ""
+    let i = split + 1
+    while i + 1 < p.len() {
+        out.push("{}${script("_", p[i])}${script("^", p[i + 1])}")
+        i += 2
+    }
+    out.push(arg(p[0]))
+    i = 1
+    while i + 1 < split {
+        // A second pair needs a base of its own.
+        if i > 1 { out.push("{}") }
+        out.push("${script("_", p[i])}${script("^", p[i + 1])}")
+        i += 2
+    }
+    .Some(out)
+}
+
+priv fn script(sign: str, s: str) -> str { if s.is_empty() { "" } else { "$sign${arg(s)}" } }
 
 priv fn takes_limits(s: str) -> bool {
     match s {
