@@ -1,6 +1,6 @@
 # Upstream issues and pull requests
 
-How bleedability covers [mozilla/readability](https://github.com/mozilla/readability). Compared with upstream commit `ab4027a8b37669745016869a37a504727992b2ba`. Written 2026-12-27.
+How bleedability covers [mozilla/readability](https://github.com/mozilla/readability). Compared with upstream commit `ab4027a8b37669745016869a37a504727992b2ba`. Written 2026-12-27, with the pull requests up to 1061 added 2026-12-31.
 
 Listed: every issue, and every pull request that was open or closed without merging. Merged pull requests are contained in that commit and are not listed.
 
@@ -18,10 +18,10 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Not fixed | 0 | 0 | 0 | 0 |
 | Declined | 41 | 3 | 21 | 65 |
 | Not verified | 74 | 0 | 0 | 74 |
-| Implemented | 98 | 18 | 8 | 124 |
-| Already covered | 261 | 5 | 35 | 301 |
+| Implemented | 98 | 22 | 8 | 128 |
+| Already covered | 261 | 6 | 35 | 302 |
 | Not applicable | 168 | 3 | 22 | 193 |
-| **Total** | 642 | 29 | 86 | 757 |
+| **Total** | 642 | 34 | 86 | 762 |
 
 ## Declined (65)
 
@@ -172,7 +172,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1031](https://github.com/mozilla/readability/issues/1031) | issue | seekingalpha.com - Reverts back to normal when enabling reader mode | Seekingalpha copy has no article paragraphs (bot shell), output empty |
 | [1043](https://github.com/mozilla/readability/issues/1043) | issue | de.wikifur.com - Reverts back to normal when enabling reader mode | de.wikifur not in corpus; reader button symptom only |
 
-## Implemented (124)
+## Implemented (128)
 
 | # | Kind | Title | Mode | Test or note |
 | --- | --- | --- | --- | --- |
@@ -271,7 +271,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [946](https://github.com/mozilla/readability/issues/946) | issue | BUG: Missing data from `cedardb.com/blog` | default | `issue 946: a section heading about pagination stays` |
 | [948](https://github.com/mozilla/readability/issues/948) | issue | Missing first article's section for decolonizepalestine.com/myth/a-... | default | `issue 948: the opening section in another numbered module is kept` |
 | [957](https://github.com/mozilla/readability/issues/957) | issue | Preserve videos in paragraphs | default | `paragraph holding only video or audio is kept` |
-| [963](https://github.com/mozilla/readability/issues/963) | issue | Readability strips out too much HTML, breaking anchor links | default | `issue 963: the id of a removed subhead moves to what it introduced` (targets inside removed sections stay unresolved) |
+| [963](https://github.com/mozilla/readability/issues/963) | issue | Readability strips out too much HTML, breaking anchor links | default | `issue 963: the id of a removed subhead moves to what it introduced` (targets inside removed sections stay unresolved; a subhead that the text links to stays, see #1060) |
 | [964](https://github.com/mozilla/readability/issues/964) | issue | Page is computed as "probably readerable" but parsing results in no... | default | `hidden body is used when nothing else is left` |
 | [965](https://github.com/mozilla/readability/issues/965) | issue | Anchor permalinks display issues | default | `icon permalinks leave headings` |
 | [975](https://github.com/mozilla/readability/issues/975) | PR, open | Extract image URL | default | `metadata image order and address check` (relative addresses need --url) |
@@ -300,6 +300,10 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1048](https://github.com/mozilla/readability/issues/1048) | issue | Data table reduced to its rows without &lt;table&gt; when cells hold 25+... | default | `a data table with a header class survives` |
 | [1053](https://github.com/mozilla/readability/issues/1053) | PR, open | Preserve enclosing table when row or section becomes topCandidate | default | `a data table that won stays whole and top_candidates is honoured` |
 | [1056](https://github.com/mozilla/readability/issues/1056) | PR, open | Keep footnotes linked from a sibling block of article text | default | `cited footnotes beside the article are kept` |
+| [1057](https://github.com/mozilla/readability/issues/1057) | PR, open | Preserve publisher-marked articles before relaxing comment filters | default | `default mode looks along the body marked for read-later services before comments come back` |
+| [1058](https://github.com/mozilla/readability/issues/1058) | PR, open | Keep the best-scoring section inside a layout wrapper | default | `issue 1058: default mode keeps the best section inside a layout widget` |
+| [1059](https://github.com/mozilla/readability/issues/1059) | PR, open | Recover article sections split by nested layout wrappers | default | `issue 1059: default mode joins the text sections of one article split by layout wrappers` |
+| [1060](https://github.com/mozilla/readability/issues/1060) | PR, open | Preserve self-linked subheadings referenced from article text | default | `default mode keeps a subheading that links to itself when the text links to it` |
 
 ## Not from an upstream report
 
@@ -380,7 +384,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | `--check` accepts an essay set in one `font`, table cell or similar and parted by double breaks: three paragraphs of 100 characters, or ten of 50 | default | `an essay parted by double breaks in a font or a cell is readerable, not in compat`, `an essay of one sentence paragraphs in a font or a cell is readerable, not in compat` |
 | A charset name in a `<meta>` that byte 1024 cuts in two is read whole | both | `a charset name that byte 1024 cuts in two is read whole` |
 
-## Already covered (301)
+## Already covered (302)
 
 | # | Kind | Title | Reason |
 | --- | --- | --- | --- |
@@ -685,6 +689,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | [1051](https://github.com/mozilla/readability/issues/1051) | PR, closed | fix(JSDOMParser): prevent cursor rewind on unterminated comments in... | Tested: unclosed comment terminates and article extracts |
 | [1054](https://github.com/mozilla/readability/issues/1054) | PR, open | Guard against null parentOfTopCandidate when topCandidate is outsid... | Tested: content in head or outside body extracts, no crash |
 | [1055](https://github.com/mozilla/readability/issues/1055) | issue | parse() is very slow on deeply nested pages with little text (_getT... | 2000 and 8000 nested divs finish under 0.5s with a depth-limit warning |
+| [1061](https://github.com/mozilla/readability/issues/1061) | PR, open | Cache text lengths in _cleanConditionally to avoid rereading subtrees | Same report as #1055: 100, 2000 and 8000 nested divs finish under 0.1 s in both modes |
 
 ## Not applicable (193)
 

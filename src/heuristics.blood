@@ -922,6 +922,14 @@ priv fn unicode_tokens(s: str) -> Vec<str> {
     out
 }
 
+/// Whether `s` holds a letter or a digit of any script, as the pattern `[\p{L}\p{N}]` finds one.
+pub fn has_letter(s: view str) -> bool {
+    for c in s.chars() {
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || is_wide_letter(c) { return true }
+    }
+    false
+}
+
 priv fn is_wide_letter(c: u32) -> bool {
     if c < 0xC0 || c == 0xD7 || c == 0xF7 || bleedability.arena.is_space(c) { return false }
     !((c >= 0x2000 && c <= 0x2BFF) || (c >= 0x3000 && c <= 0x303F) || (c >= 0xFE10 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF0F) || (c >= 0xFF1A && c <= 0xFF20))

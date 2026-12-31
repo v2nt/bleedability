@@ -5,6 +5,8 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode looks for the article along the block that a page marks as `instapaper_body` before it lets unlikely blocks back in, so comments no longer join an article whose wrapper has `comment` in its name. Readability [pull request 1057](https://github.com/mozilla/readability/pull/1057).
+- Default mode keeps a subheading made of a link to itself when the running text of the article links to it. Readability [pull request 1060](https://github.com/mozilla/readability/pull/1060).
 - Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
 - Default mode keeps closed answers that follow their question, text laid out beside a picture, and the text that shops write about a category.
 - Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.

@@ -1319,6 +1319,37 @@ priv fn alnum(s: str) -> str {
 
 /// First pass: drops non-content nodes, rewrites DIVs and returns the elements to score. `lost` counts the text
 /// of dropped blocks that may be the main column (see `column_prose`).
+/// Whether `n` lies on the path that the page marks for read-later services.
+pub fn hinted(d: bleedability.types.Doc, n: u32) -> bool { d.hint.get_cloned(n.to_u64()) ?? false }
+
+/// Readability pull request 1057: the one visible `.instapaper_body` of the page, followed down while it
+/// wraps a single `div`, with all its ancestors. Empty when the page marks no such block, or more than one.
+pub fn publisher_path(d: bleedability.types.Doc) -> Vec<u32> {
+    let none: Vec<u32> = []
+    let page = body_of(d)
+    if page == bleedability.types.NONE { return none }
+    let found = bleedability.types.NONE
+    let n = page
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && bleedability.math.has_word(bleedability.arena.attr(d, n, "class"), "instapaper_body") {
+            if found != bleedability.types.NONE { return none }
+            found = n
+        }
+        n = bleedability.arena.next_in(d, page, n)
+    }
+    if found == bleedability.types.NONE || !bleedability.heuristics.is_visible(d, found) { return none }
+    // Publishers wrap the body in single containers for their own scripts.
+    let content = found
+    while bleedability.heuristics.has_single_tag(d, content, "div") { content = bleedability.arena.first_element(d, content) }
+    let path: Vec<u32> = []
+    let a = content
+    while a != bleedability.types.NONE {
+        path.push(a)
+        a = bleedability.arena.parent(d, a)
+    }
+    path
+}
+
 priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: str, mut byline: str, mut titled: u32, mut lost: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
@@ -1364,7 +1395,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         let tag_name = bleedability.arena.tag_of(d, node).to_owned()
         if modern && !nameless(d, node) {
             let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, node, "class")} ${bleedability.arena.attr(d, node, "id")}")
-            if is_consent_panel(d, node, tag_name, cls) || (f.strip_unlikely && is_chrome(d, node, tag_name, cls)) {
+            if is_consent_panel(d, node, tag_name, cls) || (f.strip_unlikely && !hinted(d, node) && is_chrome(d, node, tag_name, cls)) {
                 node = remove_and_next(mut d, node)
                 continue
             }
@@ -1397,7 +1428,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             continue
         }
         if f.strip_unlikely {
-            let unlikely = !(modern && bleedability.heuristics.is_thread(d, node)) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
+            let unlikely = !(modern && (bleedability.heuristics.is_thread(d, node) || hinted(d, node))) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
             let role = is_unlikely_role(bleedability.arena.attr(d, node, "role"))
             let kept = false
             if modern && unlikely && !role {
