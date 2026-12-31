@@ -923,12 +923,14 @@ priv fn says(d: bleedability.types.Doc, n: u32) -> bool {
 priv fn drop_repeats(mut d: bleedability.types.Doc, article: u32) {
     let long: Vec<u32> = []
     let order: Vec<u64> = []
-    // The nodes are read as they are stored, which is the order of the page and quicker than a walk.
-    for i in 0..d.nodes.len() {
-        if d.nodes[i].text.len() >= 100 && d.nodes[i].kind == .Text {
-            order.push(mark_of(d.nodes[i].text) * 16777216 + long.len() % 16777216)
-            long.push(i.to_u32())
+    let c = bleedability.arena.next_in(d, article, article)
+    while c != bleedability.types.NONE {
+        let node: view bleedability.types.Node = d.nodes[c.to_u64()]
+        if node.text.len() >= 100 && node.kind == .Text {
+            order.push(mark_of(node.text) * 16777216 + long.len() % 16777216)
+            long.push(c)
         }
+        c = bleedability.arena.next_in(d, article, c)
     }
     if long.len() < 2 { return }
     // Texts with the same mark come together, in the order of the page.
