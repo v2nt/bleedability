@@ -1655,3 +1655,21 @@ test "an article in a block named banner is kept beside related cards, not in co
     assert !run_at(page, "https://site.example/a", true).text.contains("banner report")
     assert !run_at(page.replace("\"banner\"", "\"banner sponsor\""), "https://site.example/a", false).text.contains("banner report")
 }
+
+test "a list of reviews in a block named for a footer is found, the footer of a shop is not, not in compat" {
+    let reviews = ""
+    for i in 0..5 { reviews = "$reviews<article class=\"venue\"><h3>Place $i</h3>${filler("venue$i", 4)}</article>" }
+    let head = "<div class=\"page-head\"><p>Discover the places to love, with guides, interviews and new openings.</p></div>"
+    let page = "<html><body>$head<div class=\"page-footer\"><div class=\"venues\">$reviews</div></div></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("venue4 report number 3")
+    let shop = "<html><body><main>$head${filler("shoe", 5)}</main><div class=\"page-footer\"><div class=\"venues\">$reviews</div></div></body></html>"
+    let sold = run_at(shop, "https://site.example/a", false).text
+    assert sold.contains("shoe report number 4") && !sold.contains("venue4 report")
+}
+
+test "a hidden copy of the text does not hide a main column named as a sidebar" {
+    let body = filler("garden", 9)
+    let copy = "<div style=\"display:none\"><div>${body.replace("<p>", "").replace("</p>", " ")}</div></div>"
+    let page = "<html><body><section class=\"hero\"><p>Six shows to watch, and we could all use some help with our gardens this year.</p></section><article><div class=\"sidebar-content\">$body</div><div class=\"sidebar\">$copy</div></article></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("garden report number 8")
+}
