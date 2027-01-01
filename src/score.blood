@@ -1313,8 +1313,12 @@ priv fn is_header_heading(d: bleedability.types.Doc, n: u32, tag: str, match_str
     while c != bleedability.types.NONE {
         if bleedability.arena.is_element(d, c) {
             let t: view str = bleedability.arena.tag_of(d, c)
-            if !(t == "h2" || t == "h3" || t == "h4") { return false }
-            headings += 1
+            if t == "h2" || t == "h3" || t == "h4" {
+                headings += 1
+            } else if !js_trim(bleedability.arena.text_content(d, c)).is_empty() {
+                // The picture of a card stands beside its title and has no text.
+                return false
+            }
         } else if bleedability.arena.is_text(d, c) && !bleedability.heuristics.is_whitespace(d, c) {
             return false
         }

@@ -2126,6 +2126,26 @@ test "a hidden element that holds most of the page is shown, not in compat" {
     assert !run_at(dialog, "https://site.example/a", false).text.contains("SHOP-39")
 }
 
+test "an archive keeps its description and the posts below it, not in compat" {
+    let posts = ""
+    for i in 0..8 { posts = "$posts<article class=\"post\"><header class=\"entry-header\"><h2><a href=\"/p$i\">POST-$i Crispy oven dish</a></h2></header></article>" }
+    let about = "<div class=\"about\"><p>DESCRIPTION These are all of our oven dishes, from a quick breakfast to a slow dinner, and each of them was cooked here twice.</p><p>We love our oven, and how it makes everything crispy and good, in little time, with little oil and with hardly any work.</p></div>"
+    for page in ["<html><body class=\"home archive\">$about<main>$posts</main></body></html>", "<html><body class=\"home archive\"><div>$about$posts</div></body></html>"] {
+        let text = run_at(page, "https://site.example/a", false).text
+        assert text.contains("DESCRIPTION") && text.contains("POST-0") && text.contains("POST-7")
+        assert text.split("DESCRIPTION").len() == 2
+        assert !run_at(page, "https://site.example/a", true).text.contains("POST-7")
+        let single = page.replace("home archive", "home single")
+        assert !run_at(single, "https://site.example/a", false).text.contains("POST-7")
+    }
+}
+
+test "a header with a picture and a subheading is kept, not in compat" {
+    let page = "<html><body><article>${prose("Main")}<div class=\"section-header\"><div><img src=\"/a.jpg\"></div><h2>KEPT-HEAD of the part</h2></div>${prose("Next")}</article></body></html>"
+    assert run_at(page, "https://site.example/a", false).text.contains("KEPT-HEAD")
+    assert !run_at(page, "https://site.example/a", true).text.contains("KEPT-HEAD")
+}
+
 test "a page of few words keeps its direction and its signature" {
     for compat in [false, true] {
         let plain = run_at("<html><body><div><p>Only a few words stand here.</p></div></body></html>", "https://site.example/a", compat)

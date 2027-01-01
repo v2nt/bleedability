@@ -5,6 +5,8 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode returns the posts of a WordPress archive with the description above them, not the description alone.
+- Default mode keeps a subheading in a block classed "header" when a picture stands beside it.
 - Default mode keeps a sentence in a link or paragraph with `aria-hidden="true"`: that attribute only hides it from screen readers.
 - Default mode finds a thread by the `DiscussionForumPosting` type in its JSON-LD, and replies by ids such as `reply-body-12`. Mumsnet threads no longer stop after the first post.
 - Default mode shows a hidden element that holds more than two thirds of the page, which a script reveals later, unless it is a dialog or a menu.
