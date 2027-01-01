@@ -997,7 +997,8 @@ priv fn has_content_after(d: bleedability.types.Doc, n: u32) -> bool {
 
 /// A section heading whose class only looks negative (`header`, `pagination`).
 priv fn keeps_heading(d: bleedability.types.Doc, h: u32) -> bool {
-    !bleedability.heuristics.has_any(label_of(d, h), BOILERPLATE) && !text_shorter_than(d, h, 3) && text_shorter_than(d, h, 200) && bleedability.heuristics.link_density(d, h) < 0.33 && has_content_after(d, h)
+    let label = if bleedability.score.is_slugged(d, h) { bleedability.heuristics.lower(bleedability.arena.attr(d, h, "class")) } else { label_of(d, h) }
+    !bleedability.heuristics.has_any(label, BOILERPLATE) && !text_shorter_than(d, h, 3) && text_shorter_than(d, h, 200) && bleedability.heuristics.link_density(d, h) < 0.33 && has_content_after(d, h)
 }
 
 priv fn has_heading_child(d: bleedability.types.Doc, n: u32) -> bool {

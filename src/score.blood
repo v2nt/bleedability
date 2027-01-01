@@ -1440,15 +1440,23 @@ priv fn is_small(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 /// Whether `n` is a heading whose id only repeats its own words.
-priv fn is_slugged(d: bleedability.types.Doc, n: u32) -> bool {
+pub fn is_slugged(d: bleedability.types.Doc, n: u32) -> bool {
     if !is_heading(bleedability.arena.tag_of(d, n).to_owned()) { return false }
     let id = bleedability.arena.attr(d, n, "id").to_owned()
     // A large heading is a layout box, and measuring nested ones would be quadratic.
     if id.is_empty() || id.len() > 200 || !is_small(d, n) || bleedability.heuristics.inner_len(d, n) > 200 { return false }
     let text = bleedability.heuristics.lower(bleedability.arena.inner_text(d, n))
-    if bleedability.heuristics.has_any(text, "comment|related|repl|shar|sponsor|popular|recommend|newsletter|subscri|footer|sidebar|menu|follow|discuss|more") { return false }
+    // "Related posts" opens a list of links, "Travel-related coverage" does not.
+    if opens_with_any(text, "related|shar|sponsor|popular|most popular|recommend|follow|discuss|more") || bleedability.heuristics.has_any(text, "comment|repl|newsletter|subscri|footer|sidebar|menu|sponsored|read more|related post|related article") { return false }
     let slug = alnum(text)
     slug.len() >= 4 && alnum(bleedability.heuristics.lower(id)).ends_with(slug)
+}
+
+priv fn opens_with_any(text: str, words: str) -> bool {
+    for w in words.split("|") {
+        if text.starts_with(w) { return true }
+    }
+    false
 }
 
 /// `s` without ASCII spaces and punctuation.
@@ -1498,6 +1506,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
+    // Whether the title or running text has passed: a later `<h2>` is a section, however much it says the same.
+    let begun = false
     let title_words = bleedability.heuristics.title_tokens(d, title)
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
@@ -1562,7 +1572,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
         }
         let tag = bleedability.arena.tag_of(d, node).to_owned()
-        if remove_title && bleedability.heuristics.header_duplicates_title(d, node, title_words) {
+        if remove_title && !(begun && tag == "h2") && bleedability.heuristics.header_duplicates_title(d, node, title_words) {
             remove_title = false
             let a = bleedability.arena.parent(d, node)
             while a != bleedability.types.NONE && titled == bleedability.types.NONE {
@@ -1571,6 +1581,10 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
             node = remove_and_next(mut d, node)
             continue
+        }
+        if modern && remove_title && !begun {
+            if tag == "h1" && bleedability.arena.inner_text(d, node).contains(" ") { begun = true }
+            if tag == "p" && bleedability.arena.is_text(d, bleedability.arena.first_child(d, node)) && d.nodes[bleedability.arena.first_child(d, node).to_u64()].text.len() >= 80 { begun = true }
         }
         if f.strip_unlikely {
             let unlikely = !(modern && (bleedability.heuristics.is_thread(d, node) || hinted(d, node))) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
