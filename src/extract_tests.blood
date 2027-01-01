@@ -2416,3 +2416,14 @@ test "button labels that stand alone go, the same words in a sentence stay, not 
     let compat = run_at(page, "https://site.example/a", true).text
     assert compat.contains("Back to top") && compat.contains("Loading")
 }
+
+test "the button that opens an answer stays as its heading, other buttons go, not in compat" {
+    let answer = "<div><p>ANSWER NN is a whole sentence about the matter, long enough to be read as the text of a section.</p></div>"
+    let faq = "<div><button>How long does it take to get there?</button>${answer.replace("NN", "1")}</div><div><h3><button aria-expanded=\"false\">Care and cleaning</button></h3>${answer.replace("NN", "2")}</div><div><button aria-expanded=\"false\">Read more about it</button>${answer.replace("NN", "3")}</div><div><button>Subscribe to us</button>${answer.replace("NN", "4")}</div>"
+    let page = "<html><body><main><h1>A page</h1>${filler("about", 4)}<div>$faq</div>${filler("after", 4)}<button>Was this of any help?</button></main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("How long does it take to get there?") && text.contains("Care and cleaning")
+    assert !text.contains("Read more about it") && !text.contains("Subscribe to us") && !text.contains("Was this of any help")
+    for i in 1..5 { assert text.contains("ANSWER $i") }
+    assert !run_at(page, "https://site.example/a", true).text.contains("How long does it take")
+}

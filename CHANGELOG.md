@@ -5,6 +5,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps the questions of a FAQ and the titles of sections that fold out when they are buttons, as headings.
 - Default mode drops button labels and notes that stand alone, such as "Back to top", "Loading...", "Sponsored" or "Add to cart".
 - Default mode drops a block that holds nothing but the JSON settings of a widget, as on some Amazon and Shopify pages.
 - Default mode drops a list that links to the sections of the same page, with its heading, such as "Table of Contents" or "Jump to".

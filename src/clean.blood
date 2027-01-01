@@ -1049,6 +1049,63 @@ priv fn has_blank_alt(d: bleedability.types.Doc, a: u32) -> bool {
     true
 }
 
+/// Whether `n` opens with running text: at least `need` bytes outside links, and more than in them, in its first
+/// 200 nodes. The bound keeps many blocks inside each other linear.
+priv fn holds_answer(d: bleedability.types.Doc, n: u32, need: u64) -> bool {
+    let plain: u64 = 0
+    let linked: u64 = 0
+    let seen: u64 = 0
+    let c = n
+    while c != bleedability.types.NONE && seen < 200 {
+        seen += 1
+        if bleedability.arena.is_any(d, c, "|a|button|select|script|style|") {
+            linked += bleedability.arena.inner_text(d, c).len()
+            c = bleedability.arena.next_skip(d, n, c)
+            continue
+        }
+        if bleedability.arena.is_text(d, c) { plain += d.nodes[c.to_u64()].text.trim().len() }
+        if plain >= need && plain > linked { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
+/// What stands after `n`, or after the wrappers that end with it, inside `article`.
+priv fn block_after(d: bleedability.types.Doc, article: u32, n: u32) -> u32 {
+    let c = n
+    for _ in 0..4 {
+        let next = skip_blank(d, bleedability.arena.next_sibling(d, c))
+        if next != bleedability.types.NONE { return next }
+        c = bleedability.arena.parent(d, c)
+        if c == bleedability.types.NONE || c == article { return bleedability.types.NONE }
+    }
+    bleedability.types.NONE
+}
+
+/// The button that opens an answer or a section says what it is about, so it becomes the heading of it. All other
+/// buttons are removed.
+priv fn keep_openers(mut d: bleedability.types.Doc, article: u32) {
+    for b in elements(d, article, "|button|") {
+        let said = bleedability.arena.inner_text(d, b)
+        if said.len() < 8 || said.len() > 300 { continue }
+        let asks = said.ends_with("?")
+        // These open the rest of a text, and say nothing about it.
+        let low = bleedability.heuristics.lower(said)
+        if !asks && "|read|show|see|view|learn|toggle|open|close|expand|".contains("|${low.split(" ").get_cloned(0) ?? ""}|") { continue }
+        if !asks && !(bleedability.arena.has_attr(d, b, "aria-expanded") || bleedability.arena.has_attr(d, b, "aria-controls")) { continue }
+        let answer = block_after(d, article, b)
+        if answer == bleedability.types.NONE || !bleedability.arena.is_element(d, answer) || !holds_answer(d, answer, 80) { continue }
+        let headed = false
+        let up = bleedability.arena.parent(d, b)
+        for _ in 0..3 {
+            if up == bleedability.types.NONE { break }
+            if is_heading(d, up) { headed = true }
+            up = bleedability.arena.parent(d, up)
+        }
+        bleedability.arena.set_tag(mut d, b, if headed { "span" } else { "h3" })
+    }
+}
+
 /// A wrapper holding nothing but a section heading becomes the heading, so it is not cleaned away.
 priv fn unwrap_headings(mut d: bleedability.types.Doc, article: u32) {
     for w in elements(d, article, "|div|header|") {
@@ -1895,6 +1952,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         clean_share(mut d, top)
         top = bleedability.arena.next_element(d, top)
     }
+    if better { keep_openers(mut d, article) }
     clean_tags(mut d, article, "|iframe|input|textarea|select|button|")
     for h in elements(d, article, "|h1|h2|") {
         if bleedability.heuristics.class_weight(d, h, f) < 0.0 && (d.tune.compat || !keeps_heading(d, h)) { bleedability.arena.detach(mut d, h) }
