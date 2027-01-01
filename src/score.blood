@@ -1833,7 +1833,7 @@ priv fn template_post(d: bleedability.types.Doc, page: u32) -> u32 {
     for i in 0..d.nodes.len() {
         if d.nodes[i].attrs.is_empty() { continue }
         let names: view str = bleedability.arena.attr(d, i.to_u32(), "class")
-        if names.len() >= 15 && names.contains("-content") {
+        if names.len() >= 15 && names.contains("content") {
             any = true
             break
         }
