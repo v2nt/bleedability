@@ -608,13 +608,15 @@ pub fn text_sizes(d: bleedability.types.Doc, nodes: Vec<u32>) -> Vec<(u64, u64)>
     out
 }
 
-/// For every node, whether text other than white space lies in it.
+/// For every element, whether text other than white space lies in it.
 pub fn holds_text(d: bleedability.types.Doc) -> Vec<bool> {
     let out: Vec<bool> = []
     for i in 0..d.nodes.len() { out.push(false) }
     for i in 0..d.nodes.len() {
-        let n = i.to_u32()
-        if !bleedability.arena.is_text(d, n) || is_blank(d.nodes[i].text) { continue }
+        if !bleedability.arena.is_text(d, i.to_u32()) { continue }
+        let n = bleedability.arena.parent(d, i.to_u32())
+        // Mostly an earlier text has settled it.
+        if n == bleedability.types.NONE || out[n.to_u64()] || is_blank(d.nodes[i].text) { continue }
         while n != bleedability.types.NONE && !out[n.to_u64()] {
             out[n.to_u64()] = true
             n = bleedability.arena.parent(d, n)
@@ -874,6 +876,7 @@ priv fn inline_style(style: str) -> (bool, bool) {
 
 /// Readability _isProbablyVisible.
 pub fn is_visible(d: bleedability.types.Doc, n: u32) -> bool {
+    if d.nodes[n.to_u64()].attrs.is_empty() { return true }
     let style: view str = bleedability.arena.attr(d, n, "style")
     if style != "" && style_hides(style) { return false }
     if style != "" && !d.tune.compat && style_clips(style) { return false }

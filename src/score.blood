@@ -1130,17 +1130,18 @@ priv fn shown_len(d: bleedability.types.Doc, n: u32) -> u64 {
 }
 
 /// The length of the paragraphs in `n`, a block about to go because its class or id says "sidebar", "footer" or "header", when they
-/// are at least half of the page's unlinked text, `page_text`; else 0. `has_main` says that the page has a `<main>`. Scripts that keep a sidebar in view wrap
-/// the main column in the same way.
-priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str, page_text: u64, has_main: bool) -> u64 {
+/// are long enough to be the main column; else 0. The caller compares them with the text of the page. Scripts that keep a
+/// sidebar in view wrap the main column in the same way.
+priv fn column_prose(d: bleedability.types.Doc, n: u32, names: str) -> u64 {
     let rest = bleedability.heuristics.lower(names)
     if bleedability.heuristics.is_unlikely(bleedability.clean.without_sidebar(rest).replace("footer", " ").replace("header", " ")) { return 0 }
     let prose = bleedability.clean.prose_len(d, n)
     let edge = rest.contains("footer") || rest.contains("header")
-    if edge && has_main && !bleedability.heuristics.has_ancestor(d, n, "main", 0) { return 0 }
     // The end of a page often has a text of its own, about the shop or the law.
     let least: u64 = if edge { 2000 } else { 500 }
-    if prose >= least && prose * 2 >= page_text { prose } else { 0 }
+    if prose < least { return 0 }
+    if edge && bleedability.arena.first_by_tag(d, 0, "main") != bleedability.types.NONE && !bleedability.heuristics.has_ancestor(d, n, "main", 0) { return 0 }
+    prose
 }
 
 /// The length of the paragraphs in the first block of `n` whose id is "description", when `n` is about to go
@@ -1447,7 +1448,6 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let looks: u64 = d.nodes.len() * 4
     let panels: u64 = d.nodes.len() * 8
     let page_text: u64 = 0
-    let has_main = false
     let measured = false
     // Blocks still to come keep their text, except when a byline is taken out of one.
     let solid = bleedability.heuristics.holds_text(d)
@@ -1455,8 +1455,10 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     while node != bleedability.types.NONE {
         if modern && !bleedability.heuristics.is_visible(d, node) && (is_folded(d, node, mut panels) || is_waiting(d, node, mut panels)) { unfold(mut d, node) }
         let class_name: view str = if modern { bleedability.arena.attr(d, node, "class") } else { bleedability.heuristics.class_name(d, node) }
-        let names = if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
-        let match_string = if modern { bleedability.heuristics.whole_words(names) } else { names }
+        // Most elements have neither class nor id.
+        let bare = modern && nameless(d, node)
+        let names = if bare { " " } else if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
+        let match_string = if modern && !bare { bleedability.heuristics.whole_words(names) } else { names }
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
             bleedability.clean.part_words(mut d, node)
             node = remove_and_next(mut d, node)
@@ -1480,7 +1482,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
         }
         let tag_name = bleedability.arena.tag_of(d, node).to_owned()
-        if modern && !nameless(d, node) {
+        if modern && !bare {
             let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, node, "class")} ${bleedability.arena.attr(d, node, "id")}")
             if is_consent_panel(d, node, tag_name, cls) || (f.strip_unlikely && !hinted(d, node) && is_chrome(d, node, tag_name, cls)) {
                 node = remove_and_next(mut d, node)
@@ -1525,12 +1527,13 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     kept = holds_article(d, node, mut looks) || is_prose_banner(d, node, match_string, mut looks)
                     // A block that goes is not walked, so each one is measured once.
                     if !kept && (match_string.contains("idebar") || (tag != "footer" && match_string.contains("ooter")) || (tag != "header" && match_string.contains("eader"))) {
-                        if !measured {
+                        let prose = column_prose(d, node, match_string)
+                        // Few blocks are long enough for the length of the page to matter.
+                        if prose > 0 && !measured {
                             page_text = shown_len(d, body_of(d))
-                            has_main = bleedability.arena.first_by_tag(d, 0, "main") != bleedability.types.NONE
                             measured = true
                         }
-                        lost += column_prose(d, node, match_string, page_text, has_main)
+                        if prose * 2 >= page_text { lost += prose }
                     }
                     if !kept && bleedability.heuristics.has_any(match_string, "comment|Comment") { lost += described_prose(d, node) }
                 }
