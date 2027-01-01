@@ -24,6 +24,21 @@ pub fn late_byline(mut d: bleedability.types.Doc, title: str) -> str {
     found
 }
 
+/// Whether `class` can hold one of the names `is_control` looks for. Few do, and this needs no copy of it:
+/// "sr-only", "visually", "screen" and "dropdown" start a name, and "tooltip" can stand anywhere.
+priv fn may_name_control(class: str) -> bool {
+    let t: [u8] = class
+    if t.len() < 7 { return false }
+    for i in 0..t.len() - 1 {
+        let c = t[i] | 32
+        let next = t[i + 1] | 32
+        if c == 't' && next == 'o' && i + 2 < t.len() && t[i + 2] | 32 == 'o' { return true }
+        if i > 0 && t[i - 1] != 32 { continue }
+        if (c == 's' && (next == 'r' || next == 'c')) || (c == 'v' && next == 'i') || (c == 'd' && next == 'r') { return true }
+    }
+    false
+}
+
 /// Whether `n` belongs to the controls of a page: a tooltip, a menu that opens, a link past the menus, or a
 /// label that only a screen reader speaks. None of it is text of the page for a reader.
 priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
@@ -38,7 +53,9 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     let hint = role == "tooltip"
     let hidden = false
     let menu = false
-    for t in bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class")).split(" ") {
+    let class: view str = bleedability.arena.attr(d, n, "class")
+    if !hint && !may_name_control(class) { return false }
+    for t in bleedability.heuristics.lower(class).split(" ") {
         if t == "sr-only" || t == "visually-hidden" || t == "visuallyhidden" || t == "screen-reader-text" { hidden = true }
         if t == "dropdown-menu" {
             hidden = true
@@ -478,7 +495,7 @@ priv fn mark_thread(mut d: bleedability.types.Doc, page: u32, mut apart: bool) -
         let c = order[k]
         let up = bleedability.arena.parent(d, c).to_u64()
         if bleedability.arena.is_text(d, c) {
-            text[c.to_u64()] = d.nodes[c.to_u64()].text.trim().len()
+            text[c.to_u64()] = bleedability.arena.trimmed_len(d.nodes[c.to_u64()].text)
         } else if bleedability.arena.is_any(d, c, "|a|button|script|style|select|textarea|") {
             text[c.to_u64()] = 0
         }
@@ -665,6 +682,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
 
     let top = if top_list.is_empty() { bleedability.types.NONE } else { top_list[0] }
     let widened = false
+    let post = bleedability.types.NONE
     let synthetic = top == bleedability.types.NONE || bleedability.arena.tag_of(d, top) == "body"
     if synthetic {
         if !d.tune.compat { drop_menus(mut d, page, bleedability.types.NONE) }
@@ -689,17 +707,23 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
                 if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
             } else {
                 thread = bleedability.types.NONE
-                top = widen(mut d, f, page, top)
-                top = whole_main(mut d, f, page, top)
+                post = template_post(d, page)
+                if post == bleedability.types.NONE {
+                    top = widen(mut d, f, page, top)
+                    top = whole_main(mut d, f, page, top)
+                } else {
+                    top = post
+                    if !d.nodes[top.to_u64()].scored { initialize(mut d, top, f) }
+                }
             }
             widened = top != narrow
-            if thread == bleedability.types.NONE { top = join_tables(mut d, f, top) }
+            if thread == bleedability.types.NONE && post == bleedability.types.NONE { top = join_tables(mut d, f, top) }
         }
     }
 
     let holder = bleedability.arena.parent(d, top)
     let article = bleedability.arena.new_element(mut d, "div")
-    if thread != bleedability.types.NONE && !synthetic {
+    if (thread != bleedability.types.NONE || post != bleedability.types.NONE) && !synthetic {
         bleedability.arena.append(mut d, article, top)
     } else if d.tune.compat || synthetic {
         merge_siblings(mut d, f, holder, top, article)
@@ -1502,7 +1526,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                     if !kept && (match_string.contains("idebar") || (tag != "footer" && match_string.contains("ooter")) || (tag != "header" && match_string.contains("eader"))) {
                         if !measured {
                             page_text = shown_len(d, body_of(d))
-                            has_main = !bleedability.arena.by_tag(d, 0, "main").is_empty()
+                            has_main = bleedability.arena.first_by_tag(d, 0, "main") != bleedability.types.NONE
                             measured = true
                         }
                         lost += column_prose(d, node, match_string, page_text, has_main)
@@ -1794,6 +1818,50 @@ priv struct Prose {
     long: Vec<u64>
     plain: Vec<u64>
     text: Vec<u64>
+}
+
+/// Class names that site builders give the block holding the whole text of a post, and nothing else:
+/// Elementor, Divi, Mediavine, Shopify, tagDiv and Squarespace.
+priv const TEMPLATE_POST: str = "|elementor-widget-theme-post-content|et_pb_post_content|mv-content-wrapper|article-template__content|td-post-content|blog-item-content|"
+
+/// The only block with such a name, when it holds running text. It need not touch the winner: a long
+/// comment or a related story can outscore a short post.
+priv fn template_post(d: bleedability.types.Doc, page: u32) -> u32 {
+    let post = bleedability.types.NONE
+    // Few pages have such a block: a look at the nodes in the order they are stored is cheaper than the walk.
+    let any = false
+    for i in 0..d.nodes.len() {
+        if d.nodes[i].attrs.is_empty() { continue }
+        let names: view str = bleedability.arena.attr(d, i.to_u32(), "class")
+        if names.len() >= 15 && names.contains("content") {
+            any = true
+            break
+        }
+    }
+    if !any { return post }
+    let c = bleedability.arena.next_in(d, page, page)
+    while c != bleedability.types.NONE {
+        let found = false
+        if bleedability.arena.is_any(d, c, "|div|article|section|main|") {
+            let names: view str = bleedability.arena.attr(d, c, "class")
+            // The shortest of the names has 15 characters.
+            if names.len() >= 15 && names.contains("content") {
+                for t in names.to_owned().split(" ") {
+                    if t.len() >= 15 && TEMPLATE_POST.contains("|$t|") { found = true }
+                }
+            }
+        }
+        if found {
+            if post != bleedability.types.NONE { return bleedability.types.NONE }
+            post = c
+            c = bleedability.arena.next_skip(d, page, c)
+        } else {
+            c = bleedability.arena.next_in(d, page, c)
+        }
+    }
+    if post == bleedability.types.NONE { return post }
+    if bleedability.heuristics.inner_len(d, post) < 500 || bleedability.heuristics.link_density(d, post) >= 0.25 { return bleedability.types.NONE }
+    post
 }
 
 /// Moves up to the smallest ancestor holding nearly all of the page's prose when the winner holds less

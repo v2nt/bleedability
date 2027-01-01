@@ -203,7 +203,7 @@ priv fn is_broken_prose(d: bleedability.types.Doc, n: u32, lengths: Vec<u64>) ->
                 run = 0
             }
         } else if bleedability.arena.is_text(d, c) {
-            let len = d.nodes[c.to_u64()].text.trim().len()
+            let len = bleedability.arena.trimmed_len(d.nodes[c.to_u64()].text)
             if len > 0 { breaks = 0 }
             run += len
         } else if bleedability.arena.is_element(d, c) {

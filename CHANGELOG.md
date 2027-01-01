@@ -5,6 +5,11 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode takes the block that Elementor, Divi, Mediavine, Shopify, tagDiv or Squarespace marks as the post, not longer comments or stories beside it.
+- Default mode drops a list of goods, such as "Similar items", when a label such as "Sponsored" stands beside its heading.
+- Default mode keeps short posts of a XenForo thread, and drops the post numbers, ranks and edit dates around them.
+- Default mode reads the publication date from `itemprop="datePublished"`, Dublin Core tags or the only `<time>` beside the title when nothing else gives one, and reads JSON-LD with a line break inside a string.
+- Several checks made on every element no longer copy its classes, style or text.
 - Default mode returns the posts of a WordPress archive with the description above them, not the description alone.
 - Default mode keeps a subheading in a block classed "header" when a picture stands beside it.
 - Default mode keeps a sentence in a link or paragraph with `aria-hidden="true"`: that attribute only hides it from screen readers.

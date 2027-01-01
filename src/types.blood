@@ -127,6 +127,8 @@ pub struct Metadata {
     pub byline: str = ""
     pub site_name: str = ""
     pub published_time: str = ""
+    /// A date found only in the markup of the page. It fills an empty `published_time` and decides nothing else.
+    pub page_date: str = ""
     pub excerpt: str = ""
     /// Lead image addresses from the page metadata as written, best first.
     pub images: Vec<str> = []

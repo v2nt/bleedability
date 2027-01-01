@@ -514,7 +514,7 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
         title: meta.title.clone(),
         byline: meta.byline.clone(),
         site_name: meta.site_name.clone(),
-        published_time: meta.published_time.clone(),
+        published_time: if meta.published_time.is_empty() { meta.page_date.clone() } else { meta.published_time.clone() },
         excerpt: meta.excerpt.clone(),
         lang,
         dir: meta.dir.clone(),

@@ -330,6 +330,20 @@ priv fn reconstruct(mut p: P) {
 
 /// Rebuilds the stack, dropping index `drop` and adding `extra` after node `after`.
 priv fn restack(mut p: P, drop: u32, extra: u32, after: u32) {
+    if after == NONE {
+        // Nearly always the last or close to it, on a stack that can be deep.
+        let i = p.open.len()
+        while i > 0 && p.open[i - 1] != drop { i -= 1 }
+        if i == 0 { return }
+        while i < p.open.len() {
+            p.open[i - 1] = p.open[i]
+            p.ns[i - 1] = p.ns[i]
+            i += 1
+        }
+        let _ = p.open.pop() catch { NotFound => 0 }
+        let _ = p.ns.pop() catch { NotFound => 0 }
+        return
+    }
     let open: Vec<u32> = []
     let ns: Vec<u32> = []
     for i in 0..p.open.len() {

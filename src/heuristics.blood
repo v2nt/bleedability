@@ -799,6 +799,17 @@ priv fn past_quote(s: str, i: u64) -> u64 {
 /// declaration wins even over `!important`, a `;` met where a name is expected joins the name,
 /// and a stray brace, unterminated comment or unterminated quote spoils the declaration.
 priv fn style_hides(style: str) -> bool {
+    // Few styles hold "none" or "hidden", and only a comment could split the word.
+    let t: [u8] = style
+    let may = false
+    for i in 2..t.len() {
+        let c = t[i - 2]
+        if (c == 'n' && t[i - 1] == 'o' && t[i] == 'n') || (c == 'h' && t[i - 1] == 'i' && t[i] == 'd') || (c == '/' && t[i - 1] == '*') {
+            may = true
+            break
+        }
+    }
+    if !may { return false }
     let (no_display, invisible) = inline_style(style)
     no_display || invisible
 }
@@ -887,6 +898,16 @@ pub fn has_ancestor(d: bleedability.types.Doc, n: u32, tag: str, max_depth: u64)
 /// REGEXPS.tokenize: the lowercased runs of `[A-Za-z0-9_]`.
 /// The inline-style "screen reader only" patterns: clipped away, or a hidden 1px box.
 priv fn style_clips(style: str) -> bool {
+    // Each pattern has a bracket or the size "1px", which white space can split.
+    let t: [u8] = style
+    let may = false
+    for i in 0..t.len() {
+        if t[i] == '(' || (t[i] == '1' && i + 1 < t.len() && (t[i + 1] <= 32 || t[i + 1] | 32 == 'p')) {
+            may = true
+            break
+        }
+    }
+    if !may { return false }
     let l = lower(style)
     let b = std.bytes.Bytes.with_capacity(l.len())
     b.push_byte(59)
