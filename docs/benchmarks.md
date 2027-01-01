@@ -93,7 +93,7 @@ We also measured 511 pages of seven types from [WCXB](https://github.com/Murroug
 | Extractor | F1 | Precision | Recall |
 |---|---:|---:|---:|
 | rs-trafilatura | 0.8905 | 0.8941 | 0.9260 |
-| **bleedability** | 0.8867 | 0.8605 | 0.9514 |
+| **bleedability** | 0.8870 | 0.8611 | 0.9513 |
 | Defuddle | 0.8643 | 0.8700 | 0.9059 |
 | dom_smoothie | 0.8409 | 0.8804 | 0.8576 |
 | bleedability `--compat` | 0.8281 | 0.8614 | 0.8556 |
