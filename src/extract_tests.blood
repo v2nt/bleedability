@@ -2255,3 +2255,16 @@ test "a list of goods with a label beside its heading is dropped, not in compat"
     assert !got.contains("candle holder")
     assert run_at(page, "https://site.example/a", true).text.contains("candle holder")
 }
+
+test "a short post of a XenForo thread is kept without the links around it, not in compat" {
+    let cell = "<div class=\"message-cell\"><div class=\"message-main\"><header><ul class=\"message-attribution-main\"><li><a href=\"/p\">Mar 27, 2025</a></li></ul><ul class=\"message-attribution-opposite\"><li><a href=\"/p\">Post number</a></li></ul></header><div class=\"message-content\"><div class=\"message-userContent\"><article class=\"message-body\"><div class=\"bbWrapper\">WORDS</div><div class=\"end\">&nbsp;</div></article></div></div></div></div>"
+    let long = "The party goes in singing, and nobody knows the way, so we ask at the inn, where the keeper tells us of a cave. "
+    let first = cell.replace("WORDS", "$long<br><br>$long<br><br>$long<br><br>$long$long$long")
+    let short = cell.replace("WORDS", "My friends and I do not sing at all.")
+    let post = "<article class=\"message message--post\">"
+    let page = "<html><body><div class=\"p-body\"><div class=\"block-body\">$post$first</article>$post$short</article>$post$first</article></div></div></body></html>"
+    let got = run_at(page, "https://site.example/threads/a.1/", false).text
+    assert got.contains("do not sing at all")
+    assert !got.contains("Post number")
+    assert !run_at(page, "https://site.example/threads/a.1/", true).text.contains("do not sing at all")
+}

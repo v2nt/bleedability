@@ -954,7 +954,7 @@ priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|m
 /// Marks of page furniture besides "widget", which alone says little.
 priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|recommend|newsletter|subscri|social|popup|nav"
 /// Names of page controls and notices.
-priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|bottom-notice|guestteaser|topicpostarea"
+priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|message-attribution-opposite|message-usertitle|message-userbanner|message-lastedit|bottom-notice|guestteaser|topicpostarea"
 /// Names of a box about the writer, which stands beside the story.
 priv const BIO_NAMES: str = "author-bio|author_bio|authorbio|author-box|author_box|authorbox|about-author|about-the-author"
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
