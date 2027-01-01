@@ -30,7 +30,7 @@ These earlier builds used clang 23 on Windows. Times are medians in Node 24 for 
 | 2 | full | 1,559,647 | 673,064 | 1.42 ms | 20.1 ms |
 | 3 | full | 1,605,881 | 684,319 | 1.43 ms | 19.1 ms |
 
-Blood refuses a release build for WebAssembly without LTO. The size also depends on the clang version: clang 16 on Linux gives 1,380,183 bytes.
+Blood refuses a release build for WebAssembly without LTO. The size also depends on the clang version: LLVM 20.1.8 on Windows gives 1,631,731 bytes.
 
 ### Compared with Readability in Node
 

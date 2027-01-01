@@ -10,7 +10,7 @@ pub struct Reply {
 
 /// Runs the command line on `args` (separated by NUL) with `page` as stdin.
 /// Files live in memory for this one call, so options that name files reach nothing.
-pub fn answer(args: [u8], page: [u8]) -> Reply {
+pub fn answer(args: [u8], page: [u8]) -> Reply needs { std.os.Libc } {
     let text = std.text.from_utf8_lossy(args)
     let words: Vec<str> = if text.is_empty() { [] } else { text.split("\0") }
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
@@ -27,7 +27,7 @@ pub extern service Js {
 
 /// Answers one page through `bleedability_reply` and returns the exit status.
 @export("bleedability_run")
-pub fn run(args: [u8], page: [u8]) -> u32 needs { Js } {
+pub fn run(args: [u8], page: [u8]) -> u32 needs { Js, std.os.Libc } {
     let done = answer(args, page)
     Js.reply(done.out.view_of(), done.err.view_of())
     done.status.to_u32()
