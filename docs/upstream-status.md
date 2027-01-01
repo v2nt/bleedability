@@ -323,6 +323,10 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Find a discussion on old Reddit or Lemmy by its page classes | default | `a discussion on old Reddit is found without its address, not in compat` |
 | Drop reviews under headings that only shops write, such as `Customer reviews for ...`, without ratings too | default | `the scores of buyers under a heading that only shops write go without ratings, not in compat` |
 | Drop the topic summary of Invision forums (`cTopicOverview`) | default | `the summary that Invision puts above a topic goes, not in compat` |
+| Drop a list of links to sections of the same page, with its heading | default | `a list of the sections of the page goes with its heading, not in compat` |
+| Keep the class of a block named as furniture when its only paragraph replaces it | default | `a block that is named as furniture goes when it holds one paragraph, not in compat` |
+| Drop similar threads below short posts, like counts and sort controls | default | `similar threads and like counts go from a thread however short its posts are, not in compat` |
+| Keep sections that stand two by two, and those of a post | default | `sections that stand two by two stay, in a post too, not in compat` |
 | Keep the first picture of each card when six or more cards on a page have a row of pictures | default | `a card that leafs through pictures keeps the first, in a list of many, not in compat` |
 | Write `[image: ...]` once in text output when the description repeats or stands beside the picture as text | default | `text says once what a picture shows when its description repeats, not in compat` |
 | Fill an empty `publishedTime` from `itemprop="datePublished"`, Dublin Core tags, or the only day in `<time>` elements when it stands near the `h1` and is not called an update | default | `a date in the page fills an empty one, not in compat` |

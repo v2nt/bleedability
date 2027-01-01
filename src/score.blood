@@ -259,13 +259,13 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
 }
 
 /// On a page made of sections, such as the page of a service, cleaning takes sections for menus and galleries
-/// when they are short or hold several pictures or lists. When three or more blocks side by side have a heading
-/// and mostly unlinked text, they are marked to stay. A linked heading belongs to a teaser of another page, and blocks
-/// beside a post, or beside prose with a third of the text, are no sections of it.
-priv fn keep_sections(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) {
-    if from_post(d, holder) { return }
+/// when they are short or hold several pictures or lists. When three or more blocks have a heading and mostly unlinked
+/// text, those with another one beside them are marked to stay. A linked heading belongs to a teaser of another page,
+/// and blocks beside prose with a third of the text are no sections of it. The parts of a comparison in a post, such
+/// as what speaks for and against each product, are sections too.
+priv fn keep_sections(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32) {
     let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
-    if plain[article.to_u64()] < 500 || in_post(d, text, article) { return }
+    if plain[article.to_u64()] < 500 { return }
     // How many headings each block holds.
     let order: Vec<u32> = []
     let n = bleedability.arena.next_in(d, article, article)
@@ -300,7 +300,7 @@ priv fn keep_sections(mut d: bleedability.types.Doc, f: bleedability.types.Flags
     }
     for i in 0..found.len() {
         let a = bleedability.arena.parent(d, found[i])
-        if holds[a.to_u64()] < 3 { continue }
+        if holds[a.to_u64()] < 2 { continue }
         while a != article && !bleedability.heuristics.is_thread(d, a) {
             mark_kept(mut d, a)
             a = bleedability.arena.parent(d, a)
@@ -762,7 +762,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
     if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE {
         keep_rows(mut d, f, article, holder)
-        keep_sections(mut d, f, article, holder)
+        keep_sections(mut d, f, article)
     }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
@@ -1556,6 +1556,11 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
                 if modern && bleedability.arena.has_attr(d, node, "id") && !bleedability.arena.has_attr(d, only, "id") {
                     let id = bleedability.arena.attr(d, node, "id").to_owned()
                     bleedability.arena.set_attr(mut d, only, "id", id)
+                }
+                // Rules that go by the name of a block must still find it.
+                if modern && !bleedability.arena.has_attr(d, only, "class") && bleedability.clean.is_named_furniture(d, node) {
+                    let class = bleedability.arena.attr(d, node, "class").to_owned()
+                    bleedability.arena.set_attr(mut d, only, "class", class)
                 }
                 node = only
                 out.push(node)

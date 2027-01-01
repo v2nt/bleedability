@@ -1322,6 +1322,13 @@ priv fn drop_orphan_labels(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// Whether `drop_named_furniture` may go by the class of `n`.
+pub fn is_named_furniture(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.has_attr(d, n, "class") { return false }
+    let class = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class"))
+    class.contains("author") || bleedability.heuristics.has_any(class, FURNITURE_NAMES)
+}
+
 /// A short block whose class or id names a control or notice of the page, not of the story.
 priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
     for n in elements(d, article, "|div|section|aside|ul|ol|p|nav|form|") {
@@ -1375,7 +1382,7 @@ priv fn drop_forum_labels(mut d: bleedability.types.Doc, article: u32) {
         if over == bleedability.types.NONE { continue }
         let class: view str = bleedability.arena.attr(d, n, "class")
         // Old Reddit writes three scores, of which a style sheet shows one, and a row of buttons.
-        if class == "score dislikes" || class == "score likes" || class == "flat-list buttons" {
+        if class == "score dislikes" || class == "score likes" || class == "flat-list buttons" || class == "post-likes" || class == "california-sort-option-container" {
             bleedability.arena.detach(mut d, n)
             continue
         }
@@ -1387,6 +1394,67 @@ priv fn drop_forum_labels(mut d: bleedability.types.Doc, article: u32) {
             }
         } else if class == "p-description" && bleedability.arena.attr(d, over, "class") == "p-body-header" && text_shorter_than(d, n, 400) {
             bleedability.arena.detach(mut d, n)
+        }
+    }
+}
+
+/// What stands over a list of the sections of a page.
+priv const CONTENTS: str = "|table of contents|contents|in this article|in this post|in this guide|in this story|on this page|jump to|jump to section|quick links|page contents|article contents|what's inside|"
+
+/// Whether `n` is the heading of a list of sections, with or without a switch that hides the list.
+priv fn names_contents(d: bleedability.types.Doc, n: u32) -> bool {
+    if !text_shorter_than(d, n, 200) { return false }
+    let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, n))
+    for cut in "| toggle| show| hide| [hide]| [show]|:".split("|") {
+        if cut != "" && said.ends_with(cut) { said = own(said[0..said.len() - cut.len()]) }
+    }
+    said != "" && CONTENTS.contains("|${said}|")
+}
+
+/// Whether all a list holds is links to places on the same page, three or more.
+priv fn lists_sections(d: bleedability.types.Doc, list: u32) -> bool {
+    let links: u64 = 0
+    let linked: u64 = 0
+    let c = bleedability.arena.next_in(d, list, list)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_tag(d, c, "a") {
+            let href: view str = bleedability.arena.attr(d, c, "href")
+            if href.len() < 2 || !href.starts_with("#") { return false }
+            links += 1
+            linked += bleedability.heuristics.inner_len(d, c)
+        }
+        c = bleedability.arena.next_in(d, list, c)
+    }
+    // A list may write its own numbers.
+    links > 2 && bleedability.heuristics.inner_len(d, list) <= linked + links * 5
+}
+
+/// Drops a list of the sections of a page and its heading: the sections themselves follow.
+priv fn drop_contents_list(mut d: bleedability.types.Doc, article: u32) {
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        if !bleedability.arena.is_any(d, n, "|ul|ol|") {
+            n = bleedability.arena.next_in(d, article, n)
+            continue
+        }
+        let list = n
+        // Lists inside this one are not looked at again.
+        n = bleedability.arena.next_skip(d, article, list)
+        if !lists_sections(d, list) { continue }
+        // The heading stands before the list or before a wrapper of it.
+        let top = list
+        for _ in 0..4 {
+            let before = bleedability.arena.prev_element(d, top)
+            while before != bleedability.types.NONE && bleedability.heuristics.is_blank_tree(d, before) { before = bleedability.arena.prev_element(d, before) }
+            if before != bleedability.types.NONE {
+                if names_contents(d, before) {
+                    bleedability.arena.detach(mut d, before)
+                    bleedability.arena.detach(mut d, list)
+                }
+                break
+            }
+            top = bleedability.arena.parent(d, top)
+            if top == article || top == bleedability.types.NONE { break }
         }
     }
 }
@@ -1485,10 +1553,10 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
             c = bleedability.arena.next_element(d, c)
         }
         if links < 3 || len > links * (if goods { 500 } else { 300 }) { continue }
-        // Where the cards are all there is, they are the page.
-        let before = false
+        // Where the cards are all there is, they are the page. Only a thread has similar threads, however short it is.
+        let before = said == "similar threads"
         for p in elements(d, article, "|p|") {
-            if p > h { break }
+            if before || p > h { break }
             if !text_shorter_than(d, p, 80) && bleedability.heuristics.link_density(d, p) < 0.2 {
                 before = true
                 break
@@ -1814,6 +1882,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         drop_named_furniture(mut d, article)
         drop_forum_labels(mut d, article)
         drop_card_pictures(mut d, article)
+        drop_contents_list(mut d, article)
         drop_side_column(mut d, article)
         drop_section_links(mut d, article)
         drop_orphan_labels(mut d, article)
