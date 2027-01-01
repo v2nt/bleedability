@@ -2305,3 +2305,49 @@ test "a discussion on old Reddit is found without its address, not in compat" {
     assert text.contains("REPLY-1") && text.contains("REPLY-8") && text.contains("189 points")
     assert !text.contains("188 points") && !text.contains("190 points") && !text.contains("permalink")
 }
+
+test "the scores of buyers under a heading that only shops write go without ratings, not in compat" {
+    let block = "<h2>Customer reviews for Harbour Game <span>See language breakdown</span></h2><div><p>Very Positive, from all the languages that have enough of them for a score of their own.</p><p>BREAKDOWN English, German, French, Polish, Turkish and Spanish players have all written here.</p></div>"
+    let page = "<html><body><main><h1>Harbour Game</h1>${filler("about", 20)}$block</main></body></html>"
+    let text = run_at(page, "https://shop.example/a", false).text
+    assert text.contains("about") && !text.contains("BREAKDOWN") && !text.contains("Customer reviews")
+    assert run_at(page, "https://shop.example/a", true).text.contains("BREAKDOWN")
+}
+
+test "the summary that Invision puts above a topic goes, not in compat" {
+    let page = "<html><body><main><h1>A topic</h1><div class=\"cTopicOverview cTopicOverview--inline\"><h4>Most Popular Posts</h4><p>SUMMARY of what one member wrote, which stands again in full below, in its own place.</p></div>${filler("about", 12)}</main></body></html>"
+    let text = run_at(page, "https://forum.example/a", false).text
+    assert text.contains("about") && !text.contains("SUMMARY")
+    assert run_at(page, "https://forum.example/a", true).text.contains("SUMMARY")
+}
+
+test "a card that leafs through pictures keeps the first, in a list of many, not in compat" {
+    let about = "<p>A tent for two people, which weighs little, and stands up in the wind of the coast, where we slept in it, for a week, in the rain.</p>"
+    let card = "<div><ul><li><img src=\"/NN-1.jpg\" alt=\"NN from the front\"></li><li><img src=\"/NN-2.jpg\" alt=\"NN from the side\"></li><li><img src=\"/NN-3.jpg\" alt=\"NN from above\"></li></ul><h3>Tent NN</h3>$about$about$about$about$about</div>"
+    let cards = ""
+    for i in 0..8 { cards = "$cards${card.replace("NN", "T$i")}" }
+    let page = "<html><body><main><h1>Tents</h1>$cards${filler("about", 4)}</main></body></html>"
+    let got = run_at(page, "https://shop.example/tents", false)
+    assert got.content.contains("/T3-1.jpg") && !got.content.contains("/T3-2.jpg") && !got.content.contains("/T3-3.jpg")
+    assert run_at(page, "https://shop.example/tents", true).content.contains("/T3-2.jpg")
+    // One row on a page is a gallery.
+    let one = "<html><body><main><h1>Tents</h1>${card.replace("NN", "T3")}${filler("about", 8)}</main></body></html>"
+    assert run_at(one, "https://shop.example/tents", false).content.contains("/T3-3.jpg")
+}
+
+test "text says once what a picture shows when its description repeats, not in compat" {
+    let twice = "<p><img src=\"/a.jpg\" alt=\"A red boat\"><img src=\"/b.jpg\" alt=\"A red boat\"></p>"
+    let named = "<div><a href=\"/blue\"><img src=\"/c.jpg\" alt=\"The Blue boat\"></a><h3>The blue boat</h3><p>It sails on Sundays, when the wind allows it, with room for six.</p></div>"
+    let after = "<h3>The green boat</h3><p><img src=\"/d.jpg\" alt=\"The green boat\"></p>"
+    let other = "<p><img src=\"/e.jpg\" alt=\"A map of the harbour\"></p>"
+    let page = "<html><body><main><h1>Boats</h1>${filler("about", 8)}$twice$named$after$other</main></body></html>"
+    let got = run_at(page, "https://site.example/a", false)
+    assert got.text.split("[image: A red boat]").len() == 2
+    assert !got.text.contains("[image: The Blue boat]") && got.text.contains("The blue boat")
+    assert !got.text.contains("[image: The green boat]") && got.text.contains("The green boat")
+    assert got.text.contains("[image: A map of the harbour]")
+    // The pictures themselves stay.
+    assert got.content.contains("/b.jpg") && got.content.contains("/c.jpg") && got.content.contains("/d.jpg")
+    let compat = run_at(page, "https://site.example/a", true).text
+    assert compat.split("[image: A red boat]").len() == 3 && compat.contains("[image: The Blue boat]") && compat.contains("[image: The green boat]")
+}

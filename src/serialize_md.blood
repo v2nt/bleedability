@@ -71,6 +71,9 @@ priv struct Writer {
     gap: bool = false
     /// A picture that left no text ended here: it kept the words around it apart.
     pictured: bool = false
+    /// In text output, the description of the last picture, and the length of the output after it.
+    shown: str = ""
+    shown_to: u64 = 0
     /// The last word ended in a script that puts no spaces between words, as in `2年`.
     unspaced: bool = false
     /// The last word written ends in a digit.
@@ -2437,10 +2440,42 @@ priv fn title_of(title: str) -> str {
 /// Longest `data:` image address written, in bytes: room for a small icon.
 priv const MAX_DATA_URL: u64 = 1024
 
+/// Whether the line being written, or the last one, is `s`.
+priv fn ends_line(w: Writer, s: str) -> bool {
+    let out = w.out.view_of()
+    let end = w.out.len()
+    while end > 0 && out[end - 1] == 10 { end -= 1 }
+    if end < s.len() { return false }
+    let from = end - s.len()
+    if from > 0 && out[from - 1] != 10 { return false }
+    for i in 0..s.len() {
+        if out[from + i] != s.byte(i) { return false }
+    }
+    true
+}
+
+/// Whether the first text after the picture `n` is its description `alt`, as the name on a card is.
+priv fn said_next(d: bleedability.types.Doc, n: u32, alt: str) -> bool {
+    let c = bleedability.arena.next_skip(d, bleedability.types.NONE, n)
+    for _ in 0..40 {
+        if c == bleedability.types.NONE { return false }
+        if bleedability.arena.is_text(d, c) && !bleedability.heuristics.is_blank(d.nodes[c.to_u64()].text) {
+            let said = bleedability.heuristics.lower(alt)
+            return bleedability.heuristics.lower(collapse(d.nodes[c.to_u64()].text)).trim() == said
+        }
+        c = bleedability.arena.next_in(d, bleedability.types.NONE, c)
+    }
+    false
+}
+
 priv fn image(mut w: Writer, d: bleedability.types.Doc, n: u32) {
     let alt = collapse(bleedability.arena.attr(d, n, "alt"))
     if w.plain {
-        if !alt.is_empty() { words(mut w, " [image: ${alt}] ") }
+        // A card often holds its picture twice, one for a pointer over it: one line says it all.
+        if alt.is_empty() || (!d.tune.compat && ((w.shown_to == w.out.len() && alt == w.shown) || ends_line(w, alt) || said_next(d, n, alt))) { return }
+        words(mut w, " [image: ${alt}] ")
+        w.shown_to = w.out.len()
+        w.shown = alt
         return
     }
     let src = bleedability.arena.attr(d, n, "src")
