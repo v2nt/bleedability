@@ -2427,3 +2427,14 @@ test "the button that opens an answer stays as its heading, other buttons go, no
     for i in 1..5 { assert text.contains("ANSWER $i") }
     assert !run_at(page, "https://site.example/a", true).text.contains("How long does it take")
 }
+
+test "a section heading stays when it resembles the title or its id names furniture, not in compat" {
+    let page = "<html><head><title>What is social shopping</title></head><body><main><h1>The guide of our shop</h1>${filler("about", 4)}<h2>What is social shopping</h2>${filler("first", 3)}<h2 id=\"h-4-times-for-social-media\">4. Times for social media</h2>${filler("second", 3)}<h3 id=\"travel-related-coverage\">Travel-Related Coverage</h3>${filler("third", 3)}</main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("What is social shopping") && text.contains("4. Times for social media") && text.contains("Travel-Related Coverage")
+    let compat = run_at(page, "https://site.example/a", true).text
+    assert !compat.contains("What is social shopping") && !compat.contains("4. Times for social media")
+    // Before any text, a heading that says the title is the title.
+    let plain = "<html><head><title>What is social shopping</title></head><body><main><h2>What is social shopping</h2>${filler("about", 6)}</main></body></html>"
+    assert !run_at(plain, "https://site.example/a", false).text.contains("What is social shopping")
+}
