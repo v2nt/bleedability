@@ -33,7 +33,7 @@ step() {
 step check blood check || fail=1
 step lint blood lint --dead || fail=1
 step test blood test || fail=1
-step build blood build bleedability.main -o "$bin" || { echo "GATE FAIL (build)"; exit 1; }
+step build blood build bleedability.main --lto full -o "$bin" || { echo "GATE FAIL (build)"; exit 1; }
 step hostile node tests/hostile/hostile.mjs --bin "$bin"
 cmp=(node tests/oracle/compare.mjs --bin "$bin" --fixtures tests/fixtures/test-pages --oracle tests/oracle/snapshots)
 step compat "${cmp[@]}" --min-f1 0.90 --min-median 0.95 --min-title 85 --exact-text &

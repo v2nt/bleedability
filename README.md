@@ -60,7 +60,7 @@ From a checkout with [Blood 0.0.28](https://github.com/anomalyco/blood/releases/
 
 ```sh
 blood pkg fetch
-blood build bleedability.main -o dist/bleedability
+blood build bleedability.main --lto full -o dist/bleedability
 ./dist/bleedability tests/fixtures/test-pages/wikipedia/source.html
 ```
 
