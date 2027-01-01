@@ -2387,11 +2387,14 @@ test "similar threads and like counts go from a thread however short its posts a
 }
 
 test "sections that stand two by two stay, in a post too, not in compat" {
-    let icon = "<img src=\"/i.png\"><img src=\"/j.png\">"
-    let part = "<div><h3>Part NN</h3>$icon<p>SECTION NN says what we do for the people who ask us, and how long it takes us.</p></div>"
+    let part = "<div><h3>Part NN</h3><h4>In short</h4><p>SECTION NN says what we do for the people who ask us, and how long it takes us.</p><a href=\"/p\">Read more about this part</a></div>"
     let pairs = ""
     for i in 0..4 { pairs = "$pairs<div><div>${part.replace("NN", "${i * 2 + 1}")}</div><div>${part.replace("NN", "${i * 2 + 2}")}</div></div>" }
-    let page = "<html><body><main class=\"hentry\"><h1>Services</h1><p>We help people with their houses, their gardens, and all that grows there, in every season of the year.</p>$pairs</main></body></html>"
-    let text = run_at(page, "https://site.example/services", false).text
-    for i in 1..9 { assert text.contains("SECTION $i") }
+    let short = "<p>We answer on the day you write, and we come to you, with all our tools, within the week.</p>"
+    for name in ["page", "hentry"] {
+        let page = "<html><body><main class=\"$name\"><h1>Services</h1>${filler("about", 3)}$short$short$short$short$pairs</main></body></html>"
+        let text = run_at(page, "https://site.example/services", false).text
+        for i in 1..9 { assert text.contains("SECTION $i") }
+        assert !run_at(page, "https://site.example/services", true).text.contains("SECTION 1")
+    }
 }
