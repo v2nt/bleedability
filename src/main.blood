@@ -2,7 +2,7 @@ namespace bleedability
 
 /// Program entry: the only place that reaches the real host.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.PoolTasks } {
         // A closed pipe must fail the write, not kill the process. Windows has no SIGPIPE.
         std.sys.Process.ignore_sigpipe()
         bleedability.cmd.run(std.os.args())

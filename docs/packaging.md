@@ -8,7 +8,7 @@ How the npm package, the release files and the install scripts are made, and wha
 node npm/scripts/build-wasm.mjs --test    # writes npm/dist/bleedability.wasm
 ```
 
-This needs Blood 0.0.28 and clang with `wasm-ld`. `--opt` and `--lto` choose other settings.
+This needs Blood 0.0.30 and clang with `wasm-ld`. `--opt` and `--lto` choose other settings.
 
 `npm/wasm` is a small Blood package around the core. It is separate because an exported C function must be declared in the `ffi` list of its package, and the main package should not carry one. Blood does not accept a dependency on a parent folder, so the script copies both packages to `dist/wasm-stage` and builds there.
 
@@ -52,7 +52,7 @@ The time for the small page varies: earlier runs with Node 24 gave 1.5 and 3.0 m
 
 ## Release
 
-On a push of a `v*` tag, `release.yml` checks that the version matches `package.blood`, then calls `ci.yml`. The Linux jobs install Clang 16 from the LLVM package repository for Ubuntu 22.04. Once the checks pass, the workflow creates the GitHub release with the following files.
+On a push of a `v*` tag, `release.yml` checks that the version matches `package.blood`, then calls `ci.yml`. The Linux jobs install Clang 18 from the LLVM package repository for Ubuntu 22.04. Once the checks pass, the workflow creates the GitHub release with the following files.
 
 - one archive each for `linux-x86_64`, `linux-arm64`, `macos-arm64` and `windows-x86_64`;
 - the npm package, `install.sh` and `install.ps1`;
@@ -63,7 +63,7 @@ The workflow does not publish to npm, a tap or a bucket. The steps and texts for
 
 The `linux-arm64` program is built with `BLOOD_CPU=generic`, so that it does not need the Armv8.2 dot-product instructions.
 
-**Intel Macs:** Blood 0.0.28 has no compiler release for them. It accepts the target `x86_64-apple-darwin`, but linking on Windows fails without Apple's SDK (`library not found for -lSystem`). Whether an Apple silicon Mac can link it has not been tried, so there is no Intel build.
+**Intel Macs:** Blood 0.0.30 has no compiler release for them. It accepts the target `x86_64-apple-darwin`, but linking on Windows fails without Apple's SDK (`library not found for -lSystem`). Whether an Apple silicon Mac can link it has not been tried, so there is no Intel build.
 
 ## Install scripts
 

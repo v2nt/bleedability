@@ -27,7 +27,7 @@ Both [install scripts](packaging.md#install-scripts) verify the archive against 
 
 ## From source
 
-With [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang and the LLVM linker on your PATH, run these commands from a checkout.
+With [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), Clang and the LLVM linker on your PATH, run these commands from a checkout.
 
 ```sh
 blood pkg fetch
