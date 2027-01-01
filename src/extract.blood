@@ -478,6 +478,19 @@ priv fn shares(all: Vec<str>, some: Vec<str>) -> bool {
     false
 }
 
+/// Whether the longest piece of `some` is also in `all`.
+priv fn has_longest(all: Vec<str>, some: Vec<str>) -> bool {
+    let long: u64 = 0
+    for i in 0..some.len() {
+        if some[i].len() > some[long].len() { long = i }
+    }
+    if some.is_empty() { return true }
+    for piece in all {
+        if piece == some[long] { return true }
+    }
+    false
+}
+
 /// Whether every piece of `some` is also in `all`; both are sorted.
 priv fn holds_all(all: Vec<str>, some: Vec<str>) -> bool {
     let at: u64 = 0
@@ -514,6 +527,7 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     let wanted = !opts.tune.compat && opts.keep_images && may_have_lead(src)
     // A page with a publication time is an article.
     let most_listed = if opts.tune.compat || !meta.published_time.is_empty() { 0 } else { main_bound(src, d) }
+    let archive = !opts.tune.compat && is_archive(d)
     let r = run(src, opts, PLAIN, mut d, meta.title, meta.byline, wanted)
     if !opts.tune.compat && opts.tune.keep_comments {
         // Comments are an addition: they never cost a part of the article.
@@ -586,18 +600,25 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     let bare = !opts.tune.compat && r.article != bleedability.types.NONE && r.len < 500 && !r.threaded && meta.published_time.is_empty() && bleedability.clean.prose_len(r.doc, r.article) < 300 && !marks_main(src) && has_links(src, 30)
     // A short result can also be one section of a page made of several.
     let short = !opts.tune.compat && r.article != bleedability.types.NONE && r.len < SECTION && !r.threaded && meta.published_time.is_empty() && may_hold_more(src, r)
-    if bare || short || (most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3) {
+    // The description at the top of an archive is not its text either.
+    let filed = r.article != bleedability.types.NONE && r.len < 8000 && !r.threaded && archive
+    if bare || short || filed || (most_listed >= TINY && r.len < 8000 && r.len * 10 < most_listed * 3) {
         let whole = load(src, opts, PLAIN)
         let listed = listed_len(whole)
         prepare(mut whole, PLAIN)
         let block = main_block(whole)
         if short && bleedability.score.post_len(whole) > 0 { short = false }
         let lists = listed >= TINY && r.len * 10 < listed * 3
-        if (short || lists) && block != bleedability.types.NONE {
+        if filed { filed = block != bleedability.types.NONE && misses_cards(whole, block, r) }
+        if (short || lists || filed) && block != bleedability.types.NONE {
             let missed = (bare || most_listed >= TINY) && lists && !covers_items(whole, block, r)
             let article = whole_block(mut whole, block, meta.title)
             let len = bleedability.heuristics.inner_len(whole, article)
-            if (missed && len > 2 * r.len) || (short && r.len * 20 < len * 11 && heads_in(r.doc, r.article) < heads_in(whole, article)) {
+            if filed && !has_longest(pieces(whole, article), pieces(r.doc, r.article)) {
+                // The description stands outside of the main block, before the posts.
+                graft(mut r, whole, bleedability.arena.first_element(whole, article))
+                r.len = bleedability.heuristics.inner_len(r.doc, r.article)
+            } else if (filed && len > r.len) || (missed && len > 2 * r.len) || (short && r.len * 20 < len * 11 && heads_in(r.doc, r.article) < heads_in(whole, article)) {
                 r = Run { doc: move whole, article, remarks: bleedability.types.NONE, threaded: false, len, dir: r.dir.clone(), byline: r.byline.clone(), limits: r.limits, leads: Leads {} }
                 primary = false
             }
@@ -1103,7 +1124,7 @@ priv fn is_frame(d: bleedability.types.Doc, n: u32) -> bool {
 /// Whether `n` is a part of `block` that a list of the page's items leaves out.
 priv fn is_beside(d: bleedability.types.Doc, block: u32, n: u32) -> bool {
     if bleedability.arena.is_any(d, n, ASIDE) || bleedability.arena.attr(d, n, "role") == "navigation" || !bleedability.heuristics.is_visible(d, n) { return true }
-    bleedability.arena.is_tag(d, block, "body") && (bleedability.arena.is_tag(d, n, "header") || is_frame(d, n))
+    bleedability.arena.is_tag(d, block, "body") && ((bleedability.arena.is_tag(d, n, "header") && !bleedability.heuristics.has_ancestor(d, n, "article", 0)) || is_frame(d, n))
 }
 
 /// So much running text is an article, whatever else the page lists.
@@ -1171,6 +1192,52 @@ priv fn listed_len(d: bleedability.types.Doc) -> u64 {
         p = bleedability.arena.next_skip(d, block, p)
     }
     if prose * 10 >= len { 0 } else { len }
+}
+
+/// Whether the body of a page has the class that WordPress gives to its lists of posts.
+priv fn is_archive(d: bleedability.types.Doc) -> bool {
+    let body = bleedability.score.body_of(d)
+    if body == bleedability.types.NONE { return false }
+    let names = bleedability.arena.attr(d, body, "class")
+    names.contains("archive") && " $names ".contains(" archive ")
+}
+
+/// Whether `block` holds many articles named by linked headings, and the article of `r` has few of those names.
+priv fn misses_cards(d: bleedability.types.Doc, block: u32, r: Run) -> bool {
+    let text = bleedability.arena.normalize(bleedability.arena.text_content(r.doc, r.article))
+    let cards: u64 = 0
+    let known: u64 = 0
+    let n = bleedability.arena.next_in(d, block, block)
+    while n != bleedability.types.NONE && cards < 40 {
+        if bleedability.arena.is_element(d, n) && is_beside(d, block, n) {
+            n = bleedability.arena.next_skip(d, block, n)
+            continue
+        }
+        if !bleedability.arena.is_tag(d, n, "article") {
+            n = bleedability.arena.next_in(d, block, n)
+            continue
+        }
+        let name = linked_name(d, n)
+        if !name.is_empty() {
+            cards += 1
+            if text.contains(name) { known += 1 }
+        }
+        n = bleedability.arena.next_skip(d, block, n)
+    }
+    cards >= 5 && known * 3 < cards
+}
+
+/// The first heading in `n` if it is a link, else nothing.
+priv fn linked_name(d: bleedability.types.Doc, n: u32) -> str {
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|") {
+            let linked = bleedability.heuristics.link_density(d, c) > 0.8 || bleedability.heuristics.has_ancestor(d, c, "a", 3)
+            return if linked { bleedability.arena.normalize(bleedability.arena.text_content(d, c)) } else { "" }
+        }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    ""
 }
 
 /// Whether another paragraph stands right before or after `p`.
