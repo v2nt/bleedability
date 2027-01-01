@@ -71,6 +71,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser that runs scripts, so a `<base>` inside `<noscript>` does not count. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
 
 ### Changed
+- Building needs Blood 0.0.30, and on 64-bit ARM outside Windows Clang 18 (Apple Clang 17) or newer. `package.blood` now declares `ffi: Ffi {}`, which Blood asks for since raw file handles need `std.os.Libc`, so a Blood package that depends on bleedability must set `allow_ffi: true` on it.
 - Release programs are built with full link-time optimisation, which takes about 6% fewer CPU cycles on the 130 test pages (Windows x86_64) for a program 1.5% larger. The output is the same.
 - Default mode measures the whole page only when a block is long enough for it to matter, and no longer builds the names of elements without a class and id, which takes about 3% fewer CPU cycles on the same pages.
 - Looking for elements that the page does not have no longer walks the page. A page made of empty `<p>` elements takes about 20% less time.

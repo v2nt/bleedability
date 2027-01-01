@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Builds npm/dist/bleedability.wasm. Needs Blood 0.0.28 and clang with wasm-ld.
+// Builds npm/dist/bleedability.wasm. Needs Blood 0.0.30 and clang with wasm-ld.
 // Usage: node npm/scripts/build-wasm.mjs [--opt s] [--lto full] [--out FILE] [--test]
-// Blood wants an exported C symbol declared in package.blood. The main package stays free of
-// foreign-function access, so this puts it beside npm/wasm in a workspace under dist/.
+// Blood wants an exported C symbol declared in package.blood. The main package exports none and declares
+// no symbols, so this puts it beside npm/wasm in a workspace under dist/.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

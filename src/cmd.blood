@@ -48,7 +48,7 @@ priv struct Config {
 }
 
 /// Runs the tool on `args` (without the program name) and returns the exit status.
-pub fn run(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {
+pub fn run(args: Vec<str>) -> u8 needs { std.os.Libc, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {
     let c = Config {}
     let problem = parse(args, mut c)
     if !problem.is_empty() {
@@ -652,7 +652,7 @@ priv fn stream(mut c: Config) -> u8 needs { std.sys.Stdio } {
     0
 }
 
-priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn single(c: Config) -> u8 needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     let path = if c.has_file && c.file != "-" { c.file.clone() } else { "" }
     if !c.out.is_empty() && (if path.is_empty() { stdin_is(c.out) } else { same_file(path, c.out) }) {
         complain("--out must not be the input file")
@@ -678,7 +678,7 @@ priv fn single(c: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 
 /// Whether standard input was redirected from the file `path` leads to. Pipes and terminals have
 /// no identity; `convert` reads them to the end before `save` touches the output.
-priv fn stdin_is(path: str) -> bool needs { std.sys.Fs } {
+priv fn stdin_is(path: str) -> bool needs { std.os.Libc, std.sys.Fs } {
     let fd = std.os.from_raw(0)
     let found = try std.sys.Fs.stat_fd(fd)
     // Standard input stays open.
@@ -1428,7 +1428,7 @@ priv struct Step {
 }
 
 /// Lets go of the folders after the first `keep`.
-priv fn release(mut held: Vec<Step>, keep: u64) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn release(mut held: Vec<Step>, keep: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     while held.len() > keep {
         let last = try held.pop()
         if last is .Ok(step) {
@@ -1442,7 +1442,7 @@ priv fn release(mut held: Vec<Step>, keep: u64) needs { std.sys.Fs, std.sys.Stdi
 
 /// Makes `held` the folders from `--out` to `folder` below it, creating missing ones and following
 /// no link; returns why it could not, or "".
-priv fn enter(root: str, mut held: Vec<Step>, folder: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+priv fn enter(root: str, mut held: Vec<Step>, folder: str) -> str needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     let keep: u64 = 0
     while keep < held.len() && (held[keep].rel.is_empty() || folder == held[keep].rel || folder.starts_with("${held[keep].rel}/")) { keep += 1 }
     release(mut held, keep)
@@ -1469,7 +1469,7 @@ priv fn enter(root: str, mut held: Vec<Step>, folder: str) -> str needs { std.sy
 }
 
 /// Adds the folder `at`, which must not be a link, to `held`.
-priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     let found = try std.sys.Fs.stat(at)
     let .Ok(st) = found else {
         return "cannot open the folder $path"
@@ -1563,7 +1563,7 @@ priv fn unmoved(held: Vec<Step>, temp: str) needs { std.sys.Fs } fails { std.sys
 
 /// Writes one output below `--out`; returns why it could not, or "". Follows no link there, and
 /// replaces neither an input nor an earlier output of this run.
-priv fn put(c: Config, mut held: Vec<Step>, rel: str, text: str, sources: Set<str>, mut outputs: Set<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
+priv fn put(c: Config, mut held: Vec<Step>, rel: str, text: str, sources: Set<str>, mut outputs: Set<str>) -> str needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     let shown = under(c.out, rel)
     let cut = rel.len()
     while cut > 0 && rel.byte(cut - 1) != 47 { cut -= 1 }
@@ -1705,7 +1705,7 @@ priv fn convert_group(c: Config, pages: Vec<Loaded>, bytes: u64) -> Vec<Converte
     out
 }
 
-priv fn batch(c: Config) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {
+priv fn batch(c: Config) -> u8 needs { std.os.Libc, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } {
     let root = try std.sys.Fs.stat(real(c.dir))
     let is_dir = match root {
         .Ok(st) => st.kind is .Dir,
