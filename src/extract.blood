@@ -1037,7 +1037,7 @@ priv const SECTION: u64 = 1300
 /// Whether a page can have more headings than `r`, and nearly twice its text. Most short pages do not, and need no
 /// second look. Beside the description of a product stand other products, and beside a single post its comments.
 priv fn may_hold_more(src: str, r: Run) -> bool {
-    if src.contains("\"@type\":\"Product\"") || src.contains("\"@type\": \"Product\"") { return false }
+    if src.contains("\"@type\":\"Product\"") || src.contains("\"@type\": \"Product\"") || src.contains("schema.org/Product\"") { return false }
     let post = src.find("<article") ?? src.len()
     if post < src.len() && !src[post + 1..].contains("<article") { return false }
     // In bytes, as the page is: Chinese says more in as many characters.

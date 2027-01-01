@@ -2044,6 +2044,8 @@ test "a short result that is one section of a page gives way to the whole page, 
     // Beside the description of a product stand other products, and a dated post is an article.
     let product = page.replace("<body>", "<body><script type=\"application/ld+json\">{\"@type\": \"Product\", \"name\": \"Kit\"}</script>")
     assert !run_at(product, "https://site.example/kit", false).text.contains("Service number 7")
+    let marked = page.replace("<body>", "<body itemscope itemtype=\"https://schema.org/Product\">")
+    assert !run_at(marked, "https://site.example/kit", false).text.contains("Service number 7")
     let dated = page.replace("<body>", "<head><meta property=\"article:published_time\" content=\"2026-01-02T03:04:05Z\"></head><body>")
     assert !run_at(dated, "https://site.example/post", false).text.contains("Service number 7")
 }
@@ -2267,4 +2269,39 @@ test "a short post of a XenForo thread is kept without the links around it, not 
     assert got.contains("do not sing at all")
     assert !got.contains("Post number")
     assert !run_at(page, "https://site.example/threads/a.1/", true).text.contains("do not sing at all")
+}
+
+test "the reviews of buyers below the description of goods go, not in compat" {
+    let said = ""
+    for i in 0..6 { said = "$said<div><p>REVIEW-$i It fits well, and it took an hour to install here, without any other tool.</p><p>5 out of 5 stars, by a verified buyer</p></div>" }
+    let page = "<html><body><main><h1>Clutch kit</h1>${filler("about", 20)}<div><div><h2>1,204 Reviews</h2></div><div>$said</div></div></main></body></html>"
+    let text = run_at(page, "https://shop.example/a", false).text
+    assert text.contains("about") && !text.contains("REVIEW-") && !text.contains("1,204")
+    assert run_at(page, "https://shop.example/a", true).text.contains("REVIEW-3")
+    // Without ratings they are what clients say about a firm.
+    let firm = page.replace("5 out of 5 stars, by a verified buyer", "A client from the next town over").replace("1,204 Reviews", "Customer reviews")
+    assert run_at(firm, "https://shop.example/a", false).text.contains("REVIEW-3")
+    // Alone, they are the page.
+    let only = "<html><body><main><div><div><h2>1,204 Reviews</h2></div><div>$said</div></div></main></body></html>"
+    assert run_at(only, "https://shop.example/a", false).text.contains("REVIEW-3")
+}
+
+test "the labels around the posts of a forum go, not in compat" {
+    let head = "<div class=\"p-body-header\"><div class=\"p-title\"><h1>Clutch kits</h1></div><div class=\"p-description\"><ul><li>Thread starter MARK-A</li></ul></div></div><dl class=\"blockStatus\"><dt>Status</dt><dd>MARK-B</dd></dl>"
+    let post = "<dl class=\"postprofile\" id=\"profile1\"><dt>WRITER</dt><dd>MARK-C</dd><dd><strong>Posts:</strong> 4032</dd></dl>"
+    let page = "<html><body><article>$head$post${filler("text", 6)}<div class=\"p-description\">MARK-D is what another site says about its goods.</div></article></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert !text.contains("MARK-A") && !text.contains("MARK-B") && !text.contains("MARK-C") && !text.contains("4032")
+    assert text.contains("WRITER") && text.contains("MARK-D")
+    assert run_at(page, "https://site.example/a", true).text.contains("MARK-C")
+}
+
+test "a discussion on old Reddit is found without its address, not in compat" {
+    let replies = ""
+    for i in 1..9 { replies = "$replies<div class=\" thing id-t1_$i noncollapsed comment \"><div class=\"entry unvoted\"><p class=\"tagline\"><a href=\"/user/$i\">Reader $i</a> <span class=\"score dislikes\">188 points</span><span class=\"score unvoted\">189 points</span><span class=\"score likes\">190 points</span></p><form class=\"usertext\"><div class=\"usertext-body\"><div class=\"md\"><p>REPLY-$i The clutch kit fits the older model as well, and it took an hour to install.</p></div></div></form><ul class=\"flat-list buttons\"><li><a href=\"/p\">permalink</a></li></ul></div></div>" }
+    let side = "<div class=\"side\"><div><p>The rules of this place are long, and they say what may be asked here and what may not be.</p><p>Posts that break them are removed, and those who write them again and again have to leave.</p></div></div>"
+    let page = "<html><body class=\"single-page comments-page\">$side<div class=\"content\"><div class=\"commentarea\"><div class=\"sitetable nestedlisting\">$replies</div></div></div></body></html>"
+    let text = run_at(page, "", false).text
+    assert text.contains("REPLY-1") && text.contains("REPLY-8") && text.contains("189 points")
+    assert !text.contains("188 points") && !text.contains("190 points") && !text.contains("permalink")
 }
