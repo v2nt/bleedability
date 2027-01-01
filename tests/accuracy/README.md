@@ -41,7 +41,7 @@ F1 (`words`), averaged over pages. "Default before" preserves the earlier measur
 
 On 511 held-out pages, default beat `--compat` by 0.0580 (95% interval 0.0414 to 0.0744). It scored higher on 176 pages and lower on 62. Before the new rules the difference was +0.018 (0.011 to 0.028).
 
-We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for four builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those five batches were 0.873, 0.8778, 0.8808, 0.8834 and 0.8860. The split rule calls for fewer checks. Only totals were printed, and no rule was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
+We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for four builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those five batches were 0.873, 0.8778, 0.8808, 0.8834 and 0.8860. The split rule calls for fewer checks. Two more checks on 2026-12-31 compared a rule for pages made of sections with the build before it: it raised the development score from 0.8515 to 0.8526 but lowered the held-out score from 0.8861 to 0.8856, so we dropped it. Only totals were printed. Apart from that rule, none was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|

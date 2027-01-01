@@ -98,4 +98,4 @@ We also measured 511 pages of seven types from [WCXB](https://github.com/Murroug
 | dom_smoothie | 0.8409 | 0.8804 | 0.8576 |
 | bleedability `--compat` | 0.8281 | 0.8614 | 0.8556 |
 
-rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). We checked these totals thirteen times, which makes them weaker evidence than a single look. No rule was chosen from them. Scores by page type are in [tests/accuracy](../tests/accuracy/README.md).
+rs-trafilatura is ahead overall. Default mode finds the most text (recall) and keeps the most clutter (lowest precision). We checked these totals fifteen times, which makes them weaker evidence than a single look. No rule was added because of them, and one was dropped. Scores by page type are in [tests/accuracy](../tests/accuracy/README.md).
