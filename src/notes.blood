@@ -12,6 +12,7 @@ pub const TASK: str = "data-task"
 priv const CLIMB: u64 = 4
 
 priv fn any_word(classes: str, words: str) -> bool {
+    if classes.is_empty() { return false }
     for word in classes.split_whitespace() {
         if !word.contains("|") && words.contains("|${word}|") { return true }
     }
@@ -38,8 +39,8 @@ priv fn fragment(d: bleedability.types.Doc, a: u32, page: str) -> str {
     let href = bleedability.arena.attr(d, a, "href").trim()
     if href.starts_with("#") { return href[1..href.len()].clone() }
     if !page.is_empty() && href.starts_with(page) { return href[page.len()..href.len()].clone() }
-    let own = "${d.page}#"
-    if !d.page.is_empty() && href.starts_with(own) { return href[own.len()..href.len()].clone() }
+    let own = d.page.len()
+    if own > 0 && href.len() > own && href.byte(own) == '#' && href.starts_with(d.page) { return href[own + 1..href.len()].clone() }
     ""
 }
 
