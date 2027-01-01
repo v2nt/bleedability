@@ -37,41 +37,43 @@ The published Readability figure is not reproduced. `--compat` gave the same tex
 
 ## Results on 2026-12-30
 
-F1 (`words`), averaged over pages. "Default before" preserves the earlier measurements from before the rules written from the development pages. The `--compat` and default columns were measured on 2026-12-31, the other extractors on 2026-12-29.
+F1 (`words`), averaged over pages. "Default before" preserves the earlier measurements from before the rules written from the development pages. The `--compat` column was measured on 2026-12-31, the default column on 2027-01-01, the other extractors on 2026-12-29.
 
-On 511 held-out pages, the default of 2026-12-31 beat `--compat` by 0.0580 (95% interval 0.0414 to 0.0744). It scored higher on 176 pages and lower on 62. Before the new rules the difference was +0.018 (0.011 to 0.028).
+On 511 held-out pages, the default of 2027-01-01 beat `--compat` by 0.0639 (95% interval 0.0469 to 0.0814). It scored higher on 230 pages and lower on 67. Before the new rules the difference was +0.018 (0.011 to 0.028).
 
-We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for five builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those six batches were 0.873, 0.8778, 0.8808, 0.8834, 0.8860 and 0.8861. The split rule calls for fewer checks. Two more checks on 2026-12-31 compared a rule for pages made of sections with the build before it: it raised the development score from 0.8515 to 0.8526 but lowered the held-out score from 0.8861 to 0.8856, so we dropped it. On 2027-01-01 we checked once, after the rules for buyers' reviews and forum labels: 0.8867 before, 0.8870 after. A second check that day followed the rules for card pictures and repeated picture lines, and gave 0.8911. A third followed the rules for lists of sections and for sections in a post, and gave 0.8916. Only totals were printed. Apart from that rule, none was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
+We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for five builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those six batches were 0.873, 0.8778, 0.8808, 0.8834, 0.8860 and 0.8861. The split rule calls for fewer checks. Two more checks on 2026-12-31 compared a rule for pages made of sections with the build before it: it raised the development score from 0.8515 to 0.8526 but lowered the held-out score from 0.8861 to 0.8856, so we dropped it. On 2027-01-01 we checked once, after the rules for buyers' reviews and forum labels: 0.8867 before, 0.8870 after. A second check that day followed the rules for card pictures and repeated picture lines, and gave 0.8911. A third followed the rules for lists of sections and for sections in a post, and gave 0.8916. A fourth followed the rules for headings, buttons that open an answer and the JSON of widgets, and gave 0.8920. Only totals were printed. Apart from that rule, none was chosen or changed because of them. Repeated checks make this weaker evidence than a single look.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 511 | 0.8281 | 0.846 | 0.8916 | 0.8409 | 0.8905 | 0.8643 |
-| article | 257 | 0.9348 | 0.948 | 0.9479 | 0.9441 | 0.9512 | 0.9454 |
+| all | 511 | 0.8281 | 0.846 | 0.8920 | 0.8409 | 0.8905 | 0.8643 |
+| article | 257 | 0.9348 | 0.948 | 0.9478 | 0.9441 | 0.9512 | 0.9454 |
 | documentation | 42 | 0.8856 | 0.909 | 0.9396 | 0.9006 | 0.9730 | 0.9577 |
-| service | 59 | 0.8022 | 0.813 | 0.8659 | 0.8122 | 0.8321 | 0.7808 |
+| service | 59 | 0.8022 | 0.813 | 0.8674 | 0.8122 | 0.8321 | 0.7808 |
 | forum | 51 | 0.7065 | 0.737 | 0.8598 | 0.7086 | 0.8361 | 0.8030 |
-| collection | 34 | 0.5687 | 0.571 | 0.7170 | 0.6117 | 0.7746 | 0.6982 |
-| listing | 40 | 0.6333 | 0.640 | 0.7474 | 0.6444 | 0.7477 | 0.6522 |
-| product | 28 | 0.6317 | 0.705 | 0.8329 | 0.6653 | 0.7767 | 0.7730 |
-| hosts not in dev | 345 | 0.8483 | 0.864 | 0.9083 | 0.8568 | 0.9044 | 0.8763 |
-| precision | | 0.8614 | 0.860 | 0.8676 | 0.8804 | 0.8941 | 0.8700 |
-| recall | | 0.8556 | 0.883 | 0.9515 | 0.8576 | 0.9260 | 0.9059 |
+| collection | 34 | 0.5687 | 0.571 | 0.7227 | 0.6117 | 0.7746 | 0.6982 |
+| listing | 40 | 0.6333 | 0.640 | 0.7469 | 0.6444 | 0.7477 | 0.6522 |
+| product | 28 | 0.6317 | 0.705 | 0.8314 | 0.6653 | 0.7767 | 0.7730 |
+| hosts not in dev | 345 | 0.8483 | 0.864 | 0.9085 | 0.8568 | 0.9044 | 0.8763 |
+| precision | | 0.8614 | 0.860 | 0.8679 | 0.8804 | 0.8941 | 0.8700 |
+| recall | | 0.8556 | 0.883 | 0.9521 | 0.8576 | 0.9260 | 0.9059 |
 
 Development, 1,497 pages. These scores are not evidence for unseen pages: the new rules were written from them.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| all | 1497 | 0.7692 | 0.803 | 0.8605 | 0.7820 | 0.8471 | 0.8136 |
+| all | 1497 | 0.7692 | 0.803 | 0.8609 | 0.7820 | 0.8471 | 0.8136 |
 | article | 793 | 0.9249 | 0.934 | 0.9500 | 0.9319 | 0.9336 | 0.9304 |
-| documentation | 91 | 0.9095 | 0.926 | 0.9398 | 0.9134 | 0.9385 | 0.9315 |
-| service | 165 | 0.7220 | 0.745 | 0.8180 | 0.7400 | 0.8247 | 0.7487 |
+| documentation | 91 | 0.9095 | 0.926 | 0.9399 | 0.9134 | 0.9385 | 0.9315 |
+| service | 165 | 0.7220 | 0.745 | 0.8198 | 0.7400 | 0.8247 | 0.7487 |
 | forum | 113 | 0.4781 | 0.705 | 0.7949 | 0.4857 | 0.7596 | 0.6520 |
-| collection | 117 | 0.4727 | 0.510 | 0.6769 | 0.5112 | 0.6719 | 0.5841 |
-| listing | 99 | 0.5213 | 0.529 | 0.6901 | 0.5348 | 0.6686 | 0.5709 |
-| product | 119 | 0.4639 | 0.519 | 0.6473 | 0.4935 | 0.6355 | 0.6158 |
-| precision | | 0.8092 | 0.818 | 0.8357 | 0.8318 | 0.8528 | 0.8365 |
-| recall | | 0.8053 | 0.852 | 0.9306 | 0.8043 | 0.8963 | 0.8538 |
+| collection | 117 | 0.4727 | 0.510 | 0.6782 | 0.5112 | 0.6719 | 0.5841 |
+| listing | 99 | 0.5213 | 0.529 | 0.6903 | 0.5348 | 0.6686 | 0.5709 |
+| product | 119 | 0.4639 | 0.519 | 0.6475 | 0.4935 | 0.6355 | 0.6158 |
+| precision | | 0.8092 | 0.818 | 0.8359 | 0.8318 | 0.8528 | 0.8365 |
+| recall | | 0.8053 | 0.852 | 0.9313 | 0.8043 | 0.8963 | 0.8538 |
+
+On its own, dropping the JSON of widgets lowered the development total from 0.8605 to 0.8604, all of it from page 0655. Its reference text contains 33 KB of raw JSON, which the output no longer repeats. Against the same reference without that JSON, the page went from 0.164 to 0.671. The reference and the scorer are unchanged.
 
 Text output writes `[image: description]` for a picture, and the marked text has no such lines. With `--no-images`, a build of 2026-12-31 without the rule for pages that list stories scored 0.8603 on the development pages (precision 0.8544, recall 0.9128). The tables keep the scores of plain default output.
 
-On held-out pages, default and rs-trafilatura are level overall (0.8916 to 0.8905, too close to rank). Default leads on service pages (0.8659 to 0.8321), forums (0.8598 to 0.8361) and products (0.8329 to 0.7767). It trails on documentation (0.9396 to 0.9730) and collections (0.7170 to 0.7746), and is close behind on articles (0.9479 to 0.9512) and listings (0.7474 to 0.7477). Default scores above Defuddle overall (0.8916 to 0.8643), and Defuddle leads on documentation. Default has the highest recall of the five. Its precision is below that of the other three tools: it keeps more text and more clutter.
+On held-out pages, default and rs-trafilatura are level overall (0.8920 to 0.8905, too close to rank). Default leads on service pages (0.8674 to 0.8321), forums (0.8598 to 0.8361) and products (0.8314 to 0.7767). It trails on documentation (0.9396 to 0.9730) and collections (0.7227 to 0.7746), and is close behind on articles (0.9478 to 0.9512) and listings (0.7469 to 0.7477). Default scores above Defuddle overall (0.8920 to 0.8643), and Defuddle leads on documentation. Default has the highest recall of the five. Its precision is below that of the other three tools: it keeps more text and more clutter.

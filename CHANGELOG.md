@@ -5,6 +5,10 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode keeps the questions of a FAQ and the titles of sections that fold out when they are buttons, as headings.
+- Default mode keeps a section heading that says much the same as the title, such as "What is social shopping", and one whose generated id contains a word like "media" or "related".
+- Default mode drops button labels and notes that stand alone, such as "Back to top", "Loading...", "Sponsored" or "Add to cart".
+- Default mode drops a block that holds nothing but the JSON settings of a widget, as on some Amazon and Shopify pages.
 - Default mode drops a list that links to the sections of the same page, with its heading, such as "Table of Contents" or "Jump to".
 - Default mode keeps sections with a heading that stand two by two, and those of a post, such as the good and bad sides of each product in a comparison.
 - Default mode drops a signature, a note about the writer or another block named as page furniture when it holds a single paragraph: the paragraph used to lose the name.

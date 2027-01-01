@@ -2398,3 +2398,43 @@ test "sections that stand two by two stay, in a post too, not in compat" {
         assert !run_at(page, "https://site.example/services", true).text.contains("SECTION 1")
     }
 }
+
+test "a block that holds only the JSON of a widget goes, JSON shown to the reader stays, not in compat" {
+    let data = "{\"WIDGET\":{\"currency\":\"USD\",\"button\":\"Add to cart\"},\"items\":[1,2,3],\"open\":false}"
+    let shown = "{\"SHOWN\": {\"currency\": \"USD\", \"button\": \"Add to cart\"}, \"items\": [1, 2, 3]}"
+    let code = data.replace("WIDGET", "CODE")
+    let page = "<html><body><main><h1>Goods</h1>${filler("about", 4)}<div id=\"config\"> $data </div><div>$shown</div><pre><div>$code</div></pre>${filler("after", 4)}</main></body></html>"
+    let text = run_at(page, "https://shop.example/a", false).text
+    assert !text.contains("WIDGET") && text.contains("SHOWN") && text.contains("CODE") && text.contains("after")
+    assert run_at(page, "https://shop.example/a", true).text.contains("WIDGET")
+}
+
+test "button labels that stand alone go, the same words in a sentence stay, not in compat" {
+    let page = "<html><body><main><h1>A page</h1>${filler("about", 4)}<p><a href=\"#top\">Back to top</a></p><div>Loading...</div><p>Press <a href=\"/c\">Add to cart</a> to buy it, then wait a little.</p>${filler("after", 4)}</main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert !text.contains("Back to top") && !text.contains("Loading") && text.contains("Press Add to cart to buy it") && text.contains("after")
+    let compat = run_at(page, "https://site.example/a", true).text
+    assert compat.contains("Back to top") && compat.contains("Loading")
+}
+
+test "the button that opens an answer stays as its heading, other buttons go, not in compat" {
+    let answer = "<div><p>ANSWER NN is a whole sentence about the matter, long enough to be read as the text of a section.</p></div>"
+    let faq = "<div><button>How long does it take to get there?</button>${answer.replace("NN", "1")}</div><div><h3><button aria-expanded=\"false\">Care and cleaning</button></h3>${answer.replace("NN", "2")}</div><div><button aria-expanded=\"false\">Read more about it</button>${answer.replace("NN", "3")}</div><div><button>Subscribe to us</button>${answer.replace("NN", "4")}</div>"
+    let page = "<html><body><main><h1>A page</h1>${filler("about", 4)}<div>$faq</div>${filler("after", 4)}<button>Was this of any help?</button></main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("How long does it take to get there?") && text.contains("Care and cleaning")
+    assert !text.contains("Read more about it") && !text.contains("Subscribe to us") && !text.contains("Was this of any help")
+    for i in 1..5 { assert text.contains("ANSWER $i") }
+    assert !run_at(page, "https://site.example/a", true).text.contains("How long does it take")
+}
+
+test "a section heading stays when it resembles the title or its id names furniture, not in compat" {
+    let page = "<html><head><title>What is social shopping</title></head><body><main><h1>The guide of our shop</h1>${filler("about", 4)}<h2>What is social shopping</h2>${filler("first", 3)}<h2 id=\"h-4-times-for-social-media\">4. Times for social media</h2>${filler("second", 3)}<h3 id=\"travel-related-coverage\">Travel-Related Coverage</h3>${filler("third", 3)}</main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("What is social shopping") && text.contains("4. Times for social media") && text.contains("Travel-Related Coverage")
+    let compat = run_at(page, "https://site.example/a", true).text
+    assert !compat.contains("What is social shopping") && !compat.contains("4. Times for social media")
+    // Before any text, a heading that says the title is the title.
+    let plain = "<html><head><title>What is social shopping</title></head><body><main><h2>What is social shopping</h2>${filler("about", 6)}</main></body></html>"
+    assert !run_at(plain, "https://site.example/a", false).text.contains("What is social shopping")
+}

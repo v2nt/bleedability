@@ -76,12 +76,67 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     menu || bleedability.heuristics.inner_len(d, n) <= if hidden { 500 } else { 200 }
 }
 
+/// Whether `n` is a `div`, or the `p` it was made into, that holds nothing but one JSON object without line breaks or spaces after its first
+/// name: the settings of a widget, which a style sheet or a script hides. JSON shown as code stays.
+priv fn is_data(d: bleedability.types.Doc, n: u32) -> bool {
+    let only = bleedability.arena.first_child(d, n)
+    if !bleedability.arena.is_text(d, only) || bleedability.arena.next_sibling(d, only) != bleedability.types.NONE || !bleedability.arena.is_any(d, n, "|div|p|") { return false }
+    let t: [u8] = d.nodes[only.to_u64()].text
+    let from: u64 = 0
+    let to = t.len()
+    while from < to && t[from] <= 32 { from += 1 }
+    while to > from && t[to - 1] <= 32 { to -= 1 }
+    if to - from < 60 || t[from] != '{' || t[from + 1] != '"' || t[to - 1] != '}' { return false }
+    let i = from + 2
+    while i < to && t[i] != '"' { i += 1 }
+    if i + 2 >= to || t[i + 1] != ':' || t[i + 2] <= 32 { return false }
+    while i < to {
+        if t[i] == 10 || t[i] == 13 { return false }
+        i += 1
+    }
+    let up = bleedability.arena.parent(d, n)
+    while up != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, up, "|pre|code|") { return false }
+        up = bleedability.arena.parent(d, up)
+    }
+    true
+}
+
+/// Whether the whole text of `n` is the label of a button or a note of the page's own machinery, such as "Back to
+/// top", with no text right beside it. The same words inside a sentence stay.
+priv fn is_button_label(d: bleedability.types.Doc, n: u32) -> bool {
+    let only = bleedability.arena.first_child(d, n)
+    if !bleedability.arena.is_text(d, only) || bleedability.arena.next_sibling(d, only) != bleedability.types.NONE { return false }
+    let size = d.nodes[only.to_u64()].text.len()
+    if size < 5 || size > 48 || !bleedability.arena.is_any(d, n, "|div|p|span|a|button|li|") { return false }
+    let said = bleedability.heuristics.lower(js_trim(bleedability.arena.inner_text(d, n))).replace("...", "").replace("…", "")
+    if said.contains("|") || !"|back to top|scroll to top|loading|loading more|load more|sponsored|no posts|shop now|add to cart|see more|show more|".contains("|$said|") { return false }
+    let next = bleedability.arena.next_sibling(d, n)
+    if bleedability.arena.is_text(d, next) && !bleedability.heuristics.is_blank(d.nodes[next.to_u64()].text) { return false }
+    let before = d.nodes[n.to_u64()].prev
+    !bleedability.arena.is_text(d, before) || bleedability.heuristics.is_blank(d.nodes[before.to_u64()].text)
+}
+
+/// Removes the button labels of `article`, after the rules that tell cards and rows apart by them.
+priv fn drop_button_labels(mut d: bleedability.types.Doc, article: u32) {
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && is_button_label(d, n) {
+            let next = bleedability.arena.next_skip(d, article, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+        } else {
+            n = bleedability.arena.next_in(d, article, n)
+        }
+    }
+}
+
 /// Detaches the controls of `page`. `put_back` undoes it with the result: each control and what followed it.
 priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) -> Vec<(u32, u32, u32)> {
     let gone: Vec<(u32, u32, u32)> = []
     let n = bleedability.arena.next_in(d, page, page)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && is_control(d, n) {
+        if bleedability.arena.is_element(d, n) && (is_control(d, n) || is_data(d, n)) {
             let next = bleedability.arena.next_skip(d, page, n)
             gone.push((n, bleedability.arena.parent(d, n), bleedability.arena.next_sibling(d, n)))
             bleedability.arena.detach(mut d, n)
@@ -764,6 +819,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         keep_sections(mut d, article, long, plain, text)
     }
     bleedability.clean.prep_article(mut d, article, f, title)
+    if !d.tune.compat { drop_button_labels(mut d, article) }
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
     // Nor may an article that is shorter than the main column dropped as a sidebar.
@@ -1384,15 +1440,23 @@ priv fn is_small(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 /// Whether `n` is a heading whose id only repeats its own words.
-priv fn is_slugged(d: bleedability.types.Doc, n: u32) -> bool {
+pub fn is_slugged(d: bleedability.types.Doc, n: u32) -> bool {
     if !is_heading(bleedability.arena.tag_of(d, n).to_owned()) { return false }
     let id = bleedability.arena.attr(d, n, "id").to_owned()
     // A large heading is a layout box, and measuring nested ones would be quadratic.
     if id.is_empty() || id.len() > 200 || !is_small(d, n) || bleedability.heuristics.inner_len(d, n) > 200 { return false }
     let text = bleedability.heuristics.lower(bleedability.arena.inner_text(d, n))
-    if bleedability.heuristics.has_any(text, "comment|related|repl|shar|sponsor|popular|recommend|newsletter|subscri|footer|sidebar|menu|follow|discuss|more") { return false }
+    // "Related posts" opens a list of links, "Travel-related coverage" does not.
+    if opens_with_any(text, "related|shar|sponsor|popular|most popular|recommend|follow|discuss|more") || bleedability.heuristics.has_any(text, "comment|repl|newsletter|subscri|footer|sidebar|menu|sponsored|read more|related post|related article") { return false }
     let slug = alnum(text)
     slug.len() >= 4 && alnum(bleedability.heuristics.lower(id)).ends_with(slug)
+}
+
+priv fn opens_with_any(text: str, words: str) -> bool {
+    for w in words.split("|") {
+        if text.starts_with(w) { return true }
+    }
+    false
 }
 
 /// `s` without ASCII spaces and punctuation.
@@ -1442,6 +1506,8 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
     let out: Vec<u32> = []
     let take_byline = byline.is_empty()
     let remove_title = true
+    // Whether the title or running text has passed: a later `<h2>` is a section, however much it says the same.
+    let begun = false
     let title_words = bleedability.heuristics.title_tokens(d, title)
     let modern = !d.tune.compat
     // Nodes the "does it hold the article" looks may visit, so hostile nesting stays linear.
@@ -1506,7 +1572,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
         }
         let tag = bleedability.arena.tag_of(d, node).to_owned()
-        if remove_title && bleedability.heuristics.header_duplicates_title(d, node, title_words) {
+        if remove_title && !(begun && tag == "h2") && bleedability.heuristics.header_duplicates_title(d, node, title_words) {
             remove_title = false
             let a = bleedability.arena.parent(d, node)
             while a != bleedability.types.NONE && titled == bleedability.types.NONE {
@@ -1515,6 +1581,10 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             }
             node = remove_and_next(mut d, node)
             continue
+        }
+        if modern && remove_title && !begun {
+            if tag == "h1" && bleedability.arena.inner_text(d, node).contains(" ") { begun = true }
+            if tag == "p" && bleedability.arena.is_text(d, bleedability.arena.first_child(d, node)) && d.nodes[bleedability.arena.first_child(d, node).to_u64()].text.len() >= 80 { begun = true }
         }
         if f.strip_unlikely {
             let unlikely = !(modern && (bleedability.heuristics.is_thread(d, node) || hinted(d, node))) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
