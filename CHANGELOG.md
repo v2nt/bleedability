@@ -68,6 +68,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 
 ### Changed
 - Release programs are built with full link-time optimisation, which takes about 6% fewer CPU cycles on the 130 test pages (Windows x86_64) for a program 1.5% larger. The output is the same.
+- Default mode measures the whole page only when a block is long enough for it to matter, and no longer builds the names of elements without a class and id, which takes about 3% fewer CPU cycles on the same pages.
 - Looking for elements that the page does not have no longer walks the page. A page made of empty `<p>` elements takes about 20% less time.
 - Built with Blood 0.0.28. The output is the same.
 - Default mode runs 3% to 9% fewer instructions on documentation, listing and product pages, because its longest lists of class names are now matched with tables. The output is the same.
