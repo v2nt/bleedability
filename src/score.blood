@@ -201,9 +201,8 @@ priv fn from_post(d: bleedability.types.Doc, n: u32) -> bool {
 /// of entries hold at least half of `article`, with little prose beside them, they are marked to stay. A post
 /// that is mostly prose, or has enough of it to stand alone, has no such rows, only related posts. `holder` is
 /// where `article` came from: a post whose blocks were merged into `article` is still a post.
-priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32, holder: u32) {
-    // At least three of five entries must have links. Avoid allocating per-node
-    // counters for plain prose and for large pages of unlinked markup.
+priv fn keep_rows(mut d: bleedability.types.Doc, article: u32, holder: u32, long: Vec<u64>, plain: Vec<u64>, text: Vec<u64>) {
+    // At least three of five entries must have links.
     let links: u64 = 0
     let item = bleedability.arena.next_in(d, article, article)
     while item != bleedability.types.NONE {
@@ -214,7 +213,6 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
         item = bleedability.arena.next_in(d, article, item)
     }
     if links < 3 { return }
-    let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
     let all = text[article.to_u64()]
     if all < 300 { return }
     let post = in_post(d, text, article)
@@ -263,8 +261,7 @@ priv fn keep_rows(mut d: bleedability.types.Doc, f: bleedability.types.Flags, ar
 /// text, those with another one beside them are marked to stay. A linked heading belongs to a teaser of another page,
 /// and blocks beside prose with a third of the text are no sections of it. The parts of a comparison in a post, such
 /// as what speaks for and against each product, are sections too.
-priv fn keep_sections(mut d: bleedability.types.Doc, f: bleedability.types.Flags, article: u32) {
-    let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
+priv fn keep_sections(mut d: bleedability.types.Doc, article: u32, long: Vec<u64>, plain: Vec<u64>, text: Vec<u64>) {
     if plain[article.to_u64()] < 500 { return }
     // How many headings each block holds.
     let order: Vec<u32> = []
@@ -761,8 +758,10 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
     }
     if !d.tune.compat { let _gone = drop_controls(mut d, article) }
     if !d.tune.compat && f.clean_conditionally && thread == bleedability.types.NONE {
-        keep_rows(mut d, f, article, holder)
-        keep_sections(mut d, f, article)
+        // The marks of the first change no text, so both can go by one measure.
+        let Prose { long, plain, text } = measure_prose(d, f, article, bleedability.types.NONE)
+        keep_rows(mut d, article, holder, long, plain, text)
+        keep_sections(mut d, article, long, plain, text)
     }
     bleedability.clean.prep_article(mut d, article, f, title)
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.

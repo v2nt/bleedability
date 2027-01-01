@@ -31,7 +31,7 @@ With [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Cl
 
 ```sh
 blood pkg fetch
-blood build bleedability.main -o dist/bleedability
+blood build bleedability.main --lto full -o dist/bleedability
 ./dist/bleedability --version
 ```
 
