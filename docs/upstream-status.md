@@ -325,6 +325,7 @@ Listed: every issue, and every pull request that was open or closed without merg
 | Drop the topic summary of Invision forums (`cTopicOverview`) | default | `the summary that Invision puts above a topic goes, not in compat` |
 | Drop a list of links to sections of the same page, with its heading | default | `a list of the sections of the page goes with its heading, not in compat` |
 | Keep the class of a block named as furniture when its only paragraph replaces it | default | `a block that is named as furniture goes when it holds one paragraph, not in compat` |
+| Drop button labels that stand alone, such as "Back to top" | default | `button labels that stand alone go, the same words in a sentence stay, not in compat` |
 | Drop blocks that hold only the JSON of a widget | default | `a block that holds only the JSON of a widget goes, JSON shown to the reader stays, not in compat` |
 | Drop similar threads below short posts, like counts and sort controls | default | `similar threads and like counts go from a thread however short its posts are, not in compat` |
 | Keep sections that stand two by two, and those of a post | default | `sections that stand two by two stay, in a post too, not in compat` |

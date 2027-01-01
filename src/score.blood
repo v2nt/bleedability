@@ -102,6 +102,35 @@ priv fn is_data(d: bleedability.types.Doc, n: u32) -> bool {
     true
 }
 
+/// Whether the whole text of `n` is the label of a button or a note of the page's own machinery, such as "Back to
+/// top", with no text right beside it. The same words inside a sentence stay.
+priv fn is_button_label(d: bleedability.types.Doc, n: u32) -> bool {
+    let only = bleedability.arena.first_child(d, n)
+    if !bleedability.arena.is_text(d, only) || bleedability.arena.next_sibling(d, only) != bleedability.types.NONE { return false }
+    let size = d.nodes[only.to_u64()].text.len()
+    if size < 5 || size > 48 || !bleedability.arena.is_any(d, n, "|div|p|span|a|button|li|") { return false }
+    let said = bleedability.heuristics.lower(js_trim(bleedability.arena.inner_text(d, n))).replace("...", "").replace("…", "")
+    if said.contains("|") || !"|back to top|scroll to top|loading|loading more|load more|sponsored|no posts|shop now|add to cart|see more|show more|".contains("|$said|") { return false }
+    let next = bleedability.arena.next_sibling(d, n)
+    if bleedability.arena.is_text(d, next) && !bleedability.heuristics.is_blank(d.nodes[next.to_u64()].text) { return false }
+    let before = d.nodes[n.to_u64()].prev
+    !bleedability.arena.is_text(d, before) || bleedability.heuristics.is_blank(d.nodes[before.to_u64()].text)
+}
+
+/// Removes the button labels of `article`, after the rules that tell cards and rows apart by them.
+priv fn drop_button_labels(mut d: bleedability.types.Doc, article: u32) {
+    let n = bleedability.arena.next_in(d, article, article)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_element(d, n) && is_button_label(d, n) {
+            let next = bleedability.arena.next_skip(d, article, n)
+            bleedability.arena.detach(mut d, n)
+            n = next
+        } else {
+            n = bleedability.arena.next_in(d, article, n)
+        }
+    }
+}
+
 /// Detaches the controls of `page`. `put_back` undoes it with the result: each control and what followed it.
 priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) -> Vec<(u32, u32, u32)> {
     let gone: Vec<(u32, u32, u32)> = []
@@ -790,6 +819,7 @@ pub fn grab(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title: s
         keep_sections(mut d, article, long, plain, text)
     }
     bleedability.clean.prep_article(mut d, article, f, title)
+    if !d.tune.compat { drop_button_labels(mut d, article) }
     // Cleaning emptied a long `main`: the scraps around it must not end the search before a pass that cleans less.
     let emptied = whole >= 2000 && f.clean_conditionally && bleedability.heuristics.inner_len(d, article) * 4 < whole && (!within(d, main, article) || bleedability.heuristics.inner_len(d, main) < 500)
     // Nor may an article that is shorter than the main column dropped as a sidebar.
