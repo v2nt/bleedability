@@ -326,6 +326,28 @@ pub fn by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> Vec<u32> {
     out
 }
 
+/// The first descendant of `root` with the tag, or `NONE`.
+pub fn first_by_tag(d: bleedability.types.Doc, root: u32, tag: str) -> u32 {
+    let t: [u8] = tag
+    let bit = tag_bit(t, 0, t.len())
+    if (d.tags[bit >> 6] >> (bit & 63).to_u32()) & 1 == 0 { return bleedability.types.NONE }
+    let n = next_in(d, root, root)
+    while n != bleedability.types.NONE && !is_tag(d, n, tag) { n = next_in(d, root, n) }
+    n
+}
+
+/// The length of `s.trim()`, without making that string where both ends are ASCII.
+pub fn trimmed_len(s: str) -> u64 {
+    let t: [u8] = s
+    let from: u64 = 0
+    let to = t.len()
+    while from < to && (t[from] == 32 || t[from] == 10 || t[from] == 9 || t[from] == 13) { from += 1 }
+    if from == to { return 0 }
+    while t[to - 1] == 32 || t[to - 1] == 10 || t[to - 1] == 9 || t[to - 1] == 13 { to -= 1 }
+    if t[from] > 32 && t[from] < 127 && t[to - 1] > 32 && t[to - 1] < 127 { return to - from }
+    s.trim().len()
+}
+
 /// Descendant elements of `root` whose tag is in `tags` (`|a|b|`), in document order. Few nodes of a walk match, so
 /// each is first tested for the first letter and the length of its tag.
 pub fn by_tags(d: bleedability.types.Doc, root: u32, tags: str) -> Vec<u32> {

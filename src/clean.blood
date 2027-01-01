@@ -312,7 +312,7 @@ pub fn prep_document(mut d: bleedability.types.Doc) {
         bleedability.arena.detach(mut d, s)
     }
     remove_all(mut d, 0, "|style|")
-    let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
+    let body = bleedability.arena.first_by_tag(d, 0, "body")
     if body != bleedability.types.NONE { replace_brs(mut d, body) }
     for font in elements(d, 0, "|font|") {
         bleedability.arena.set_tag(mut d, font, if !d.tune.compat && holds_block(d, font) { "div" } else { "span" })
@@ -1347,6 +1347,22 @@ priv fn filled_after(d: bleedability.types.Doc, n: u32) -> u32 {
     c
 }
 
+/// Whether `n` and all after it are a few words beside a heading, such as "Sponsored" or "See all".
+priv fn is_label_row(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = n
+    for _ in 0..4 {
+        if c == bleedability.types.NONE { return true }
+        if !bleedability.arena.is_any(d, c, "|div|span|a|") || !text_shorter_than(d, c, 2000) || count_links(d, c, 2) > 1 { return false }
+        let words: u64 = 0
+        for w in bleedability.arena.inner_text(d, c).split(" ") {
+            if !w.is_empty() { words += 1 }
+        }
+        if words > 20 { return false }
+        c = bleedability.arena.next_element(d, c)
+    }
+    false
+}
+
 /// Drops a list of cards under a heading such as "Related products" that follows running text.
 priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings: Vec<u32>) {
     let tried: u64 = 0
@@ -1369,12 +1385,14 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
         let goods = GOODS.contains("|$said|")
         // Shops put more wrappers around it, some with an empty block beside them.
         next = filled_after(d, top)
-        while up < 10 && next == bleedability.types.NONE && bleedability.arena.prev_element(d, top) == bleedability.types.NONE {
+        if goods && is_label_row(d, next) { next = bleedability.types.NONE }
+        while up < (if goods { 16 } else { 10 }) && next == bleedability.types.NONE && bleedability.arena.prev_element(d, top) == bleedability.types.NONE {
             let over = bleedability.arena.parent(d, top)
             if over == article || !bleedability.arena.is_any(d, over, "|div|header|p|section|") { break }
             top = over
             up += 1
             next = filled_after(d, top)
+            if goods && is_label_row(d, next) { next = bleedability.types.NONE }
         }
         if next == bleedability.types.NONE || bleedability.arena.is_any(d, next, "|p|h1|h2|h3|h4|h5|h6|") { continue }
         // Up to the next heading, or the first block that links nowhere.
@@ -2280,7 +2298,7 @@ priv fn is_embed_frame(d: bleedability.types.Doc, n: u32) -> bool {
 
 /// Turns gist scripts into frames, which cleaning keeps in place like any allowed embed.
 priv fn mark_embeds(mut d: bleedability.types.Doc) {
-    let body = elements(d, 0, "|body|").get_cloned(0) ?? bleedability.types.NONE
+    let body = bleedability.arena.first_by_tag(d, 0, "body")
     if body == bleedability.types.NONE { return }
     for n in elements(d, body, "|script|iframe|") {
         let path = embed_path(bleedability.arena.attr(d, n, "src").to_owned())

@@ -2199,3 +2199,59 @@ test "a page without text has no article" {
         assert run_at("<p><p><p>word<p>", "https://site.example/a", compat).text.contains("word")
     }
 }
+
+test "the text a site builder marks as the post wins over longer comments, not in compat" {
+    let words = "The bridge was closed for repairs, and the town had to find another way across the river. "
+    let post = "<p>$words</p><p>$words</p><p>$words</p><p>$words</p><p>$words</p><p>$words</p><p>$words</p>"
+    let reply = "<p>A reader wrote that the old ferry, which ran until last year, should come back at once.</p>"
+    let ten = "$reply$reply$reply$reply$reply$reply$reply$reply$reply$reply"
+    let other = "$ten$ten$ten"
+    for name in ["elementor-widget-theme-post-content", "et_pb_post_content", "td-post-content"] {
+        let page = "<html><body><div><div><div class=\"$name wide\">$post</div></div></div><div><div class=\"story\">$other</div></div></body></html>"
+        let got = run_at(page, "https://site.example/a", false).text
+        assert got.contains("closed for repairs")
+        assert !got.contains("old ferry")
+        assert run_at(page, "https://site.example/a", true).text.contains("old ferry")
+        // Two blocks with the name are a list of posts.
+        let two = page.replace("class=\"story\"", "class=\"$name\"")
+        assert run_at(two, "https://site.example/a", false).text.contains("old ferry")
+    }
+}
+
+test "a date in the page fills an empty one, not in compat" {
+    let words = "<p>The bridge was closed for repairs, and the town had to find another way across the river.</p>"
+    let text = "$words$words$words$words$words$words$words"
+    let day = "2024-05-06"
+    for mark in ["<time datetime=\"$day\">6 May</time>", "<time itemprop=\"datePublished\" datetime=\"$day\">6 May</time><time datetime=\"2025-01-01\">1 Jan</time>", "<meta itemprop=\"datePublished\" content=\"$day\">"] {
+        let page = "<html><head><title>Bridge</title></head><body><article><h1>Bridge</h1>$mark$text</article></body></html>"
+        assert run_at(page, "https://site.example/a", false).published_time == day
+        assert run_at(page, "https://site.example/a", true).published_time == ""
+    }
+    let core = "<html><head><title>Bridge</title><meta name=\"DC.date.issued\" content=\"$day\"></head><body><article>$text</article></body></html>"
+    assert run_at(core, "https://site.example/a", false).published_time == day
+    assert run_at(core, "https://site.example/a", true).published_time == ""
+    // The day of a change, and two days without a sign of which is the right one.
+    for mark in ["<p class=\"last-updated\"><time datetime=\"$day\">6 May</time></p>", "<p>Last updated <time datetime=\"$day\">6 May</time></p>", "<time datetime=\"$day\">6 May</time><time datetime=\"2025-01-01\">1 Jan</time>"] {
+        let page = "<html><head><title>Bridge</title></head><body><article><h1>Bridge</h1>$mark$text</article></body></html>"
+        assert run_at(page, "https://site.example/a", false).published_time == ""
+    }
+}
+
+test "JSON-LD with a line break inside a string is read, not in compat" {
+    let words = "<p>The bridge was closed for repairs, and the town had to find another way across the river.</p>"
+    let json = "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Bridge\",\"description\":\"One\ntwo\",\"datePublished\":\"2024-05-06\"}"
+    let page = "<html><head><title>Bridge</title><script type=\"application/ld+json\">$json</script></head><body><article>$words$words$words$words$words$words</article></body></html>"
+    assert run_at(page, "https://site.example/a", false).published_time == "2024-05-06"
+    assert run_at(page, "https://site.example/a", true).published_time == ""
+}
+
+test "a list of goods with a label beside its heading is dropped, not in compat" {
+    let words = "<p>The lamp is made of brass, with a shade of linen, and stands about forty centimetres high.</p>"
+    let card = "<div><a href=\"/i\">Brass candle holder</a><div>A set of two, boxed, in good order, clean, polished, sent the same day, from our shop, in the old town</div></div>"
+    let list = "<div><div><div><div><h2>Similar items</h2></div><div><div>Sponsored</div><div>See all</div></div></div></div><div>$card$card$card$card$card$card$card$card</div></div>"
+    let page = "<html><body><main><h1>Lamp</h1>$words$words$words$words$words$words$list</main></body></html>"
+    let got = run_at(page, "https://site.example/a", false).text
+    assert got.contains("made of brass")
+    assert !got.contains("candle holder")
+    assert run_at(page, "https://site.example/a", true).text.contains("candle holder")
+}

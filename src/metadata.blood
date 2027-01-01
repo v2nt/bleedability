@@ -52,24 +52,35 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
     let lang: str = ""
     let signed: Vec<str> = []
     let seen_html = false
+    let times = Times {}
+    let place: u64 = 1
     let n: u32 = 0
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_tag(d, n, "noscript") || bleedability.arena.is_tag(d, n, "script") {
+        // Most nodes are of no interest here, and the length of the name alone rules them out.
+        let size = bleedability.arena.tag_of(d, n).len()
+        if size == 4 {
+            if !seen_html && bleedability.arena.is_tag(d, n, "html") {
+                seen_html = true
+                lang = bleedability.arena.attr(d, n, "lang").to_owned()
+            } else if bleedability.arena.is_tag(d, n, "meta") {
+                meta(mut values, d, n)
+                author_meta(mut signed, d, n)
+                extra_meta(mut extra, mut cited, d, n)
+                if !d.tune.compat { note_time(mut times, d, n, place) }
+            } else if bleedability.arena.is_tag(d, n, "link") {
+                if bleedability.arena.attr(d, n, "rel") == "image_src" {
+                    keep_image(mut extra, "image_src", bleedability.arena.attr(d, n, "href").to_owned())
+                }
+            } else if !d.tune.compat && bleedability.arena.is_tag(d, n, "time") {
+                note_time(mut times, d, n, place)
+            }
+        } else if size == 2 {
+            if !d.tune.compat && bleedability.arena.is_tag(d, n, "h1") { note_time(mut times, d, n, place) }
+        } else if (size == 6 && bleedability.arena.is_tag(d, n, "script")) || (size == 8 && bleedability.arena.is_tag(d, n, "noscript")) {
             n = bleedability.arena.next_skip(d, 0, n)
             continue
         }
-        if !seen_html && bleedability.arena.is_tag(d, n, "html") {
-            seen_html = true
-            lang = bleedability.arena.attr(d, n, "lang").to_owned()
-        }
-        if bleedability.arena.is_tag(d, n, "meta") {
-            meta(mut values, d, n)
-            author_meta(mut signed, d, n)
-            extra_meta(mut extra, mut cited, d, n)
-        }
-        if bleedability.arena.is_tag(d, n, "link") && bleedability.arena.attr(d, n, "rel") == "image_src" {
-            keep_image(mut extra, "image_src", bleedability.arena.attr(d, n, "href").to_owned())
-        }
+        place += 1
         n = bleedability.arena.next_in(d, 0, n)
     }
 
@@ -94,6 +105,7 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
     let excerpt = first_of([up.excerpt, value(values, "dc:description"), value(values, "dcterm:description"), value(values, "og:description"), value(values, "weibo:article:description"), value(values, "weibo:webpage:description"), value(values, "description"), value(values, "twitter:description"), ld.excerpt])
     let site_name = first_of([up.site_name, value(values, "og:site_name"), ld.site_name, ld.linked_site, value(more, "citation_journal_title"), value(more, "prism.publicationname")])
     let published = first_of([up.date, value(values, "article:published_time"), value(values, "parsely-pub-date"), ld.date, value(more, "citation_publication_date"), value(more, "citation_date"), value(more, "citation_online_date"), value(more, "prism.publicationdate"), value(more, "dc.date")])
+    let dated = first_of([times.stated.clone(), value(more, "dc.date.issued"), value(more, "dcterms.issued"), value(more, "dcterms.date"), value(more, "dc.date.created"), value(more, "dcterms.created"), lone_time(d, times)])
     let images: Vec<str> = []
     for found in [value(extra, "og:image:secure_url"), value(extra, "og:image"), value(extra, "og:image:url"), value(extra, "twitter:image"), value(extra, "twitter:image:src"), ld.image, value(extra, "image_src")] {
         if !found.is_empty() { images.push(found.clone()) }
@@ -105,11 +117,78 @@ pub fn read(d: bleedability.types.Doc) -> bleedability.types.Metadata {
         byline: decoded(d, byline),
         site_name: decoded(d, site_name),
         published_time: decoded(d, published),
+        page_date: decoded(d, dated),
         excerpt: decoded(d, excerpt),
         images: images,
         lang: lang,
         limits: ld.limits,
     }
+}
+
+/// The dates in the markup of a page.
+priv struct Times {
+    /// The first `itemprop="datePublished"`.
+    stated: str = ""
+    /// The first `<time>` with a date, and its place.
+    first: str = ""
+    node: u32 = 0
+    at: u64 = 0
+    /// Another `<time>` has another day.
+    several: bool = false
+    /// The nearest `h1` before the first `<time>` and the first after it, as places counted from 1.
+    above: u64 = 0
+    below: u64 = 0
+}
+
+/// Whether `s` starts with a day such as 2026-03-04.
+priv fn is_day(s: str) -> bool {
+    if s.len() < 10 || (!s.starts_with("19") && !s.starts_with("20")) { return false }
+    for i in 0..10 {
+        let c = s.byte(i)
+        if if i == 4 || i == 7 { c != '-' } else { c < '0' || c > '9' } { return false }
+    }
+    true
+}
+
+/// Takes in a `<time>`, `<meta>` or `<h1>` at the given place.
+priv fn note_time(mut t: Times, d: bleedability.types.Doc, n: u32, place: u64) {
+    if bleedability.arena.is_tag(d, n, "h1") {
+        if t.first.is_empty() { t.above = place } else if t.below == 0 { t.below = place }
+        return
+    }
+    let clock = bleedability.arena.is_tag(d, n, "time")
+    let when = js_trim(bleedability.arena.attr(d, n, if clock { "datetime" } else { "content" }).to_owned())
+    if !is_day(when) { return }
+    if t.stated.is_empty() && bleedability.arena.attr(d, n, "itemprop") == "datePublished" { t.stated = when.clone() }
+    if !clock { return }
+    if t.first.is_empty() {
+        t.first = when
+        t.node = n
+        t.at = place
+    } else if when[0..10] != t.first[0..10] {
+        t.several = true
+    }
+}
+
+/// The only day a page gives in `<time>`, when that stands close to the main heading and is not
+/// said to be that of a change.
+priv fn lone_time(d: bleedability.types.Doc, t: Times) -> str {
+    if t.first.is_empty() || t.several { return "" }
+    let near = (t.above > 0 && t.at - t.above <= 60) || (t.below > 0 && t.below - t.at <= 60)
+    if !near { return "" }
+    let n = t.node
+    for _ in 0..3 {
+        if n == bleedability.types.NONE || !bleedability.arena.is_element(d, n) { break }
+        let label = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "itemprop")}")
+        let said = bleedability.arena.inner_text(d, n)
+        // A larger block says more than what the date is.
+        let about = if said.len() < 200 { bleedability.heuristics.lower(said) } else { "" }
+        for word in ["updated", "modified", "reviewed", "changed"] {
+            if label.contains(word) || about.contains(word) { return "" }
+        }
+        n = bleedability.arena.parent(d, n)
+    }
+    t.first.clone()
 }
 
 /// `unescape`, plus every other named reference outside compat mode. The full pass goes first,
@@ -148,7 +227,7 @@ priv fn extra_meta(mut extra: Map<str, str>, mut cited: Vec<str>, d: bleedabilit
     let content = js_trim(bleedability.arena.attr(d, n, "content").to_owned())
     if content.is_empty() { return }
     let images: Vec<str> = ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"]
-    let others: Vec<str> = ["citation_title", "citation_publication_date", "citation_date", "citation_online_date", "citation_journal_title", "prism.publicationname", "prism.publicationdate", "dc.date"]
+    let others: Vec<str> = ["citation_title", "citation_publication_date", "citation_date", "citation_online_date", "citation_journal_title", "prism.publicationname", "prism.publicationdate", "dc.date", "dc.date.issued", "dcterms.issued", "dcterms.date", "dc.date.created", "dcterms.created"]
     let property = squash(bleedability.arena.attr(d, n, "property").to_owned(), false)
     let name = squash(bleedability.arena.attr(d, n, "name").to_owned(), false)
     for i in 0..images.len() {
@@ -849,13 +928,31 @@ priv struct Pick {
     rank: u64
 }
 
+/// `text` with each control character as a space: JSON allows none of them in a string, and between
+/// values a space means the same.
+priv fn unbroken(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        out.push_byte(if c < 32 { 32 } else { c })
+    }
+    out.to_str() ?? ""
+}
+
 /// The best described object of one JSON-LD script: the first article, else the first recipe.
 priv fn pick(text: str) -> Option<Pick> {
     let parsed = std.json.Value.Null
     try {
         parsed = std.json.decode_value_bytes(std.bytes.of_str(text), JSON_DEPTH)?
     } catch {
-        std.json.Bad {..} => { return .None }
+        std.json.Bad {..} => {
+            // A line break inside of a string is the most common mistake. Any other leaves nothing.
+            try {
+                parsed = std.json.decode_value_bytes(std.bytes.of_str(unbroken(text)), JSON_DEPTH)?
+            } catch {
+                std.json.Bad {..} => { return .None }
+            }
+        }
     }
     let many = count(parsed)
     let tops: u64 = if many == 0 { 1 } else { many }
