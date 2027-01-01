@@ -5,6 +5,10 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode drops the reviews of buyers below the description of goods when they carry ratings and the description is longer than they are.
+- Default mode drops the labels around forum posts: thread status, the writer's post count and join date in phpBB, and the vote counts and buttons of old Reddit.
+- Default mode finds a discussion saved from old Reddit or Lemmy by its page classes, without its address.
+- A page that marks its goods with `schema.org/Product` microdata is no longer replaced by a larger block when its description is short.
 - Default mode takes the block that Elementor, Divi, Mediavine, Shopify, tagDiv or Squarespace marks as the post, not longer comments or stories beside it.
 - Default mode drops a list of goods, such as "Similar items", when a label such as "Sponsored" stands beside its heading.
 - Default mode keeps short posts of a XenForo thread, and drops the post numbers, ranks and edit dates around them.

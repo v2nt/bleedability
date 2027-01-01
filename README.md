@@ -91,7 +91,7 @@ Default mode also reads [declarative shadow DOM](docs/cli.md#two-modes). Wrap th
 
 One process per tool, reading **130 Mozilla fixtures** (25.7 MB) in one stream and writing article HTML to stdout. Windows 11, i7-11800H, 32 GiB RAM, Node 26.15.1. [Reproduce the comparison](tests/bench/compare.md) · [Startup, batch time and memory](docs/benchmarks.md)
 
-**How much text survives?** In `--compat` mode, text and simplified HTML structure matched [Mozilla Readability](https://github.com/mozilla/readability) on [all 130 fixtures](tests/oracle/report.json). Default mode keeps more content, including footnotes and formulas. On [511 held-out pages](docs/benchmarks.md#held-out-pages), it scored 0.8867 word F1 against 0.8281 for `--compat`, with more clutter.
+**How much text survives?** In `--compat` mode, text and simplified HTML structure matched [Mozilla Readability](https://github.com/mozilla/readability) on [all 130 fixtures](tests/oracle/report.json). Default mode keeps more content, including footnotes and formulas. On [511 held-out pages](docs/benchmarks.md#held-out-pages), it scored 0.8870 word F1 against 0.8281 for `--compat`, with more clutter.
 
 ## Known gaps
 

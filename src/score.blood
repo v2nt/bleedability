@@ -406,6 +406,8 @@ priv fn is_forum(d: bleedability.types.Doc) -> bool {
     if bleedability.heuristics.has_any(address, "/threads/|/thread/|/thread-|/topic/|/topics/|/viewtopic|/showthread|/forum/|/forums/|-forum/|/discussion/|/discussions/|/comments/|/questions/") { return true }
     for n in 0..d.nodes.len() {
         if bleedability.arena.is_element(d, n.to_u32()) && bleedability.heuristics.has_any(bleedability.arena.attr(d, n.to_u32(), "itemtype"), "DiscussionForumPosting|schema.org/QAPage") { return true }
+        // Old Reddit, and Lemmy.
+        if !d.tune.compat && bleedability.arena.is_any(d, n.to_u32(), "|body|div|") && bleedability.heuristics.has_any(bleedability.arena.attr(d, n.to_u32(), "class"), "comments-page|lemmy-site") { return true }
     }
     false
 }

@@ -954,7 +954,7 @@ priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|m
 /// Marks of page furniture besides "widget", which alone says little.
 priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|recommend|newsletter|subscri|social|popup|nav"
 /// Names of page controls and notices.
-priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|message-attribution-opposite|message-usertitle|message-userbanner|message-lastedit|bottom-notice|guestteaser|topicpostarea"
+priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|message-attribution-opposite|message-usertitle|message-userbanner|message-lastedit|bottom-notice|guestteaser|topicpostarea|listingsignupbar"
 /// Names of a box about the writer, which stands beside the story.
 priv const BIO_NAMES: str = "author-bio|author_bio|authorbio|author-box|author_box|authorbox|about-author|about-the-author"
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
@@ -1337,6 +1337,30 @@ priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// What a forum writes around its posts: who began a XenForo thread and when, that it is closed, and, in phpBB,
+/// the rank and the numbers of a writer, and the controls of old Reddit. The name of the writer stays.
+priv fn drop_forum_labels(mut d: bleedability.types.Doc, article: u32) {
+    for n in elements(d, article, "|div|dl|ul|span|") {
+        let over = bleedability.arena.parent(d, n)
+        if over == bleedability.types.NONE { continue }
+        let class: view str = bleedability.arena.attr(d, n, "class")
+        // Old Reddit writes three scores, of which a style sheet shows one, and a row of buttons.
+        if class == "score dislikes" || class == "score likes" || class == "flat-list buttons" {
+            bleedability.arena.detach(mut d, n)
+            continue
+        }
+        if bleedability.arena.is_tag(d, n, "dl") {
+            if class == "blockStatus" {
+                bleedability.arena.detach(mut d, n)
+            } else if class == "postprofile" || class.starts_with("postprofile ") {
+                for c in elements(d, n, "|dd|") { bleedability.arena.detach(mut d, c) }
+            }
+        } else if class == "p-description" && bleedability.arena.attr(d, over, "class") == "p-body-header" && text_shorter_than(d, n, 400) {
+            bleedability.arena.detach(mut d, n)
+        }
+    }
+}
+
 /// Headings of a list of other pages, whole and in lower case.
 /// "Latest news" and "Recent posts" are not among them: on a front page they are what it is about.
 priv const RELATED: str = "|related products|related posts|related articles|related stories|related items|recommended products|you may also like|you might also like|customers also bought|more stories|similar threads|similar questions|similar products|related content|related topics|related questions|related reading|related news|related threads|explore related questions|also in the news|read next|read more stories|you may also be interested in|you might be interested in|frequently bought together|frequently purchased with|customers also viewed|recently viewed|more like this|"
@@ -1442,6 +1466,58 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
         }
         // Beside goods, what is left can be short.
         if !before && (!goods || bleedability.heuristics.inner_len(d, article) < len + 150) { continue }
+        for b in block { bleedability.arena.detach(mut d, b) }
+    }
+}
+
+/// Whether a heading, in lower case, says that what buyers wrote about the goods follows, such as "8 reviews".
+priv fn names_reviews(said: str) -> bool {
+    if "|customer reviews|customers say|verified reviews|most helpful reviews|customer ratings & reviews|ratings & reviews|".contains("|$said|") || said.starts_with("top reviews from ") { return true }
+    if !said.ends_with(" reviews") && !said.ends_with(" customer reviews") { return false }
+    let i: u64 = 0
+    while i < said.len() && ((said.byte(i) >= 48 && said.byte(i) <= 57) || said.byte(i) == 44) { i += 1 }
+    i > 0 && (said[i..] == " reviews" || said[i..] == " customer reviews")
+}
+
+/// Whether `n` is or holds a heading of the level `level` or above it.
+priv fn holds_heading(d: bleedability.types.Doc, n: u32, level: u8) -> bool {
+    let c = n
+    while c != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, c, HEADINGS) && bleedability.arena.tag_of(d, c).byte(1) <= level { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
+/// Drops the reviews of buyers below the description of goods: they are the comments of a shop.
+priv fn drop_reviews(mut d: bleedability.types.Doc, article: u32, headings: Vec<u32>) {
+    for h in headings {
+        if bleedability.arena.parent(d, h) == bleedability.types.NONE || !text_shorter_than(d, h, 60) { continue }
+        let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim())
+        if said.contains("|") || !names_reviews(said) { continue }
+        // The heading may stand alone in a wrapper, with the reviews after that. A `div` around only a heading is a `p` by now.
+        let top = h
+        let next = filled_after(d, top)
+        for _ in 0..8 {
+            let over = bleedability.arena.parent(d, top)
+            if next != bleedability.types.NONE || over == article || bleedability.arena.prev_element(d, top) != bleedability.types.NONE || !bleedability.arena.is_any(d, over, "|div|header|section|p|") { break }
+            top = over
+            next = filled_after(d, top)
+        }
+        let level = bleedability.arena.tag_of(d, h).byte(1)
+        let block: Vec<u32> = [top]
+        let len: u64 = 0
+        let rated = said == "customers say"
+        let c = bleedability.arena.next_element(d, top)
+        while c != bleedability.types.NONE && !holds_heading(d, c, level) {
+            len += bleedability.heuristics.inner_len(d, c)
+            rated = rated || bleedability.heuristics.has_any(bleedability.heuristics.lower(bleedability.arena.text_content(d, c)), " stars|out of 5|/5|verified|helpful")
+            block.push(c)
+            c = bleedability.arena.next_element(d, c)
+        }
+        // Where the reviews are nearly all there is, they are the page. Under 500 characters, a second, looser look would bring them back.
+        // What clients say about a firm has no ratings, and is part of its page.
+        if !rated || len < 100 || bleedability.heuristics.inner_len(d, article) < len + 600 { continue }
         for b in block { bleedability.arena.detach(mut d, b) }
     }
 }
@@ -1690,6 +1766,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         let headings = elements(d, article, HEADINGS)
         drop_mobile_headings(mut d, headings)
         drop_related_lists(mut d, article, headings)
+        if !d.tune.keep_comments { drop_reviews(mut d, article, headings) }
         drop_cut_twins(mut d, article)
     }
     fix_lazy_images(mut d, article)
@@ -1699,6 +1776,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         promote_lazy_sources(mut d, article)
         drop_signup_blocks(mut d, article)
         drop_named_furniture(mut d, article)
+        drop_forum_labels(mut d, article)
         drop_side_column(mut d, article)
         drop_section_links(mut d, article)
         drop_orphan_labels(mut d, article)
