@@ -1342,7 +1342,7 @@ priv fn only_pictures(d: bleedability.types.Doc, n: u32) -> bool {
     let items: u64 = 0
     let c = bleedability.arena.first_element(d, n)
     while c != bleedability.types.NONE {
-        if !bleedability.arena.is_tag(d, c, "li") || elements(d, c, "|img|").len() != 1 || !text_shorter_than(d, c, 1) { return false }
+        if !bleedability.arena.is_tag(d, c, "li") || !bleedability.heuristics.is_blank_tree(d, c) || elements(d, c, "|img|").len() != 1 { return false }
         items += 1
         c = bleedability.arena.next_element(d, c)
     }
