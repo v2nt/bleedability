@@ -769,6 +769,26 @@ priv fn should_remove(d: bleedability.types.Doc, node: u32, tag: str, f: bleedab
     remove
 }
 
+/// For each node, whether it is or holds the text of a post in a XenForo forum; empty without one. That text
+/// stands in a `<div>` without paragraphs, which counts as no text, and the links to the date, the number and the
+/// author outweigh a short answer. A signature has the same class.
+priv fn post_cells(d: bleedability.types.Doc, root: u32) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for n in elements(d, root, "|div|p|") {
+        let class: view str = bleedability.arena.attr(d, n, "class")
+        if class != "bbWrapper" || bleedability.heuristics.is_blank_tree(d, n) { continue }
+        if bleedability.arena.is_tag(d, bleedability.arena.parent(d, n), "aside") { continue }
+        let c = n
+        if out.is_empty() { out = Vec.filled(d.nodes.len(), false) }
+        while c != bleedability.types.NONE && !out[c.to_u64()] {
+            out[c.to_u64()] = true
+            if c == root { break }
+            c = bleedability.arena.parent(d, c)
+        }
+    }
+    out
+}
+
 /// Readability _cleanConditionally.
 priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, f: bleedability.types.Flags) {
     if !f.clean_conditionally { return }
@@ -820,6 +840,7 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
         let held = holds.get_cloned(c.to_u64()) ?? false
         if held || (bleedability.arena.is_tag(d, c, "table") && d.nodes[c.to_u64()].data_table) { holds[up.to_u64()] = true }
     }
+    let posts = if tag == "div" && !d.tune.compat { post_cells(d, root) } else { [] }
     let work: u64 = 0
     let targets: Vec<str> = []
     let looked = false
@@ -831,6 +852,7 @@ priv fn clean_conditionally(mut d: bleedability.types.Doc, root: u32, tag: str, 
         let at = node.to_u64()
         if tag == "table" && d.nodes[at].data_table { continue }
         if tag == "div" && bleedability.score.hinted(d, node) { continue }
+        if !posts.is_empty() && posts[at] { continue }
         if inside.get_cloned(at) ?? false { continue }
         if bleedability.heuristics.has_ancestor(d, node, "code", 3) { continue }
         if holds.get_cloned(at) ?? false { continue }
