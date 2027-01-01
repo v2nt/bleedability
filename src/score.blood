@@ -76,12 +76,38 @@ priv fn is_control(d: bleedability.types.Doc, n: u32) -> bool {
     menu || bleedability.heuristics.inner_len(d, n) <= if hidden { 500 } else { 200 }
 }
 
+/// Whether `n` is a `div`, or the `p` it was made into, that holds nothing but one JSON object without line breaks or spaces after its first
+/// name: the settings of a widget, which a style sheet or a script hides. JSON shown as code stays.
+priv fn is_data(d: bleedability.types.Doc, n: u32) -> bool {
+    let only = bleedability.arena.first_child(d, n)
+    if !bleedability.arena.is_text(d, only) || bleedability.arena.next_sibling(d, only) != bleedability.types.NONE || !bleedability.arena.is_any(d, n, "|div|p|") { return false }
+    let t: [u8] = d.nodes[only.to_u64()].text
+    let from: u64 = 0
+    let to = t.len()
+    while from < to && t[from] <= 32 { from += 1 }
+    while to > from && t[to - 1] <= 32 { to -= 1 }
+    if to - from < 60 || t[from] != '{' || t[from + 1] != '"' || t[to - 1] != '}' { return false }
+    let i = from + 2
+    while i < to && t[i] != '"' { i += 1 }
+    if i + 2 >= to || t[i + 1] != ':' || t[i + 2] <= 32 { return false }
+    while i < to {
+        if t[i] == 10 || t[i] == 13 { return false }
+        i += 1
+    }
+    let up = bleedability.arena.parent(d, n)
+    while up != bleedability.types.NONE {
+        if bleedability.arena.is_any(d, up, "|pre|code|") { return false }
+        up = bleedability.arena.parent(d, up)
+    }
+    true
+}
+
 /// Detaches the controls of `page`. `put_back` undoes it with the result: each control and what followed it.
 priv fn drop_controls(mut d: bleedability.types.Doc, page: u32) -> Vec<(u32, u32, u32)> {
     let gone: Vec<(u32, u32, u32)> = []
     let n = bleedability.arena.next_in(d, page, page)
     while n != bleedability.types.NONE {
-        if bleedability.arena.is_element(d, n) && is_control(d, n) {
+        if bleedability.arena.is_element(d, n) && (is_control(d, n) || is_data(d, n)) {
             let next = bleedability.arena.next_skip(d, page, n)
             gone.push((n, bleedability.arena.parent(d, n), bleedability.arena.next_sibling(d, n)))
             bleedability.arena.detach(mut d, n)

@@ -2398,3 +2398,13 @@ test "sections that stand two by two stay, in a post too, not in compat" {
         assert !run_at(page, "https://site.example/services", true).text.contains("SECTION 1")
     }
 }
+
+test "a block that holds only the JSON of a widget goes, JSON shown to the reader stays, not in compat" {
+    let data = "{\"WIDGET\":{\"currency\":\"USD\",\"button\":\"Add to cart\"},\"items\":[1,2,3],\"open\":false}"
+    let shown = "{\"SHOWN\": {\"currency\": \"USD\", \"button\": \"Add to cart\"}, \"items\": [1, 2, 3]}"
+    let code = data.replace("WIDGET", "CODE")
+    let page = "<html><body><main><h1>Goods</h1>${filler("about", 4)}<div id=\"config\"> $data </div><div>$shown</div><pre><div>$code</div></pre>${filler("after", 4)}</main></body></html>"
+    let text = run_at(page, "https://shop.example/a", false).text
+    assert !text.contains("WIDGET") && text.contains("SHOWN") && text.contains("CODE") && text.contains("after")
+    assert run_at(page, "https://shop.example/a", true).text.contains("WIDGET")
+}
