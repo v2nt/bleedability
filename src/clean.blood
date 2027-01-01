@@ -954,7 +954,7 @@ priv const BOILERPLATE: str = "comment|share|related|promo|widget|sidebar|foot|m
 /// Marks of page furniture besides "widget", which alone says little.
 priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|gdpr|masthead|media|meta|outbrain|promo|related|scroll|share|shoutbox|sidebar|skyscraper|sponsor|shopping|tags|recommend|newsletter|subscri|social|popup|nav"
 /// Names of page controls and notices.
-priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|message-attribution-opposite|message-usertitle|message-userbanner|message-lastedit|bottom-notice|guestteaser|topicpostarea|listingsignupbar"
+priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|message-attribution-opposite|message-usertitle|message-userbanner|message-lastedit|bottom-notice|guestteaser|topicpostarea|listingsignupbar|ctopicoverview"
 /// Names of a box about the writer, which stands beside the story.
 priv const BIO_NAMES: str = "author-bio|author_bio|authorbio|author-box|author_box|authorbox|about-author|about-the-author"
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
@@ -1337,6 +1337,36 @@ priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
     }
 }
 
+/// Whether every item of the list `n`, two or more, holds one picture and no text.
+priv fn only_pictures(d: bleedability.types.Doc, n: u32) -> bool {
+    let items: u64 = 0
+    let c = bleedability.arena.first_element(d, n)
+    while c != bleedability.types.NONE {
+        if !bleedability.arena.is_tag(d, c, "li") || !bleedability.heuristics.is_blank_tree(d, c) || elements(d, c, "|img|").len() != 1 { return false }
+        items += 1
+        c = bleedability.arena.next_element(d, c)
+    }
+    items > 1
+}
+
+/// Keeps the first picture of each card in a list of goods, where every card has a row of them to leaf through.
+/// A page with few such rows shows them for their own sake.
+priv fn drop_card_pictures(mut d: bleedability.types.Doc, article: u32) {
+    let rows: Vec<u32> = []
+    for n in elements(d, article, "|ul|ol|") {
+        if only_pictures(d, n) { rows.push(n) }
+    }
+    if rows.len() < 6 { return }
+    for n in rows {
+        let c = bleedability.arena.next_element(d, bleedability.arena.first_element(d, n))
+        while c != bleedability.types.NONE {
+            let next = bleedability.arena.next_element(d, c)
+            bleedability.arena.detach(mut d, c)
+            c = next
+        }
+    }
+}
+
 /// What a forum writes around its posts: who began a XenForo thread and when, that it is closed, and, in phpBB,
 /// the rank and the numbers of a writer, and the controls of old Reddit. The name of the writer stays.
 priv fn drop_forum_labels(mut d: bleedability.types.Doc, article: u32) {
@@ -1470,9 +1500,15 @@ priv fn drop_related_lists(mut d: bleedability.types.Doc, article: u32, headings
     }
 }
 
+/// Headings that stand above reviews in shops only, so that the block needs no ratings to show what it is.
+priv fn only_shops_say(said: str) -> bool {
+    "|customers say|most helpful favorable review|most helpful critical review|".contains("|$said|") || said.starts_with("customer reviews for ")
+}
+
 /// Whether a heading, in lower case, says that what buyers wrote about the goods follows, such as "8 reviews".
 priv fn names_reviews(said: str) -> bool {
-    if "|customer reviews|customers say|verified reviews|most helpful reviews|customer ratings & reviews|ratings & reviews|".contains("|$said|") || said.starts_with("top reviews from ") { return true }
+    if only_shops_say(said) { return true }
+    if "|customer reviews|verified reviews|most helpful reviews|customer ratings & reviews|ratings & reviews|".contains("|$said|") || said.starts_with("top reviews from ") { return true }
     if !said.ends_with(" reviews") && !said.ends_with(" customer reviews") { return false }
     let i: u64 = 0
     while i < said.len() && ((said.byte(i) >= 48 && said.byte(i) <= 57) || said.byte(i) == 44) { i += 1 }
@@ -1492,9 +1528,9 @@ priv fn holds_heading(d: bleedability.types.Doc, n: u32, level: u8) -> bool {
 /// Drops the reviews of buyers below the description of goods: they are the comments of a shop.
 priv fn drop_reviews(mut d: bleedability.types.Doc, article: u32, headings: Vec<u32>) {
     for h in headings {
-        if bleedability.arena.parent(d, h) == bleedability.types.NONE || !text_shorter_than(d, h, 60) { continue }
+        if bleedability.arena.parent(d, h) == bleedability.types.NONE || !text_shorter_than(d, h, 800) { continue }
         let said = bleedability.heuristics.lower(bleedability.arena.inner_text(d, h).trim())
-        if said.contains("|") || !names_reviews(said) { continue }
+        if said.len() > 160 || said.contains("|") || !names_reviews(said) { continue }
         // The heading may stand alone in a wrapper, with the reviews after that. A `div` around only a heading is a `p` by now.
         let top = h
         let next = filled_after(d, top)
@@ -1507,7 +1543,7 @@ priv fn drop_reviews(mut d: bleedability.types.Doc, article: u32, headings: Vec<
         let level = bleedability.arena.tag_of(d, h).byte(1)
         let block: Vec<u32> = [top]
         let len: u64 = 0
-        let rated = said == "customers say"
+        let rated = only_shops_say(said)
         let c = bleedability.arena.next_element(d, top)
         while c != bleedability.types.NONE && !holds_heading(d, c, level) {
             len += bleedability.heuristics.inner_len(d, c)
@@ -1777,6 +1813,7 @@ pub fn prep_article(mut d: bleedability.types.Doc, article: u32, f: bleedability
         drop_signup_blocks(mut d, article)
         drop_named_furniture(mut d, article)
         drop_forum_labels(mut d, article)
+        drop_card_pictures(mut d, article)
         drop_side_column(mut d, article)
         drop_section_links(mut d, article)
         drop_orphan_labels(mut d, article)

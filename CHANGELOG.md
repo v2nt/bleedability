@@ -5,6 +5,10 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Text output in default mode no longer writes `[image: description]` twice in a row for the same description, or when the line before or the first text after the picture says the same.
+- Default mode keeps the first picture of each card in a list of goods whose cards each have a row of pictures to leaf through.
+- Default mode drops the "Customer reviews for ..." part of Steam pages, and finds a heading of reviews in a wrapper of its own.
+- Default mode drops the summary that Invision forums put above a topic, with its most popular posts.
 - Default mode drops the reviews of buyers below the description of goods when they carry ratings and the description is longer than they are.
 - Default mode drops the labels around forum posts: thread status, the writer's post count and join date in phpBB, and the vote counts and buttons of old Reddit.
 - Default mode finds a discussion saved from old Reddit or Lemmy by its page classes, without its address.
