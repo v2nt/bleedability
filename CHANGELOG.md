@@ -5,6 +5,10 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 ## [Unreleased]
 
 ### Fixed
+- Default mode drops a list that links to the sections of the same page, with its heading, such as "Table of Contents" or "Jump to".
+- Default mode keeps sections with a heading that stand two by two, and those of a post, such as the good and bad sides of each product in a comparison.
+- Default mode drops a signature, a note about the writer or another block named as page furniture when it holds a single paragraph: the paragraph used to lose the name.
+- Default mode drops "Similar threads" below a thread of short posts, the like counts of Discourse and the sort control of some XenForo forums.
 - Text output in default mode no longer writes `[image: description]` twice in a row for the same description, or when the line before or the first text after the picture says the same.
 - Default mode keeps the first picture of each card in a list of goods whose cards each have a row of pictures to leaf through.
 - Default mode drops the "Customer reviews for ..." part of Steam pages, and finds a heading of reviews in a wrapper of its own.

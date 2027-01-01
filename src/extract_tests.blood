@@ -2351,3 +2351,47 @@ test "text says once what a picture shows when its description repeats, not in c
     let compat = run_at(page, "https://site.example/a", true).text
     assert compat.split("[image: A red boat]").len() == 3 && compat.contains("[image: The Blue boat]") && compat.contains("[image: The green boat]")
 }
+
+test "a list of the sections of the page goes with its heading, not in compat" {
+    let list = "<div class=\"content-toc\"><div class=\"content-title\"><p>Table of Contents</p><span><a href=\"#\"></a></span></div><nav><ul class=\"content-list\"><li><a href=\"#one\">LISTED one</a><ul class=\"content-list\"><li><a href=\"#two\">LISTED two</a></li></ul></li><li><a href=\"#four\">LISTED four</a></li><li><a href=\"#five\">LISTED five</a></li><li><a href=\"#six\">LISTED six</a></li><li><a href=\"#seven\">LISTED seven</a></li><li><a href=\"#three\">LISTED three</a></li></ul></nav></div>"
+    let page = "<html><body><main><h1>A guide</h1>${filler("first", 6)}$list<h2 id=\"one\">Part one</h2>${filler("second", 6)}</main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("first") && text.contains("Part one") && text.contains("second")
+    assert !text.contains("LISTED") && !text.contains("Table of Contents")
+    assert run_at(page, "https://site.example/a", true).text.contains("Table of Contents")
+    // Links to other pages are what an index is for.
+    let index = page.replace("#three", "/three")
+    assert run_at(index, "https://site.example/a", false).text.contains("LISTED three")
+    // So is a list with words of its own, or under another heading.
+    let told = page.replace("LISTED three</a>", "LISTED three</a>, which tells at some length what the third part is about")
+    assert run_at(told, "https://site.example/a", false).text.contains("LISTED three")
+    assert run_at(page.replace("Table of Contents", "The rules"), "https://site.example/a", false).text.contains("LISTED three")
+}
+
+test "a block that is named as furniture goes when it holds one paragraph, not in compat" {
+    let page = "<html><body><main><h1>A story</h1>${filler("about", 10)}<div><div class=\"post-signature\"><p>SIGNED by someone, who sells hosting, and domains.</p></div></div>${filler("after", 4)}</main></body></html>"
+    let text = run_at(page, "https://site.example/a", false).text
+    assert text.contains("about") && text.contains("after") && !text.contains("SIGNED")
+    assert run_at(page, "https://site.example/a", true).text.contains("SIGNED")
+}
+
+test "similar threads and like counts go from a thread however short its posts are, not in compat" {
+    let row = "<div><a href=\"/t/NN\">SIMILAR thread NN</a> <a href=\"/u/NN\">someone</a></div>"
+    let rows = "${row.replace("NN", "1")}${row.replace("NN", "2")}${row.replace("NN", "3")}"
+    let posts = ""
+    for i in 0..12 { posts = "$posts<div><p>Yes, that is so, as I said in post $i, I think.</p><div><span class=\"post-likes\">7$i Likes</span></div></div>" }
+    let page = "<html><body><main><h1>A thread</h1><div>$posts</div><div><div><h3>Similar threads</h3><div><div>$rows</div></div></div></div></main></body></html>"
+    let text = run_at(page, "https://forum.example/a", false).text
+    assert text.contains("post 3") && text.contains("post 11") && !text.contains("SIMILAR") && !text.contains("Similar threads") && !text.contains("Likes")
+    assert run_at(page, "https://forum.example/a", true).text.contains("Likes")
+}
+
+test "sections that stand two by two stay, in a post too, not in compat" {
+    let icon = "<img src=\"/i.png\"><img src=\"/j.png\">"
+    let part = "<div><h3>Part NN</h3>$icon<p>SECTION NN says what we do for the people who ask us, and how long it takes us.</p></div>"
+    let pairs = ""
+    for i in 0..4 { pairs = "$pairs<div><div>${part.replace("NN", "${i * 2 + 1}")}</div><div>${part.replace("NN", "${i * 2 + 2}")}</div></div>" }
+    let page = "<html><body><main class=\"hentry\"><h1>Services</h1><p>We help people with their houses, their gardens, and all that grows there, in every season of the year.</p>$pairs</main></body></html>"
+    let text = run_at(page, "https://site.example/services", false).text
+    for i in 1..9 { assert text.contains("SECTION $i") }
+}
