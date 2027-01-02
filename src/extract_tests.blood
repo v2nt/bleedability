@@ -2438,3 +2438,10 @@ test "a section heading stays when it resembles the title or its id names furnit
     let plain = "<html><head><title>What is social shopping</title></head><body><main><h2>What is social shopping</h2>${filler("about", 6)}</main></body></html>"
     assert !run_at(plain, "https://site.example/a", false).text.contains("What is social shopping")
 }
+
+test "a limit near the largest u64 does not overflow" {
+    let nodes = bleedability.extract.extract("<p>a</p>", bleedability.types.Options { max_nodes: std.u64.MAX })
+    assert nodes.limits == 0
+    let elements = bleedability.extract.extract("<p>a</p>", bleedability.types.Options { max_elements: std.u64.MAX })
+    assert elements.limits == 0
+}
