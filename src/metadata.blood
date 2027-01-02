@@ -1159,3 +1159,46 @@ priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
         .None => Ld { limits: limits },
     }
 }
+
+/// Words that stand with a date after or in place of a name.
+priv const DATE_WORDS: str = "|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun|on|at|am|pm|published|updated|posted|last|-|–|—|•|·|"
+
+/// Whether `s` is all ASCII digits.
+priv fn digits(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) < 48 || s.byte(i) > 57 { return false }
+    }
+    true
+}
+
+/// Whether `word` can be part of a date.
+priv fn is_date_word(word: str) -> bool {
+    let bare = bleedability.heuristics.lower(word)
+    for c in [",", ".", ":", "(", ")", "»", "/", "-"] { bare = bare.replace(c, "") }
+    bare == "" || digits(bare) || DATE_WORDS.contains("|${bare}|")
+}
+
+/// A byline without a date after the name. Empty for a date, a number, a copyright line or a label with no name, as pages put where the author belongs.
+pub fn tidy_byline(s: str) -> str {
+    let words: Vec<str> = []
+    for word in s.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") {
+        if word != "" { words.push(word.clone()) }
+    }
+    let end = words.len()
+    let dated = false
+    while end > 0 && is_date_word(words[end - 1]) {
+        let year = words[end - 1].replace(",", "")
+        // A year, alone or at the end of "27.03.2023".
+        if year.len() >= 4 && year[year.len() - 4..year.len()].starts_with("20") && digits(year[year.len() - 4..year.len()].clone()) { dated = true }
+        end -= 1
+    }
+    if !dated { end = words.len() }
+    let name: str = ""
+    for i in 0..end {
+        if !name.is_empty() { name = "${name} " }
+        name = "${name}${words[i]}"
+    }
+    let label = bleedability.heuristics.lower(name)
+    if name.contains("©") || is_date_word(name) || label == "by" || label == "written by" { return "" }
+    name
+}
