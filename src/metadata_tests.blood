@@ -377,3 +377,11 @@ test "a byline keeps the name and drops the date" {
         assert bleedability.extract.extract(page.replace("AUTHOR", given), o).byline == name
     }
 }
+
+test "a byline of any characters is read without cutting one in two" {
+    let o: bleedability.types.Options = bleedability.types.Options {}
+    let page = "<html><head><meta name=\"author\" content=\"AUTHOR\"></head><body><article>${"<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)}</article></body></html>"
+    for (given, name) in [("1»»", ""), ("2023»»", ""), ("日本 2024", "日本"), ("Jane Roe, 12.03.2024", "Jane Roe")] {
+        assert bleedability.extract.extract(page.replace("AUTHOR", given), o).byline == name
+    }
+}

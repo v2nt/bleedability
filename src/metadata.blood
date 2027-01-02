@@ -1171,6 +1171,18 @@ priv fn digits(s: str) -> bool {
     true
 }
 
+/// Whether `word` is a year of this century, alone or at the end of a date such as "27.03.2023". Reads bytes: the word
+/// may hold any character.
+priv fn ends_in_year(word: str) -> bool {
+    let year = word.replace(",", "")
+    let n = year.len()
+    if n < 4 || year.byte(n - 4) != 50 || year.byte(n - 3) != 48 { return false }
+    for i in n - 2..n {
+        if year.byte(i) < 48 || year.byte(i) > 57 { return false }
+    }
+    true
+}
+
 /// Whether `word` can be part of a date.
 priv fn is_date_word(word: str) -> bool {
     let bare = bleedability.heuristics.lower(word)
@@ -1185,11 +1197,11 @@ pub fn tidy_byline(s: str) -> str {
         if word != "" { words.push(word.clone()) }
     }
     let end = words.len()
+    // No name is that long, and putting it together again takes time squared.
+    if end > 64 { return s.clone() }
     let dated = false
     while end > 0 && is_date_word(words[end - 1]) {
-        let year = words[end - 1].replace(",", "")
-        // A year, alone or at the end of "27.03.2023".
-        if year.len() >= 4 && year[year.len() - 4..year.len()].starts_with("20") && digits(year[year.len() - 4..year.len()].clone()) { dated = true }
+        if ends_in_year(words[end - 1]) { dated = true }
         end -= 1
     }
     if !dated { end = words.len() }
@@ -1198,6 +1210,7 @@ pub fn tidy_byline(s: str) -> str {
         if !name.is_empty() { name = "${name} " }
         name = "${name}${words[i]}"
     }
+    if dated && name.ends_with(",") { name = name[0..name.len() - 1].clone() }
     let label = bleedability.heuristics.lower(name)
     if name.contains("©") || is_date_word(name) || label == "by" || label == "written by" { return "" }
     name

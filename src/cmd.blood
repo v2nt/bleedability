@@ -12,7 +12,7 @@ priv const HELP: str = "Usage: bleedability [OPTIONS] [FILE]\n\nExtract the read
   --keep-class <name>     Keep this class name (repeatable)
   --video-host <host>     Also keep embeds from this host (repeatable)
   --no-json-ld            Ignore JSON-LD metadata
-  --version               Print the version\n  --help                  Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error, limit exceeded, skipped or colliding input, or no article with --strict, 2 invalid arguments.\n"
+  --version               Print the version\n  -h, --help              Print this help\n  --                      End of options\n\nExit codes: 0 success, 1 I/O error, limit exceeded, skipped or colliding input, or no article with --strict, 2 invalid arguments.\n"
 
 priv const MAX_DEPTH: u64 = 64
 /// Parents `within` climbs: far more than a path can hold.
@@ -59,7 +59,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.os.Libc, std.tasks.Tasks, std.sys.F
         return emit(HELP)
     }
     if c.version {
-        return emit("bleedability 0.1.0\n")
+        return emit("bleedability 0.2.0\n")
     }
     if !c.dir.is_empty() {
         return batch(c)
@@ -111,7 +111,7 @@ priv fn parse(args: Vec<str>, mut c: Config) -> str {
             flags_done = true
             continue(i + 1)
         }
-        let name = arg.clone()
+        let name = if arg == "-h" { "--help" } else { arg.clone() }
         let value = ""
         let inline = false
         let parts = arg.split("=")

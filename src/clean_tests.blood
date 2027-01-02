@@ -927,3 +927,11 @@ test "a short block named as a part of the frame is dropped, by whole words only
     for word in ["PRINT", "TERMS", "WRITER"] { assert !content.contains(word) }
     assert whole(drop, true).contains("PRINT")
 }
+
+test "dishes of a menu are kept, a menu of links is not" {
+    let dish = "<div class=\"menu-item\"><h3>Leek soup</h3><p>Leeks, potato and cream, 8 dollars</p></div>"
+    let links = "<div class=\"side-menu\"><a href=\"/a\">Opening hours</a> <a href=\"/b\">Gift cards</a></div>"
+    let content = whole("$dish$links", false)
+    assert content.contains("Leek soup") && content.contains("8 dollars") && !content.contains("Gift cards")
+    assert !whole(dish, true).contains("Leek soup")
+}

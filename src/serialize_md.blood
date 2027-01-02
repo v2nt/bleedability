@@ -1160,12 +1160,26 @@ priv fn drawing(mut w: Writer, d: bleedability.types.Doc, root: u32) {
         let tag: view str = bleedability.arena.tag_of(d, n)
         if tag == "text" || tag == "title" {
             if !w.bol { w.space = true }
-            words(mut w, bleedability.arena.text_content(d, n))
+            if d.tune.compat { words(mut w, bleedability.arena.text_content(d, n)) } else { lines_of(mut w, d, n) }
             if !w.bol { w.space = true }
             n = bleedability.arena.next_skip(d, root, n)
         } else {
             n = bleedability.arena.next_in(d, root, n)
         }
+    }
+}
+
+/// The text of an SVG label. A `<tspan>` placed by its own `x`, `y` or `dy` starts a new line of it; others only style
+/// a part of a word.
+priv fn lines_of(mut w: Writer, d: bleedability.types.Doc, root: u32) {
+    let n = bleedability.arena.next_in(d, root, root)
+    while n != bleedability.types.NONE {
+        if bleedability.arena.is_text(d, n) {
+            words(mut w, bleedability.arena.text_content(d, n))
+        } else if bleedability.arena.is_tag(d, n, "tspan") && (bleedability.arena.has_attr(d, n, "x") || bleedability.arena.has_attr(d, n, "y") || bleedability.arena.has_attr(d, n, "dy")) {
+            if !w.bol { w.space = true }
+        }
+        n = bleedability.arena.next_in(d, root, n)
     }
 }
 

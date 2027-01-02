@@ -163,6 +163,26 @@ pub fn whole_words(names: str) -> str {
 pub fn is_unlikely(s: str) -> bool {
     has_one(s, UNLIKELY, UNLIKELY_AT)
 }
+/// Whether a block named "menu" says what is served and is no list of commands: it has words but nothing to follow
+/// or press. What is served is told in short pieces, not in running text. Looks at 400 nodes at most.
+pub fn lists_dishes(d: bleedability.types.Doc, n: u32) -> bool {
+    if bleedability.arena.attr(d, n, "role").starts_with("menu") { return false }
+    let seen: u64 = 0
+    let words: u64 = 0
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        seen += 1
+        if seen > 400 || bleedability.arena.is_any(d, c, "|a|button|input|select|svg|nav|form|") { return false }
+        if bleedability.arena.is_text(d, c) {
+            let long = inner_len(d, c)
+            if long > 160 { return false }
+            words += long
+        }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    words >= 20
+}
+
 /// Whether the lowercase form of `s` contains `word`, which is lowercase and not empty.
 pub fn contains_any_case(s: str, word: str) -> bool {
     if s.contains(word) { return true }

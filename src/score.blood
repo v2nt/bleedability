@@ -1587,7 +1587,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
             if tag == "p" && bleedability.arena.is_text(d, bleedability.arena.first_child(d, node)) && d.nodes[bleedability.arena.first_child(d, node).to_u64()].text.len() >= 80 { begun = true }
         }
         if f.strip_unlikely {
-            let unlikely = !(modern && (bleedability.heuristics.is_thread(d, node) || hinted(d, node))) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
+            let unlikely = !(modern && (bleedability.heuristics.is_thread(d, node) || hinted(d, node))) && bleedability.heuristics.is_unlikely(match_string) && !bleedability.heuristics.is_ok_maybe(match_string) && !(modern && match_string.contains("menu") && !bleedability.heuristics.is_unlikely(match_string.replace("menu", " ")) && bleedability.heuristics.lists_dishes(d, node)) && tag != "body" && tag != "a" && !bleedability.heuristics.has_ancestor(d, node, "table", 3) && !bleedability.heuristics.has_ancestor(d, node, "code", 3)
             let role = is_unlikely_role(bleedability.arena.attr(d, node, "role"))
             let kept = false
             if modern && unlikely && !role {
