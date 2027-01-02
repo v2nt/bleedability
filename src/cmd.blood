@@ -1693,6 +1693,8 @@ priv fn convert_group(c: Config, pages: Vec<Loaded>, bytes: u64) -> Vec<Converte
         lanes[lane].push(i)
         loads[lane] += pages[i].raw.len()
     }
+    // Every other lane starts with its smallest page, so that the largest pages are not all in memory at once.
+    for l in 0..lanes.len() { if l % 2 == 1 { lanes[l].reverse() } }
     let done = std.tasks.par_map_dynamic(lanes, 1, { lane =>
         let some: Vec<Converted> = []
         for i in lane { some.push(convert_loaded(c, pages[i])) }
