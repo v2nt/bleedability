@@ -1,9 +1,11 @@
 {
   "name": "bleedability",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Extract the readable article from an HTML page as Markdown, HTML, text or JSON. A Mozilla Readability port in WebAssembly, without a DOM.",
   "keywords": ["readability", "article", "extract", "html", "markdown", "reader-mode", "wasm"],
   "license": "MIT",
+  "homepage": "https://github.com/v2nt/bleedability/tree/main/npm#readme",
+  "bugs": "https://github.com/v2nt/bleedability/issues",
   "repository": { "type": "git", "url": "git+https://github.com/v2nt/bleedability.git", "directory": "npm" },
   "type": "module",
   "sideEffects": false,

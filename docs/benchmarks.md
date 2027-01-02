@@ -7,7 +7,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-dark.svg">
-    <img src="assets/bench-light.svg" width="760" alt="bleedability vs Readability with jsdom. Fresh 244 KB page, 18.27 vs 1,009.07 ms. Warm 15 KiB page, 0.42 vs 7.34 ms. Repeat 130-page batch, 298 vs 10,347 ms. Peak batch memory, 26 vs 1,434 MiB.">
+    <img src="assets/bench-light.svg" width="760" alt="bleedability vs Readability with jsdom. Fresh 244 KB page, 15.48 vs 934.43 ms. Warm 15 KiB page, 0.28 vs 6.01 ms. Repeat 130-page batch, 252 vs 10,074 ms. Peak batch memory, 27 vs 1,428 MiB.">
   </picture>
 </p>
 
@@ -18,22 +18,22 @@ The PC has an Intel Core i7-11800H and 32 GiB RAM. The reference uses jsdom 31.3
 
 | Run | bleedability | Readability + jsdom | Ratio |
 |---|---:|---:|---:|
-| 244 KB page, new process | 18.3 ms | 1,009 ms | 55x |
-| 15 KiB article, new process | 9.1 ms | 854 ms | 94x |
-| 756 B article, new process | 7.4 ms | 831 ms | 113x |
-| 15 KiB article, both already running | 0.42 ms | 7.34 ms | 17x |
-| 756 B article, both already running | 0.08 ms | 4.11 ms | about 51x |
-| 130 pages, one process | 0.30 s | 10.35 s | 35x |
-| Peak memory, 244 KB page | 7.5 MiB | 145 MiB | 19x |
-| Peak memory, 130 pages | 26 MiB | 1,434 MiB | 54x |
+| 244 KB page, new process | 15.5 ms | 934 ms | 60x |
+| 15 KiB article, new process | 6.7 ms | 757 ms | 113x |
+| 756 B article, new process | 6.5 ms | 752 ms | 116x |
+| 15 KiB article, both already running | 0.28 ms | 6.01 ms | 21x |
+| 756 B article, both already running | 0.06 ms | 2.98 ms | about 50x |
+| 130 pages, one process | 0.25 s | 10.07 s | 40x |
+| Peak memory, 244 KB page | 7.9 MiB | 145 MiB | 18x |
+| Peak memory, 130 pages | 27 MiB | 1,428 MiB | 53x |
 
 </details>
 
 Most of the single-page gap is Node starting up. The "already running" rows leave that out: Readability in a warm Node process against one open [`--stream`](cli.md#many-pages) process, called from Node through a pipe with the small client in [stream.mjs](../tests/bench/stream.mjs). Starting a new process for each small article is slower than a warm Node. The 130-page rows use `--dir`, which converts up to four pages at once; with `BLOOD_THREADS=1` that batch took 0.57 s and 20 MiB on an [earlier build](../tests/bench/compare.md#folders).
 
-On the first batch of 130 newly written files, bleedability took 13.35 s and Readability took 10.45 s. On this PC, bleedability and dom_smoothie are slow to open each new file the first time, but Node is not. The likely cause is antivirus scanning, which we have not confirmed. Later runs over the same files take the time in the table. The Windows binary is 2.3 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
+On the first batch of 130 newly written files, bleedability took 10.34 s and Readability took 9.19 s. On this PC, bleedability and dom_smoothie are slow to open each new file the first time, but Node is not. The likely cause is antivirus scanning, which we have not confirmed. Later runs over the same files take the time in the table. The Windows binary is 2.5 MiB, of which the character set and host name tables are about 0.4 MiB. The runs use default mode.
 
-Writing the 130 test pages as HTML in one stream took 385 ms in default mode, 257 ms with `--compat` and 436 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages bleedability took 7.77 s and dom_smoothie 8.31 s. dom_smoothie was faster on documentation, listing and product pages. See [compare.md](../tests/bench/compare.md).
+Writing the 130 test pages as HTML in one stream took 304 ms in default mode, 208 ms with `--compat` and 411 ms with the Rust library dom_smoothie. On 1,497 larger mixed pages bleedability took 6.13 s and dom_smoothie 7.78 s. bleedability was faster on every page type. See [compare.md](../tests/bench/compare.md).
 
 Reproduce with `tests/bench/bench.ps1` (Windows) or `tests/bench/bench.sh` (macOS, Linux).
 
@@ -92,7 +92,7 @@ We also measured 511 pages of seven types from [WCXB](https://github.com/Murroug
 
 | Extractor | F1 | Precision | Recall |
 |---|---:|---:|---:|
-| **bleedability** | 0.8920 | 0.8679 | 0.9521 |
+| **bleedability** | 0.8922 | 0.8703 | 0.9498 |
 | rs-trafilatura | 0.8905 | 0.8941 | 0.9260 |
 | Defuddle | 0.8643 | 0.8700 | 0.9059 |
 | dom_smoothie | 0.8409 | 0.8804 | 0.8576 |

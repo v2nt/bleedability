@@ -20,27 +20,27 @@ The JavaScript tools use jsdom 31.3.0 or linkedom 0.18.15 with htmlparser2 11.0.
 
 | Tool | Median ms | Min–max ms | Runs | Empty | Errors | HTML (KB) |
 |---|---:|---:|---:|---:|---:|---:|
-| bleedability --compat | 257 | 253–278 | 9 | 0 | 0 | 2826 |
-| bleedability | 385 | 364–408 | 9 | 0 | 0 | 2971 |
-| dom_smoothie | 436 | 418–449 | 9 | 0 | 0 | 3020 |
-| rs-trafilatura | 2094 | 1973–2208 | 9 | 3 | 0 | 2546 |
-| readability+linkedom | 2511 | 2414–2607 | 3 | 0 | 0 | 2786 |
-| readability+jsdom | 9748 | 9573–10241 | 3 | 0 | 0 | 2826 |
-| defuddle | 10699 | 10423–10871 | 3 | 0 | 0 | 1959 |
+| bleedability --compat | 208 | 205–220 | 9 | 0 | 0 | 2826 |
+| bleedability | 304 | 302–357 | 9 | 0 | 0 | 2949 |
+| dom_smoothie | 411 | 406–440 | 9 | 0 | 0 | 3020 |
+| rs-trafilatura | 1949 | 1921–2029 | 9 | 3 | 0 | 2546 |
+| readability+linkedom | 2139 | 2121–2153 | 3 | 0 | 0 | 2786 |
+| readability+jsdom | 9019 | 8933–9048 | 3 | 0 | 0 | 2826 |
+| defuddle | 9723 | 9645–9760 | 3 | 0 | 0 | 1959 |
 
 ### One process, one input and one output file per page
 
 | Tool | Median ms | Min–max ms | Runs | Empty | Errors | HTML (KB) |
 |---|---:|---:|---:|---:|---:|---:|
-| bleedability --compat | 249 | 237–284 | 9 | 0 | 0 | 2826 |
-| bleedability | 309 | 292–333 | 9 | 0 | 0 | 2971 |
-| dom_smoothie | 512 | 497–533 | 9 | 0 | 0 | 3020 |
-| rs-trafilatura | 2186 | 2126–2312 | 9 | 3 | 0 | 2546 |
-| readability+linkedom | 2392 | 2390–2474 | 3 | 0 | 0 | 2786 |
-| readability+jsdom | 9574 | 9430–10162 | 3 | 0 | 0 | 2826 |
-| defuddle | 10304 | 10279–10818 | 3 | 0 | 0 | 1959 |
+| bleedability --compat | 245 | 241–252 | 9 | 0 | 0 | 2826 |
+| bleedability | 285 | 282–295 | 9 | 0 | 0 | 2949 |
+| dom_smoothie | 479 | 471–484 | 9 | 0 | 0 | 3020 |
+| rs-trafilatura | 2026 | 2008–2052 | 9 | 3 | 0 | 2546 |
+| readability+linkedom | 2275 | 2248–2288 | 3 | 0 | 0 | 2786 |
+| readability+jsdom | 9042 | 8884–9059 | 3 | 0 | 0 | 2826 |
+| defuddle | 9842 | 9773–10048 | 3 | 0 | 0 | 1959 |
 
-- In one stream, default mode took 12% less time than dom_smoothie and `--compat` took 41% less.
+- In one stream, default mode took 26% less time than dom_smoothie and `--compat` took 49% less. These 130 pages are also the ones the program is profiled on when it is built, so the mixed pages below are the fairer test.
 - With one file per page, bleedability converts up to four pages at once. It writes a temporary file and renames it so an interrupted run leaves no half-written page. The other tools write in place. See the [plain-text benchmark](results.md) for the cost of opening newly written files on this PC.
 - The tools extract different amounts of HTML. Compare [accuracy](../accuracy/README.md) separately.
 
@@ -63,17 +63,17 @@ Result for this build, medians of 7 runs in ms (range), and pages with an empty 
 
 | Type | Pages | MB | bleedability | dom_smoothie |
 |---|---:|---:|---:|---:|
-| article | 793 | 141.3 | 2411 (2375–2424) | 2738 (2640–2812) |
-| collection | 117 | 69.9 | 1430 (1371–1449) | 1546 (1487–1583) |
-| documentation | 91 | 18.3 | 579 (574–593) | 553 (545–557) |
-| forum | 113 | 26.5 | 692 (684–722) | 711 (709–800) |
-| listing | 99 | 32.5 | 773 (763–780) | 746 (733–755) |
-| product | 119 | 84.9 | 1098 (1070–1132) | 1085 (1078–1101) |
-| service | 165 | 43.0 | 816 (799–860) | 926 (897–967) |
-| **all** | 1497 | 416.5 | 7772 (7751–7873) | 8310 (8260–8396) |
+| article | 793 | 141.3 | 1824 (1798–2023) | 2546 (2524–2701) |
+| collection | 117 | 69.9 | 1152 (1141–1207) | 1435 (1403–1665) |
+| documentation | 91 | 18.3 | 442 (435–528) | 498 (494–516) |
+| forum | 113 | 26.5 | 522 (510–622) | 662 (654–707) |
+| listing | 99 | 32.5 | 642 (639–663) | 673 (669–696) |
+| product | 119 | 84.9 | 835 (834–852) | 976 (970–985) |
+| service | 165 | 43.0 | 643 (641–654) | 862 (856–885) |
+| **all** | 1497 | 416.5 | 6131 (6044–6268) | 7783 (7634–7911) |
 | empty answers | 1497 |  | 10 | 28 |
 
-bleedability took 6.5% less time overall. It led on articles, collections, forums and service pages. dom_smoothie took about 4% less time on documentation and listings and 1% less on products. bleedability wrote about 11% more HTML (39.3 against 35.5 MB) and left fewer pages empty.
+bleedability took 21% less time overall and led on every page type, from 5% less on listings to 28% less on articles. None of these pages are in the build profile. bleedability wrote about 14% more HTML (40.5 against 35.5 MB) and left fewer pages empty.
 
 ## Peak memory
 

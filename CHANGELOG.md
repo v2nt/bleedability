@@ -4,86 +4,72 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 
 ## [Unreleased]
 
-### Fixed
-- Default mode keeps the questions of a FAQ and the titles of sections that fold out when they are buttons, as headings.
-- Default mode keeps a section heading that says much the same as the title, such as "What is social shopping", and one whose generated id contains a word like "media" or "related".
-- Default mode drops button labels and notes that stand alone, such as "Back to top", "Loading...", "Sponsored" or "Add to cart".
-- Default mode drops a block that holds nothing but the JSON settings of a widget, as on some Amazon and Shopify pages.
-- Default mode drops a list that links to the sections of the same page, with its heading, such as "Table of Contents" or "Jump to".
-- Default mode keeps sections with a heading that stand two by two, and those of a post, such as the good and bad sides of each product in a comparison.
-- Default mode drops a signature, a note about the writer or another block named as page furniture when it holds a single paragraph: the paragraph used to lose the name.
-- Default mode drops "Similar threads" below a thread of short posts, the like counts of Discourse and the sort control of some XenForo forums.
-- Text output in default mode no longer writes `[image: description]` twice in a row for the same description, or when the line before or the first text after the picture says the same.
-- Default mode keeps the first picture of each card in a list of goods whose cards each have a row of pictures to leaf through.
-- Default mode drops the "Customer reviews for ..." part of Steam pages, and finds a heading of reviews in a wrapper of its own.
-- Default mode drops the summary that Invision forums put above a topic, with its most popular posts.
-- Default mode drops the reviews of buyers below the description of goods when they carry ratings and the description is longer than they are.
-- Default mode drops the labels around forum posts: thread status, the writer's post count and join date in phpBB, and the vote counts and buttons of old Reddit.
-- Default mode finds a discussion saved from old Reddit or Lemmy by its page classes, without its address.
-- A page that marks its goods with `schema.org/Product` microdata is no longer replaced by a larger block when its description is short.
-- Default mode takes the block that Elementor, Divi, Mediavine, Shopify, tagDiv or Squarespace marks as the post, not longer comments or stories beside it.
-- Default mode drops a list of goods, such as "Similar items", when a label such as "Sponsored" stands beside its heading.
-- Default mode keeps short posts of a XenForo thread, and drops the post numbers, ranks and edit dates around them.
-- Default mode reads the publication date from `itemprop="datePublished"`, Dublin Core tags or the only `<time>` beside the title when nothing else gives one, and reads JSON-LD with a line break inside a string.
-- Several checks made on every element no longer copy its classes, style or text.
-- Default mode returns the posts of a WordPress archive with the description above them, not the description alone.
-- Default mode keeps a subheading in a block classed "header" when a picture stands beside it.
-- Default mode keeps a sentence in a link or paragraph with `aria-hidden="true"`: that attribute only hides it from screen readers.
-- Default mode finds a thread by the `DiscussionForumPosting` type in its JSON-LD, and replies by ids such as `reply-body-12`. Mumsnet threads no longer stop after the first post.
-- Default mode shows a hidden element that holds more than two thirds of the page, which a script reveals later, unless it is a dialog or a menu.
-- Default mode keeps one of two equal titles in a row, as product cards often have.
-- A page with less text than `--char-threshold` is no longer tried again once an attempt has returned all of it. 10 MiB of `<p>` with a single word takes about 4 seconds, not 12, and a third less memory; the output is the same in both modes.
-- Default mode drops a list of other goods, such as "Similar items" or "Customers also viewed", beside a short description, and when more wrappers stand around its heading.
-- Default mode treats a small element with the class `d-none` as hidden, unless another class shows it on some screens. Stack Exchange pages no longer print `$\begingroup$` and the bare dates of dropped comments.
-- When a page holds the same block of several texts, 300 bytes or more, twice, such as one copy for telephones and one for wide screens, default mode keeps the first. Code, formulas, tables and quotations are left alone.
-- On a page that lists stories, products or papers, default mode returns all of `<main>` when it had found only a small part of it.
-- On a page with no `<main>`, such as a list of jobs in a table, default mode returns the body without its header, footer and menus when it had found almost nothing.
-- On an undated page made of sections, default mode returns the whole page when it had found only one short section of it.
-- Default mode drops related lists whose heading stands in a wrapper of its own, and knows more English headings, such as "Similar threads" and "Read next".
-- Default mode drops a short box about the author, such as `author-bio`, unless it is most of the page.
-- Default mode drops the join date and message counts beside a forum post, and Stack Exchange's prompt to log in.
-- Default mode no longer takes a sentence about the author as the byline, which also removed it from the text, and leaves Stack Exchange's reputation and badge counts out of the byline.
-- A page without any text is given up at once, instead of after every attempt: 10 MiB of empty `<p>` takes about 1 second instead of 20.
-- Default mode drops a list of cards under a heading such as "Related products" or "You may also like" that follows the text, also under the common headings of twelve other languages.
-- Default mode drops a narrow column of links that was joined to the article, such as `content-3` beside `content-9`.
-- Default mode no longer starts a front page with the list of the site's sections.
-- Default mode keeps the opening post of a GitHub issue however short it is, and the lines that link a commit, a pull request or another issue.
-- On a page of few words, default mode returns what `<main>`, or another block marked as the main one, says, not the header.
-- Default mode converts more MathML without TeX: fenced and enclosed formulas, braces, underlines, prescripts, labeled rows and actions.
-- Default mode moves sidenotes without a checkbox out of the sentence they stand in, to a paragraph below.
-- Default mode keeps an article whose block is named `extra`, also beside a list of related cards.
-- `--compat` writes a `<pre>` that starts with a newline as Readability does.
-- Default mode looks for the article along the block that a page marks as `instapaper_body` before it lets unlikely blocks back in, so comments no longer join an article whose wrapper has `comment` in its name. Readability [pull request 1057](https://github.com/mozilla/readability/pull/1057).
-- Default mode keeps a subheading made of a link to itself when the running text of the article links to it. Readability [pull request 1060](https://github.com/mozilla/readability/pull/1060).
-- Default mode no longer returns the cookie notice of several more consent services as the article of a short page.
-- Default mode keeps closed answers that follow their question, text laid out beside a picture, and the text that shops write about a category.
-- Default mode keeps the text of Drupal fields without a label, of closed Kadence accordions, and of long blocks named `header`.
-- Default mode keeps long passages of an article whose block has `media` in its name.
-- Default mode finds more pages whose main column has a name with `header` in it.
-- Default mode no longer loses the rest of a page after a tag manager's `<noscript><iframe … /></noscript>`.
-- Default mode finds more articles whose main column has a name with `footer` or `sidebar` in it.
-- Default mode keeps an article whose block is named `banner` or `community`, also beside a list of related cards.
-- Default mode keeps a main column that stays hidden until a script runs, when it holds most of the page's running text.
-- Default mode turns sidenotes marked up as in Tufte CSS into footnotes, instead of running them into the sentence.
-- Default mode keeps the replies on more forum and discussion pages, including old Reddit, where each comment sits in a form.
-- Default mode keeps the text in closed accordions and tabs.
-- Default mode keeps short headings and paragraphs that Elementor puts in blocks of their own.
-- A `<base href>` that the article itself holds now sets the address of relative links in default mode, as in a browser that runs scripts, so a `<base>` inside `<noscript>` does not count. `--compat` follows Readability: it ignores that base when the first attempt is long enough and uses it when every attempt is too short.
+## [0.2.0] - 2027-01-01
+
+### Highlights
+- Default mode keeps more of the page that belongs to the article: FAQ questions, fold-out sections, closed accordions and tabs, and hidden main columns.
+- Default mode removes more clutter: forum post labels, related and similar lists, author boxes, button labels and in-page tables of contents.
+- Forums, discussions, list pages and pages without `<main>` lose far less of their content.
+- Less time on large hostile pages: 10 MiB of empty `<p>` takes about 1 second instead of 20.
+- Building from source needs Blood 0.0.30.
+- Faster programs: releases are now built from a profile, about 10% fewer CPU cycles on mixed pages.
 
 ### Changed
 - Building needs Blood 0.0.30, and on 64-bit ARM outside Windows Clang 18 (Apple Clang 17) or newer. `package.blood` now declares `ffi: Ffi {}`, which Blood asks for since raw file handles need `std.os.Libc`, so a Blood package that depends on bleedability must set `allow_ffi: true` on it.
-- Release programs are built with full link-time optimisation, which takes about 6% fewer CPU cycles on the 130 test pages (Windows x86_64) for a program 1.5% larger. The output is the same.
-- Default mode measures the whole page only when a block is long enough for it to matter, and no longer builds the names of elements without a class and id, which takes about 3% fewer CPU cycles on the same pages.
-- Looking for elements that the page does not have no longer walks the page. A page made of empty `<p>` elements takes about 20% less time.
-- Built with Blood 0.0.28. The output is the same.
-- Default mode runs 3% to 9% fewer instructions on documentation, listing and product pages, because its longest lists of class names are now matched with tables. The output is the same.
+- Release programs are built with full link-time optimisation and a profile of the 130 test pages (`scripts/build.sh`). Link-time optimisation takes about 6% fewer CPU cycles on those pages, and the profile about 10% fewer on 1,497 others (Windows x86_64), for a program about 8% larger. The output is the same. A plain `blood build` still works.
+- `-h` prints the help, like `--help`.
+- Default mode uses less CPU with the same output: about 3% fewer cycles on the test pages, 3% to 9% fewer instructions on documentation, listing and product pages, and about 20% less time on a page made of empty `<p>` elements.
+
+### Fixed
+
+#### Headings, sections and hidden text
+- FAQ questions and the titles of fold-out sections are kept as headings when they are buttons.
+- A section heading that says much the same as the title, or whose generated id contains a word like "media" or "related", is kept, as is a subheading beside a picture in a block classed "header" or one that links to itself while the article's text links to it (Readability [pull request 1060](https://github.com/mozilla/readability/pull/1060)).
+- Closed accordions and tabs, closed answers that follow their question, sections that stand two by two, text beside a picture, shops' category texts, Drupal fields without a label and Elementor's separate heading and paragraph blocks are kept.
+- A hidden element that holds more than two thirds of the page, or a hidden main column with most of the running text, is shown unless it is a dialog or a menu.
+- A sentence in a link or paragraph with `aria-hidden="true"` is kept.
+- Of two equal titles in a row one is kept.
+
+#### Finding the article
+- Articles and main columns are kept when a block is named `banner`, `community`, `extra`, `footer`, `header`, `media` or `sidebar`.
+- The block that Elementor, Divi, Mediavine, Shopify, tagDiv or Squarespace marks as the post wins over longer comments or stories beside it, and `instapaper_body` is followed before unlikely blocks are let back in (Readability [pull request 1057](https://github.com/mozilla/readability/pull/1057)).
+- List pages, pages without `<main>`, pages of few words, undated pages made of sections and WordPress archives are no longer cut down to a small part, a header or the description alone.
+- A `schema.org/Product` description is no longer replaced by a larger block when it is short.
+- A tag manager's `<noscript><iframe … /></noscript>` no longer loses the rest of the page.
+- The cookie notices of several more consent services are no longer returned as the article, and a front page no longer starts with the list of the site's sections.
+
+#### Forums and discussions
+- Threads are found by `DiscussionForumPosting` JSON-LD, by reply ids such as `reply-body-12`, and on saved old Reddit and Lemmy pages by their classes. Mumsnet threads no longer stop after the first post.
+- More replies are kept, including old Reddit's, short XenForo posts and the opening post and commit, pull request and issue lines of GitHub issues.
+- Labels around posts are dropped: thread status, post counts and join dates, ranks, edit dates, like and vote counts, sort controls, "Similar threads", Invision topic summaries and Stack Exchange's login prompt.
+
+#### Page furniture
+- Lists of related, similar or recommended goods and stories are dropped, also under the common headings of twelve other languages, beside a "Sponsored" label and beside short descriptions.
+- Standalone button labels and notes ("Back to top", "Loading...", "Add to cart"), widget JSON, in-page tables of contents, narrow link columns, single-paragraph signatures and author notes, short author boxes, rated buyer reviews below a longer description and Steam's customer reviews are dropped.
+- A block of several texts that appears twice, such as a telephone and a desktop copy, is kept once. Code, formulas, tables and quotations are left alone.
+- Small `d-none` elements count as hidden, so Stack Exchange pages no longer print `$\begingroup$` and stray dates.
+
+- Short blocks whose class or id names a part of the page's frame are dropped: menus, navigation, legal notes, action bars, badges and author boxes. A headed section with a sentence of its own and no controls stays, as in a manual's part about its buttons.
+- The dishes of a restaurant's menu are kept when their blocks are named "menu".
+
+#### Metadata, links and formats
+- A date, a number, a copyright line or a bare "Written by" is no longer reported as the byline, and a date after the writer's name is cut.
+- The lines of a label in an SVG drawing no longer run together in Markdown and text.
+- The publication date is also read from `itemprop="datePublished"`, Dublin Core tags or the only `<time>` beside the title, and from JSON-LD with a line break inside a string.
+- A sentence about the author is no longer taken as the byline and removed from the text, and Stack Exchange badge counts stay out of the byline.
+- A `<base href>` inside the article sets the address of relative links, and one inside `<noscript>` no longer counts. `--compat` follows Readability.
+- Text output no longer repeats `[image: description]`, and product lists keep the first picture of each card.
+- More MathML without TeX is converted, and sidenotes (with or without checkboxes, including Tufte CSS) no longer run into the sentence.
+- `--compat` writes a `<pre>` that starts with a newline as Readability does.
+
+#### Speed on hostile pages
+- A page without any text is given up at once: 10 MiB of empty `<p>` takes about 1 second instead of 20.
+- A short page is not retried once an attempt has returned all of it: 10 MiB of one-word `<p>` takes about 4 seconds, not 12, and a third less memory.
+- Several checks made on every element no longer copy its classes, style or text.
 
 ### Development
-- CI retries its downloads after any connection failure.
-- GitHub Actions moved to the Node 24 releases of `checkout` (7.0.1), `setup-node` (7.2.0), `upload-artifact` (7.0.2) and `download-artifact` (8.0.2). The npm package is also tested on Node 26.
-- Test dependencies: `markdown-it` 15.3.0, `markdown-it-footnote` 4.2.0 and `marked` 18.4.5. The Markdown round trip and the scale self-test give the same results as before.
-- The mutation test lets jsdom free each closed window, so its memory stays flat over many rounds.
-- `tests/bench/deps.mjs` times the JavaScript reference tools with two locked sets of their dependencies, one set after the other, and keeps import, parsing, extraction and serialization apart. [deps.md](tests/bench/deps.md) has the results for the jsdom 31 update.
+- CI retries its downloads after any connection failure and also tests the npm package on Node 26. The release workflow checks that the tag matches every place the version is written.
+- GitHub Actions and test dependencies are updated; the mutation test no longer grows in memory; `tests/bench/deps.mjs` times the JavaScript reference tools in more detail ([results](tests/bench/deps.md)).
 
 ## [0.1.0] - 2026-12-29
 

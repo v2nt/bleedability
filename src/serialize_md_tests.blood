@@ -295,3 +295,7 @@ test "md a header name keeps its lines apart" {
 test "md a picture never closed keeps the text in it" {
     assert md("<div><picture><source srcset='https://e.example/p.png'><h5>With varnish</h5><p>Text</p></picture></div>").contains("##### With varnish\n\nText")
 }
+
+test "md the lines of a drawing's label stay apart" {
+    assert md("<p>x</p><svg><text><tspan x='0' dy='1em'>a walk of</tspan><tspan x='0' dy='1em'>the st<tspan fill='red'>eps</tspan></tspan></text></svg>").contains("a walk of the steps")
+}

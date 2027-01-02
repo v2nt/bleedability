@@ -15,12 +15,24 @@ jobs:
         with:
           persist-credentials: false
       # The archives are named after the tag, the programs inside after package.blood.
-      - name: Check that the tag is the version of the package
+      - name: Check that the tag is the version everywhere it is written
         run: |
-          grep -qF "version: \"${GITHUB_REF_NAME#v}\"" package.blood || {
-            echo "tag $GITHUB_REF_NAME does not match package.blood" >&2
-            exit 1
+          set -u
+          version="${GITHUB_REF_NAME#v}"
+          status=0
+          expect() {
+            grep -qF -- "$2" "$1" || {
+              echo "tag $GITHUB_REF_NAME does not match $1" >&2
+              status=1
+            }
           }
+          expect package.blood "version: \"$version\""
+          expect npm/package.json "\"version\": \"$version\""
+          expect npm/wasm/package.blood "version: \"$version\""
+          # What --version prints.
+          expect src/cmd.blood "\"bleedability $version\\n\""
+          expect CHANGELOG.md "## [$version]"
+          exit "$status"
 
   build:
     needs: version

@@ -918,3 +918,29 @@ test "compat: an empty image address is not filled from another attribute" {
     let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
     assert bleedability.extract.extract("<html><body><article>$text$image$text</article></body></html>", o).content.contains(" src=\"/a.jpg\"")
 }
+
+test "a short block named as a part of the frame is dropped, by whole words only" {
+    let keep = "<div class=\"navy-note\">NAVY</div><div class=\"top-[var(--nav-height)]\">UTIL</div><div class=\"card-actions price\">COST</div>"
+    let drop = "<div class=\"article-actions\">PRINT</div><div class=\"legal\">TERMS</div><div class=\"saboxplugin-wrap\">WRITER</div>"
+    let content = whole("$keep$drop", false)
+    for word in ["NAVY", "UTIL", "COST"] { assert content.contains(word) }
+    for word in ["PRINT", "TERMS", "WRITER"] { assert !content.contains(word) }
+    assert whole(drop, true).contains("PRINT")
+}
+
+test "a section about buttons is kept, a row of buttons is not" {
+    for name in ["buttons", "navigation", "legal", "feedback"] {
+        let section = "<section class=\"${name}\"><h2>How it works</h2><p>Press this part once to open the window, and once more to close it.</p></section>"
+        assert whole(section, false).contains("once more to close it")
+        let form = "<div class=\"${name}\"><h2>Was this useful?</h2><p>Tell us what you think of this page so that we can write better.</p><button>Send</button></div>"
+        assert !whole(form, false).contains("so that we can write better")
+    }
+}
+
+test "dishes of a menu are kept, a menu of links is not" {
+    let dish = "<div class=\"menu-item\"><h3>Leek soup</h3><p>Leeks, potato and cream, 8 dollars</p></div>"
+    let links = "<div class=\"side-menu\"><a href=\"/a\">Opening hours</a> <a href=\"/b\">Gift cards</a></div>"
+    let content = whole("$dish$links", false)
+    assert content.contains("Leek soup") && content.contains("8 dollars") && !content.contains("Gift cards")
+    assert !whole(dish, true).contains("Leek soup")
+}

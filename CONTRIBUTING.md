@@ -17,7 +17,7 @@ The owner reviews outside changes, including work from vouched contributors. A v
 
 ## Prerequisites
 
-- [Blood](https://github.com/anomalyco/blood) `0.0.30` and `clang` / LLVM linker (on 64-bit ARM outside Windows, Clang 18 or Apple Clang 17 or newer)
+- [Blood](https://github.com/anomalyco/blood) `0.0.30` and `clang` / LLVM linker (on 64-bit ARM outside Windows, Clang 18 or Apple Clang 17 or newer). The gate builds from a profile, which needs the `llvm-profdata` of the same Clang (`llvm-18` on Debian and Ubuntu); `BLEEDABILITY_PGO=0` builds without one
 - Node.js 22.22.2+ on the 22.x line, 24.15.0+ on 24.x, or 26+ for the test suites. The oracle and benchmarks use jsdom 31.
 
 Install JS test dependencies once:

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs bleedability on Linux (x86_64, arm64) and macOS (Apple silicon).
-#   sh install.sh [VERSION]          for example 0.1.0; the latest release without it
+#   sh install.sh [VERSION]          for example 0.2.0; the latest release without it
 # BLEEDABILITY_INSTALL_DIR  where to put the program (default ~/.local/bin)
 # BLEEDABILITY_BASE_URL     folder with the release files, for a mirror or a test
 # The archive is unpacked only if its SHA-256 equals the one in the release's SHA256SUMS.txt.

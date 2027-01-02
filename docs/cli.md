@@ -48,7 +48,7 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 | `--keep-comments` | Keep the comments below an article. Without it, only pages that are themselves a discussion keep their replies. When comments and article cannot be told apart, you get the article alone. It extracts twice, so it is slower. No effect with `--compat` |
 | `--no-links` | Markdown only: write links as their text and images as their alt text |
 | `--with-title` | Start Markdown or text with the title, which Readability keeps out of the body. It is always written as plain text on one line |
-| `--outline` | Print the metadata and each heading with its character offset in the full Markdown, instead of the article |
+| `--outline` | Print the metadata and each heading with its character offset in the full Markdown, instead of the article. Markdown only |
 | `--max-chars <n>` | Write at most n characters of Markdown or text. It cuts between blocks, or between words when the next block is long, and adds a note when that takes at most half the limit |
 | `--metadata-only` | Metadata JSON without the body. It still runs the full extraction, so the fields are the same |
 | `--strict` | Exit 1, with nothing on stdout, if the input is clearly Markdown or JSON, there is no readable article, or the output would be empty |
@@ -56,6 +56,7 @@ Markdown from default mode leaves out inlined pictures over 1024 bytes, keeping 
 | `--manifest <path>` | With `--dir`, write JSON listing `written`, `failed` and `skipped` files |
 | `--max-bytes <n>`, `--max-nodes <n>`, `--max-elements <n>` | Refuse larger inputs (default 0, unlimited). `--max-elements` makes the same decision as Readability's `maxElemsToParse`, and stops while parsing unless a later `<frameset>` could still replace the body |
 | `--compat` | Reproduce Readability, without the fixes added here |
+| `--help`, `--version` | Print the options or the version and exit |
 | `--check` | Print `true` or `false`: does the page look like an article? With `--compat`, a port of `isProbablyReaderable`; by default it also answers false for index pages of teaser cards and link lists. It reads the page as extraction does, declarative shadow roots included. Exit code 1 when false. Not with `--dir` |
 | `--check-min-length <n>`, `--check-min-score <x>` | `minContentLength` (default 140) and `minScore` (default 20) for `--check` |
 | `--top-candidates <n>` | `nbTopCandidates` (default 5) |

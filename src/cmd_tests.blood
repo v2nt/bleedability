@@ -18,13 +18,15 @@ test "usage errors exit 2 with a prefixed message" {
 test "version, help, and flags after double dash" {
     provide { std.os.Libc, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.tasks.PoolTasks } {
         assert run(["--version"]) == 0
-        assert std.sys.Stdio.Capture.stdout_text()? == "bleedability 0.1.0\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "bleedability 0.2.0\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert run(["--help"]) == 0
         let help = std.sys.Stdio.Capture.stdout_text()?
         for flag in ["--url", "--format", "--out", "--dir", "--char-threshold", "--no-images", "--metadata-only", "--strict", "--version", "--help"] {
             assert help.contains(flag)
         }
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["-h"]) == 0 && std.sys.Stdio.Capture.stdout_text()? == help
         assert run(["--", "--help"]) == 1
     }
 }

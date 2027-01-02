@@ -68,7 +68,7 @@ jobs:
           sudo install -D -m 644 "$key" /etc/apt/keyrings/llvm-18.asc
           echo "deb [signed-by=/etc/apt/keyrings/llvm-18.asc] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main" | sudo tee /etc/apt/sources.list.d/llvm-16.list
           sudo apt-get -o Acquire::Retries=5 update
-          sudo apt-get -o Acquire::Retries=5 install -y clang-18 lld-18
+          sudo apt-get -o Acquire::Retries=5 install -y clang-18 lld-18 llvm-18 libclang-rt-18-dev
           echo "BLOOD_CC=clang-18" >> "$GITHUB_ENV"
       - name: Choose the CPU to build for
         if: matrix.cpu

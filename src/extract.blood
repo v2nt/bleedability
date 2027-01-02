@@ -660,6 +660,7 @@ pub fn extract(src: str, opts: bleedability.types.Options) -> bleedability.types
     out.limits = limits | best.limits
     if out.excerpt.is_empty() { out.excerpt = first_excerpt(best, best_article) }
     if out.byline.is_empty() { out.byline = byline }
+    if !opts.tune.compat { out.byline = bleedability.metadata.tidy_byline(out.byline) }
     if !dir.is_empty() { out.dir = dir }
     out.ok = true
     if opts.metadata_only { return out }
