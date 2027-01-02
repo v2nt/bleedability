@@ -960,6 +960,8 @@ priv const BIO_NAMES: str = "author-bio|author_bio|authorbio|author-box|author_b
 /// Whole words of a class or id that name a part of the page's frame, not of the story. Read between spaces, with
 /// `-` and `_` as spaces, so that "nav" is not found in "navy".
 priv const FRAME_WORDS: str = " menu | nav | navigation | sidebar | legal | disclaimer | actions | buttons | toolbar | feedback | modal | newsletter | byline | badge | stars | saboxplugin | abh "
+/// Those of them that a manual or a contract may also have a section about.
+priv const SUBJECT_WORDS: str = " menu | nav | navigation | sidebar | legal | disclaimer | actions | buttons | toolbar | feedback | modal | badge | stars "
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
 priv const SMALL: u64 = 64
 
@@ -1397,6 +1399,7 @@ priv fn names_frame(d: bleedability.types.Doc, n: u32, label: str, tag: view str
     if label.contains("[") || label.contains("price") { return false }
     let words = " ${without_sidebar(label).replace("-", " ").replace("_", " ")} "
     if words.contains(" menu ") && bleedability.heuristics.lists_dishes(d, n) { return false }
+    if bleedability.heuristics.has_any(words, SUBJECT_WORDS) && !bleedability.heuristics.has_any(words, " byline | newsletter | author ") && bleedability.heuristics.explains(d, n) { return false }
     bleedability.heuristics.has_any(words, FRAME_WORDS) || (!d.forum && tag != "p" && words.contains(" author "))
 }
 

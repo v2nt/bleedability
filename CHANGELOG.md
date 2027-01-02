@@ -49,7 +49,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - A block of several texts that appears twice, such as a telephone and a desktop copy, is kept once. Code, formulas, tables and quotations are left alone.
 - Small `d-none` elements count as hidden, so Stack Exchange pages no longer print `$\begingroup$` and stray dates.
 
-- Short blocks whose class or id names a part of the page's frame are dropped: menus, navigation, legal notes, action bars, badges and author boxes.
+- Short blocks whose class or id names a part of the page's frame are dropped: menus, navigation, legal notes, action bars, badges and author boxes. A headed section with a sentence of its own and no controls stays, as in a manual's part about its buttons.
 - The dishes of a restaurant's menu are kept when their blocks are named "menu".
 
 #### Metadata, links and formats

@@ -183,6 +183,23 @@ pub fn lists_dishes(d: bleedability.types.Doc, n: u32) -> bool {
     words >= 20
 }
 
+/// Whether `n` is a section of the story named after its subject, as a manual names the part about its buttons: a
+/// heading and a sentence below it, with nothing to press. Looks at 400 nodes at most.
+pub fn explains(d: bleedability.types.Doc, n: u32) -> bool {
+    let seen: u64 = 0
+    let headed = false
+    let told = false
+    let c = bleedability.arena.next_in(d, n, n)
+    while c != bleedability.types.NONE {
+        seen += 1
+        if seen > 400 || bleedability.arena.is_any(d, c, "|button|input|select|form|") { return false }
+        if bleedability.arena.is_any(d, c, "|h1|h2|h3|h4|h5|h6|") { headed = true }
+        if headed && !told && bleedability.arena.is_tag(d, c, "p") && inner_len(d, c) >= 40 && link_density(d, c) < 0.33 { told = true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    told
+}
+
 /// Whether the lowercase form of `s` contains `word`, which is lowercase and not empty.
 pub fn contains_any_case(s: str, word: str) -> bool {
     if s.contains(word) { return true }

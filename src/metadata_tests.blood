@@ -373,7 +373,7 @@ test "json-ld authors given as plain names are found, not in compat" {
 test "a byline keeps the name and drops the date" {
     let page = "<html><head><meta name=\"author\" content=\"AUTHOR\"></head><body><article><p>Ripe pears keep for a week in a cool larder, and for a day or two beside the stove.</p></article></body></html>"
     let o = bleedability.types.Options {}
-    for (given, name) in [("By Ann Lee", "By Ann Lee"), ("Ann Lee 4 August 2010", "Ann Lee"), ("Ann Lee • March 12, 2025", "Ann Lee"), ("Theresa May", "Theresa May"), ("May 28, 2024", ""), ("Updated on November 20, 2025", ""), ("262588213843476", ""), ("Written By", ""), ("Example University © 2025", "")] {
+    for (given, name) in [("By Ann Lee", "By Ann Lee"), ("Ann Lee 4 August 2010", "Ann Lee"), ("Ann Lee • March 12, 2025", "Ann Lee"), ("Theresa May", "Theresa May"), ("April", "April"), ("Jan", "Jan"), ("Monday", ""), ("May 28, 2024", ""), ("Updated on November 20, 2025", ""), ("262588213843476", ""), ("Written By", ""), ("Example University © 2025", "")] {
         assert bleedability.extract.extract(page.replace("AUTHOR", given), o).byline == name
     }
 }

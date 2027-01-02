@@ -928,6 +928,15 @@ test "a short block named as a part of the frame is dropped, by whole words only
     assert whole(drop, true).contains("PRINT")
 }
 
+test "a section about buttons is kept, a row of buttons is not" {
+    for name in ["buttons", "navigation", "legal", "feedback"] {
+        let section = "<section class=\"${name}\"><h2>How it works</h2><p>Press this part once to open the window, and once more to close it.</p></section>"
+        assert whole(section, false).contains("once more to close it")
+        let form = "<div class=\"${name}\"><h2>Was this useful?</h2><p>Tell us what you think of this page so that we can write better.</p><button>Send</button></div>"
+        assert !whole(form, false).contains("so that we can write better")
+    }
+}
+
 test "dishes of a menu are kept, a menu of links is not" {
     let dish = "<div class=\"menu-item\"><h3>Leek soup</h3><p>Leeks, potato and cream, 8 dollars</p></div>"
     let links = "<div class=\"side-menu\"><a href=\"/a\">Opening hours</a> <a href=\"/b\">Gift cards</a></div>"

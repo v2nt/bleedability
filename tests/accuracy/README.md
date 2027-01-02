@@ -41,7 +41,7 @@ F1 (`words`), averaged over pages. "Default before" preserves the earlier measur
 
 On 511 held-out pages, the default of 2027-01-01 beat `--compat` by 0.0639 (95% interval 0.0469 to 0.0814). It scored higher on 230 pages and lower on 67. Before the new rules the difference was +0.018 (0.011 to 0.028).
 
-We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for five builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those six batches were 0.873, 0.8778, 0.8808, 0.8834, 0.8860 and 0.8861. The split rule calls for fewer checks. Two more checks on 2026-12-31 compared a rule for pages made of sections with the build before it: it raised the development score from 0.8515 to 0.8526 but lowered the held-out score from 0.8861 to 0.8856, so we dropped it. On 2027-01-01 we checked once, after the rules for buyers' reviews and forum labels: 0.8867 before, 0.8870 after. A second check that day followed the rules for card pictures and repeated picture lines, and gave 0.8911. A third followed the rules for lists of sections and for sections in a post, and gave 0.8916. A fourth followed the rules for headings, buttons that open an answer and the JSON of widgets, and gave 0.8920. Only totals were printed. Apart from that rule, none was chosen or changed because of them. Repeated checks make this weaker evidence than a single look. One more check followed the rules for short page-frame blocks, dish menus and bylines: 0.8920 before, 0.8922 after, with precision up from 0.8679 to 0.8703 and recall down from 0.9521 to 0.9498. That is no real change overall, although the development score rose from 0.8609 to 0.8630.
+We checked held-out totals for seven builds on 2026-12-28, then once more on 2026-12-29 to verify the updated test dependencies, then once on 2026-12-30 and for five builds on 2026-12-31, each after a batch of rules written from the development pages. The default scores recorded before those six batches were 0.873, 0.8778, 0.8808, 0.8834, 0.8860 and 0.8861. The split rule calls for fewer checks. Two more checks on 2026-12-31 compared a rule for pages made of sections with the build before it: it raised the development score from 0.8515 to 0.8526 but lowered the held-out score from 0.8861 to 0.8856, so we dropped it. On 2027-01-01 we checked once, after the rules for buyers' reviews and forum labels: 0.8867 before, 0.8870 after. A second check that day followed the rules for card pictures and repeated picture lines, and gave 0.8911. A third followed the rules for lists of sections and for sections in a post, and gave 0.8916. A fourth followed the rules for headings, buttons that open an answer and the JSON of widgets, and gave 0.8920. Only totals were printed. Apart from that rule, none was chosen or changed because of them. Repeated checks make this weaker evidence than a single look. One more check followed the rules for short page-frame blocks, dish menus and bylines: 0.8920 before, 0.8922 after, with precision up from 0.8679 to 0.8703 and recall down from 0.9521 to 0.9498. That is no real change overall, although the development score rose from 0.8609 to 0.8629. We repeated that check after a correction that keeps headed sections named after their subject, which left the held-out totals the same.
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:| ---: |---:|---:|---:|
@@ -61,15 +61,15 @@ Development, 1,497 pages. These scores are not evidence for unseen pages: the ne
 
 | Page type | Pages | `--compat` | default before | default | dom_smoothie | rs-trafilatura | defuddle |
 |---|---:|---:|---:| ---: |---:|---:|---:|
-| all | 1497 | 0.7692 | 0.803 | 0.8630 | 0.7820 | 0.8471 | 0.8136 |
-| article | 793 | 0.9249 | 0.934 | 0.9514 | 0.9319 | 0.9336 | 0.9304 |
+| all | 1497 | 0.7692 | 0.803 | 0.8629 | 0.7820 | 0.8471 | 0.8136 |
+| article | 793 | 0.9249 | 0.934 | 0.9513 | 0.9319 | 0.9336 | 0.9304 |
 | documentation | 91 | 0.9095 | 0.926 | 0.9402 | 0.9134 | 0.9385 | 0.9315 |
 | service | 165 | 0.7220 | 0.745 | 0.8217 | 0.7400 | 0.8247 | 0.7487 |
 | forum | 113 | 0.4781 | 0.705 | 0.7960 | 0.4857 | 0.7596 | 0.6520 |
 | collection | 117 | 0.4727 | 0.510 | 0.6861 | 0.5112 | 0.6719 | 0.5841 |
 | listing | 99 | 0.5213 | 0.529 | 0.6929 | 0.5348 | 0.6686 | 0.5709 |
 | product | 119 | 0.4639 | 0.519 | 0.6505 | 0.4935 | 0.6355 | 0.6158 |
-| precision | | 0.8092 | 0.818 | 0.8394 | 0.8318 | 0.8528 | 0.8365 |
+| precision | | 0.8092 | 0.818 | 0.8393 | 0.8318 | 0.8528 | 0.8365 |
 | recall | | 0.8053 | 0.852 | 0.9309 | 0.8043 | 0.8963 | 0.8538 |
 
 On its own, dropping the JSON of widgets lowered the development total from 0.8605 to 0.8604, all of it from page 0655. Its reference text contains 33 KB of raw JSON, which the output no longer repeats. Against the same reference without that JSON, the page went from 0.164 to 0.671. The reference and the scorer are unchanged.

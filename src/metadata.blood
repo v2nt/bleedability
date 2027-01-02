@@ -1163,6 +1163,9 @@ priv fn json_ld(d: bleedability.types.Doc, strict: bool) -> Ld {
 /// Words that stand with a date after or in place of a name.
 priv const DATE_WORDS: str = "|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun|on|at|am|pm|published|updated|posted|last|-|–|—|•|·|"
 
+/// Months that are also given names.
+priv const GIVEN_NAMES: str = "|april|may|june|august|jan|jun|"
+
 /// Whether `s` is all ASCII digits.
 priv fn digits(s: str) -> bool {
     for i in 0..s.len() {
@@ -1212,6 +1215,6 @@ pub fn tidy_byline(s: str) -> str {
     }
     if dated && name.ends_with(",") { name = name[0..name.len() - 1].clone() }
     let label = bleedability.heuristics.lower(name)
-    if name.contains("©") || is_date_word(name) || label == "by" || label == "written by" { return "" }
+    if name.contains("©") || (is_date_word(name) && !GIVEN_NAMES.contains("|${label}|")) || label == "by" || label == "written by" { return "" }
     name
 }
