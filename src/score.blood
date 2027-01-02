@@ -1113,7 +1113,7 @@ priv fn named(d: bleedability.types.Doc, n: u32, words: str) -> bool {
 
 /// The class and id of `n` in lowercase; the default mode leaves out the words that only look like page furniture.
 priv fn names_of(d: bleedability.types.Doc, n: u32) -> str {
-    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.heuristics.telling_id(d, n)}")
     if d.tune.compat { names } else { bleedability.heuristics.whole_words(names) }
 }
 
@@ -1226,7 +1226,7 @@ priv fn unlinked_len(d: bleedability.types.Doc, n: u32) -> u64 {
 /// A section of prose that waits for its reader to open it: the body of an accordion or of a tab, not a menu or a dialog.
 priv fn is_folded(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
     if !bleedability.arena.is_any(d, n, "|div|section|dd|li|p|article|") { return false }
-    let own = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    let own = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.heuristics.telling_id(d, n)}")
     let folds = bleedability.arena.attr(d, n, "role") == "tabpanel" || bleedability.heuristics.has_any(own, FOLDS)
     let above = bleedability.arena.parent(d, n)
     for i in 0..6 {
@@ -1297,7 +1297,7 @@ pub fn in_dialog(d: bleedability.types.Doc, n: u32) -> bool {
 /// be seen. A dialog or a menu is none.
 priv fn is_waiting(d: bleedability.types.Doc, n: u32, mut looks: u64) -> bool {
     if !bleedability.arena.is_any(d, n, "|div|section|main|article|") || bleedability.arena.attr(d, n, "role").contains("dialog") || bleedability.arena.has_attr(d, n, "aria-modal") { return false }
-    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    let names = bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.heuristics.telling_id(d, n)}")
     if bleedability.heuristics.has_any(names, NO_FOLDS) || in_dialog(d, n) || !afford(d, n, mut looks) { return false }
     let hidden = bleedability.clean.prose_len(d, n)
     if hidden < 1000 { return false }
@@ -1452,6 +1452,61 @@ pub fn is_slugged(d: bleedability.types.Doc, n: u32) -> bool {
     slug.len() >= 4 && alnum(bleedability.heuristics.lower(id)).ends_with(slug)
 }
 
+/// Whether the id of the block `n` is its own heading, written as an address.
+priv fn repeats_heading(d: bleedability.types.Doc, n: u32) -> bool {
+    if !bleedability.arena.is_any(d, n, "|section|div|") { return false }
+    let id = bleedability.arena.attr(d, n, "id").to_owned()
+    if id.is_empty() || id.len() > 200 { return false }
+    let h = bleedability.arena.first_element(d, n)
+    // Older tools put an empty `<span id>` for a second address before the heading, or wrap the heading once.
+    for _ in 0..3 {
+        if h == bleedability.types.NONE || is_heading(bleedability.arena.tag_of(d, h).to_owned()) { break }
+        if bleedability.arena.is_any(d, h, "|span|a|") && bleedability.heuristics.is_blank_tree(d, h) {
+            h = bleedability.arena.next_element(d, h)
+        } else if bleedability.arena.is_any(d, h, "|div|header|") {
+            h = bleedability.arena.first_element(d, h)
+        } else { return false }
+    }
+    if h == bleedability.types.NONE || !is_heading(bleedability.arena.tag_of(d, h).to_owned()) { return false }
+    if !is_small(d, h) || bleedability.heuristics.inner_len(d, h) > 200 { return false }
+    // The sign after a heading is its permalink.
+    let slug = alnum(bleedability.heuristics.lower(bleedability.arena.inner_text(d, h)).replace("¶", "").replace("§", ""))
+    !slug.is_empty() && alnum(bleedability.heuristics.lower(id)) == slug
+}
+
+/// Whether `n` has a sentence or a listing near its start, unlike a list of links or a form.
+priv fn says_something(d: bleedability.types.Doc, n: u32) -> bool {
+    let c = bleedability.arena.next_in(d, n, n)
+    for _ in 0..60 {
+        if c == bleedability.types.NONE || bleedability.arena.is_any(d, c, "|form|input|select|textarea|") { return false }
+        if bleedability.arena.is_tag(d, c, "pre") { return true }
+        if bleedability.arena.is_tag(d, c, "p") && bleedability.heuristics.inner_len(d, c) >= 40 && bleedability.heuristics.link_density(d, c) < 0.33 { return true }
+        c = bleedability.arena.next_in(d, n, c)
+    }
+    false
+}
+
+/// Marks the sections of a manual that are named after their headings, so that the one about its sidebar is not taken
+/// for a sidebar. One such block may be a real "Comments" or "Share"; three side by side were named by a tool.
+pub fn mark_titled(mut d: bleedability.types.Doc) {
+    let counts: std.Map<u32, u64> = std.Map.new()
+    let found: Vec<u32> = []
+    let n = bleedability.arena.next_in(d, 0, 0)
+    while n != bleedability.types.NONE {
+        if repeats_heading(d, n) {
+            let above = bleedability.arena.parent(d, n)
+            counts.insert(above, (counts.get(above) ?? 0) + 1)
+            found.push(n)
+        }
+        n = bleedability.arena.next_in(d, 0, n)
+    }
+    if found.len() < 3 { return }
+    d.titled = Vec.filled(d.nodes.len(), false)
+    for n in found {
+        if (counts.get(bleedability.arena.parent(d, n)) ?? 0) >= 3 && says_something(d, n) { d.titled[n.to_u64()] = true }
+    }
+}
+
 priv fn opens_with_any(text: str, words: str) -> bool {
     for w in words.split("|") {
         if text.starts_with(w) { return true }
@@ -1523,7 +1578,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         let class_name: view str = if modern { bleedability.arena.attr(d, node, "class") } else { bleedability.heuristics.class_name(d, node) }
         // Most elements have neither class nor id.
         let bare = modern && nameless(d, node)
-        let names = if bare { " " } else if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.arena.attr(d, node, "id")}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
+        let names = if bare { " " } else if modern && is_slugged(d, node) { bleedability.heuristics.scrub_class(class_name) } else if modern { "${bleedability.heuristics.scrub_class(class_name)} ${bleedability.heuristics.telling_id(d, node)}" } else { "${class_name} ${bleedability.arena.attr(d, node, "id")}" }
         let match_string = if modern && !bare { bleedability.heuristics.whole_words(names) } else { names }
         if !bleedability.heuristics.is_visible(d, node) || (bleedability.arena.attr(d, node, "aria-modal") == "true" && bleedability.arena.attr(d, node, "role") == "dialog") {
             bleedability.clean.part_words(mut d, node)
@@ -1549,7 +1604,7 @@ priv fn select(mut d: bleedability.types.Doc, f: bleedability.types.Flags, title
         }
         let tag_name = bleedability.arena.tag_of(d, node).to_owned()
         if modern && !bare {
-            let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, node, "class")} ${bleedability.arena.attr(d, node, "id")}")
+            let cls = bleedability.heuristics.lower("${bleedability.arena.attr(d, node, "class")} ${bleedability.heuristics.telling_id(d, node)}")
             if is_consent_panel(d, node, tag_name, cls) || (f.strip_unlikely && !hinted(d, node) && is_chrome(d, node, tag_name, cls)) {
                 node = remove_and_next(mut d, node)
                 continue

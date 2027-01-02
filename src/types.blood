@@ -90,6 +90,9 @@ pub struct Doc {
     /// Indexed by node: the path to the body that the page marks for read-later services, which an
     /// attempt keeps. Empty unless an attempt looks for the article along it (default mode only).
     pub hint: Vec<bool> = []
+    /// Indexed by node: the sections whose id only repeats their own heading, as the tools that make manuals
+    /// write it (`score.mark_titled`). Empty without one, and with `--compat`.
+    pub titled: Vec<bool> = []
     /// `notes.mark` found a note, so there are notes to settle.
     pub noted: bool = false
     /// The JSON-LD of the page calls it a discussion.

@@ -928,6 +928,27 @@ test "a short block named as a part of the frame is dropped, by whole words only
     assert whole(drop, true).contains("PRINT")
 }
 
+test "a manual keeps its sections named sidebar or comments" {
+    let part = "<p>Put the block where readers look for it, and close it when the work is done.</p>"
+    let others = "<section id=\"first-steps\"><h2>First steps<a href=\"#first-steps\">¶</a></h2>$part</section><section id=\"set-up\"><h2>Set up</h2>$part</section>"
+    for (id, heading) in [("sidebar", "Sidebar"), ("comments", "Comments"), ("share", "Share"), ("pagination", "Pagination"), ("link-headers", "Link Headers")] {
+        let section = "<section id=\"${id}\"><h2>${heading}</h2><p>Only this sentence tells how the part is meant to be used.</p></section>"
+        assert whole("$others$section", false).contains("Only this sentence")
+        // An older tool writes a class too, and an empty element for a second address.
+        let older = section.replace("<section", "<div class=\"section\"").replace("</section>", "</div>").replace("<h2>", "<span id=\"id1\"></span><h2>")
+        assert whole("$others$older", false).contains("Only this sentence")
+    }
+    // On its own such a block is what its name says, and a list of links or a form is so in any company.
+    let remarks = "<section id=\"comments\"><h2>Comments</h2><p>Only this sentence was left here by one of the readers.</p></section>"
+    assert !whole(remarks, false).contains("Only this sentence")
+    let links = "<section id=\"related\"><h2>Related</h2><ul><li><a href=\"/a\">Another story of ours</a></li><li><a href=\"/b\">One more story</a></li></ul></section>"
+    assert !whole("$others$links", false).contains("Another story of ours")
+    let form = "<section id=\"comments\"><h2>Comments</h2><form><p>Only this sentence asks you to write something here.</p><textarea></textarea></form></section>"
+    assert !whole("$others$form", false).contains("Only this sentence")
+    // Readability drops them all.
+    assert !whole("$others${remarks}", true).contains("Only this sentence")
+}
+
 test "a section about buttons is kept, a row of buttons is not" {
     for name in ["buttons", "navigation", "legal", "feedback"] {
         let section = "<section class=\"${name}\"><h2>How it works</h2><p>Press this part once to open the window, and once more to close it.</p></section>"
