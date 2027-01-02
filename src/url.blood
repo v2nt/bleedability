@@ -152,12 +152,14 @@ priv fn absolute(scheme: str, rest: str) -> str {
     if scheme == "file" { a = if n >= 2 && is_slash(rest.byte(0)) && is_slash(rest.byte(1)) { 2 } else { 0 } }
     let z = a
     while z < n && !is_slash(rest.byte(z)) && rest.byte(z) != '?' && rest.byte(z) != '#' { z += 1 }
+    // `file://C:/x` names a drive, not a host.
+    if scheme == "file" && is_drive(rest[a..z]) { z = a }
     let origin = authority(scheme, rest[a..z])
     if origin.is_empty() { return "" }
     let out = std.bytes.Bytes.new()
     out.push_str(origin)
     let none: Vec<str> = Vec.new()
-    tail(mut out, move none, rest[z..n])
+    tail(mut out, move none, rest[z..n], scheme == "file")
     out.to_str() ?? ""
 }
 
@@ -270,8 +272,13 @@ priv fn join(base: str, scheme: str, r: str) -> str {
     let m = rest.len()
     let a: u64 = 0
     while a < m && is_slash(rest.byte(a)) { a += 1 }
+    let file = scheme == "file"
+    // A file base has a host only after two slashes; after one or three, the path starts.
+    let hostless = file && !(m >= 2 && is_slash(rest.byte(0)) && is_slash(rest.byte(1)))
+    if file { a = if hostless { 0 } else { 2 } }
     let z = a
-    while z < m && !is_slash(rest.byte(z)) && rest.byte(z) != '?' && rest.byte(z) != '#' { z += 1 }
+    while !hostless && z < m && !is_slash(rest.byte(z)) && rest.byte(z) != '?' && rest.byte(z) != '#' { z += 1 }
+    if file && is_drive(rest[a..z]) { z = a }
     let origin = authority(scheme, rest[a..z])
     if origin.is_empty() { return "" }
     let h = z
@@ -283,9 +290,18 @@ priv fn join(base: str, scheme: str, r: str) -> str {
     let segs: Vec<str> = Vec.new()
     let path: view str = rest[z..q]
     if n > 0 && is_slash(r.byte(0)) {
-        tail(mut out, move segs, r)
+        // A path from the root stays on the drive of the base unless it names one.
+        if file {
+            walk(mut segs, path, true)
+            let on_drive = !segs.is_empty() && is_drive(segs[0])
+            let drive: str = if on_drive { segs[0].clone() } else { "" }
+            segs.clear()
+            let named = n >= 3 && is_letter(r.byte(1)) && r.byte(2) == ':' && (n == 3 || is_slash(r.byte(3)) || r.byte(3) == '?' || r.byte(3) == '#')
+            if on_drive && !named { segs.push(drive) }
+        }
+        tail(mut out, move segs, r, file)
     } else if n == 0 || r.byte(0) == '?' || r.byte(0) == '#' {
-        walk(mut segs, path)
+        walk(mut segs, path, file)
         write_path(mut out, segs)
         if n == 0 || r.byte(0) == '#' {
             if q < h {
@@ -295,20 +311,20 @@ priv fn join(base: str, scheme: str, r: str) -> str {
         }
         suffix(mut out, r)
     } else {
-        walk(mut segs, path)
-        let _ = segs.pop() ?? ""
-        tail(mut out, move segs, r)
+        walk(mut segs, path, file)
+        shorten(mut segs, file)
+        tail(mut out, move segs, r, file)
     }
     out.to_str() ?? ""
 }
 
 /// Appends the normalised path of `r` on top of `segs`, then its query and fragment.
-priv fn tail(mut out: std.bytes.Bytes, move segs: Vec<str>, r: str) {
+priv fn tail(mut out: std.bytes.Bytes, move segs: Vec<str>, r: str, file: bool) {
     let n = r.len()
     let p: u64 = 0
     while p < n && r.byte(p) != '?' && r.byte(p) != '#' { p += 1 }
     let stack = segs
-    walk(mut stack, r[0..p])
+    walk(mut stack, r[0..p], file)
     write_path(mut out, stack)
     suffix(mut out, r[p..n])
 }
@@ -335,7 +351,7 @@ priv fn write_path(mut out: std.bytes.Bytes, segs: Vec<str>) {
 }
 
 /// Splits a path on slashes into `segs`, applying dot segments. A leading slash is a separator.
-priv fn walk(mut segs: Vec<str>, path: str) {
+priv fn walk(mut segs: Vec<str>, path: str, file: bool) {
     let n = path.len()
     if n == 0 { return }
     let a: u64 = if is_slash(path.byte(0)) { 1 } else { 0 }
@@ -344,7 +360,7 @@ priv fn walk(mut segs: Vec<str>, path: str) {
         if i == n || is_slash(path.byte(i)) {
             let s: view str = path[a..i]
             let d = dots(s)
-            if d == 2 { let _ = segs.pop() ?? "" }
+            if d == 2 { shorten(mut segs, file) }
             if d == 0 {
                 segs.push(s.to_owned())
             } else if i == n {
@@ -355,6 +371,19 @@ priv fn walk(mut segs: Vec<str>, path: str) {
         i += 1
     }
 }
+
+/// Removes the last segment, but never the drive of a `file:` path.
+priv fn shorten(mut segs: Vec<str>, file: bool) {
+    if file && segs.len() == 1 && is_drive(segs[0]) { return }
+    let _ = segs.pop() ?? ""
+}
+
+/// Whether `s` is a drive letter such as `C:`.
+priv fn is_drive(s: str) -> bool {
+    s.len() == 2 && is_letter(s.byte(0)) && s.byte(1) == ':'
+}
+
+priv fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
 /// 1 for a `.` segment, 2 for `..` (either may be written `%2e`), else 0.
 priv fn dots(s: str) -> u64 {
