@@ -1,10 +1,10 @@
 # Benchmark results
 
-- Date: 2026-12-29
+- Date: 2027-01-02
 - OS: Windows_NT 10.0.26300 x64
 - CPU: 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz, 32 GiB RAM
-- Versions: bleedability 0.1.0, node v26.15.1
-- Binary size: 2427392 bytes
+- Versions: bleedability 0.2.0, node v26.15.1
+- Binary size: 2593280 bytes
 - Work: both sides read the same files with the same base URL and emit plain text only.
 - "First run" is the first invocation in this session (OS file cache not flushed); the other columns are later runs. "Warm in-process" reuses a loaded, JIT-warmed Node process.
 
@@ -12,32 +12,32 @@
 
 | Case | First run ms | Runs | Min ms | Median ms | p95 ms | Max ms |
 |:---|---:|---:|---:|---:|---:|---:|
-| bleedability | 94.08 | 30 | 17.58 | 18.27 | 19.24 | 20.21 |
-| node | 995.58 | 30 | 971.08 | 1009.07 | 1072.41 | 1106.36 |
+| bleedability | 93.81 | 30 | 14.76 | 15.48 | 15.98 | 16.82 |
+| node | 943.27 | 30 | 911.60 | 934.43 | 954.17 | 955.93 |
 
 ## Small articles
 
 | Case | First run ms | Runs | Min ms | Median ms | p95 ms | Max ms |
 |:---|---:|---:|---:|---:|---:|---:|
-| 756 bytes, bleedability, fresh process | 10.54 | 30 | 6.80 | 7.38 | 7.68 | 8.53 |
-| 756 bytes, node, fresh process | 827.03 | 30 | 802.06 | 831.28 | 862.29 | 877.80 |
-| 756 bytes, node, warm in-process | - | 150 | 3.43 | 4.11 | 11.72 | 13.79 |
-| 15360 bytes, bleedability, fresh process | 9.23 | 30 | 8.21 | 9.10 | 9.88 | 10.79 |
-| 15360 bytes, node, fresh process | 874.69 | 30 | 807.31 | 854.22 | 912.29 | 913.43 |
-| 15360 bytes, node, warm in-process | - | 150 | 6.59 | 7.34 | 11.70 | 16.12 |
-| 756 bytes, bleedability, warm --stream | - | 150 | 0.07 | 0.08 | 0.13 | 3.36 |
-| 15360 bytes, bleedability, warm --stream | - | 150 | 0.38 | 0.42 | 0.48 | 0.52 |
+| 756 bytes, bleedability, fresh process | 10.48 | 30 | 6.17 | 6.47 | 6.87 | 6.93 |
+| 756 bytes, node, fresh process | 755.36 | 30 | 726.82 | 752.10 | 771.76 | 782.04 |
+| 756 bytes, node, warm in-process | - | 150 | 2.77 | 2.98 | 9.69 | 11.98 |
+| 15360 bytes, bleedability, fresh process | 8.00 | 30 | 6.27 | 6.67 | 7.03 | 7.33 |
+| 15360 bytes, node, fresh process | 767.62 | 30 | 742.35 | 756.58 | 782.43 | 790.89 |
+| 15360 bytes, node, warm in-process | - | 150 | 5.42 | 6.01 | 9.26 | 11.12 |
+| 756 bytes, bleedability, warm --stream | - | 150 | 0.05 | 0.06 | 0.10 | 0.16 |
+| 15360 bytes, bleedability, warm --stream | - | 150 | 0.26 | 0.28 | 0.37 | 0.50 |
 
 ## Batch of 130 pages, one process
 
 | Case | First run ms | Runs | Min ms | Median ms | p95 ms | Max ms |
 |:---|---:|---:|---:|---:|---:|---:|
-| bleedability | 13354.83 | 5 | 294.30 | 298.34 | 299.40 | 299.40 |
-| node | 10445.09 | 5 | 10152.97 | 10346.51 | 10381.88 | 10381.88 |
+| bleedability | 10335.15 | 5 | 249.97 | 251.76 | 261.91 | 261.91 |
+| node | 9187.64 | 5 | 9129.00 | 10073.62 | 12139.58 | 12139.58 |
 
 ## Peak resident memory
 
 | Case | bleedability KiB | node KiB |
 |:---|---:|---:|
-| One page (wikipedia) | 7684 | 148196 |
-| Batch of 130 pages | 26988 | 1468224 |
+| One page (wikipedia) | 8068 | 148924 |
+| Batch of 130 pages | 27784 | 1462032 |
