@@ -185,6 +185,8 @@ priv fn comment_end(x: bleedability.tokenizer.Lexer, from: u64) -> u64 {
 /// A comment token for the text in `from..to`.
 priv fn remark(x: bleedability.tokenizer.Lexer, from: u64, to: u64) -> bleedability.tokenizer.Token {
     let stop = if to > x.src.len() { x.src.len() } else { to }
+    // An unclosed comment is cut a few bytes short of the end, which may be inside a character.
+    while stop < x.src.len() && (byte(x, stop) & 0xC0) == 0x80 { stop += 1 }
     let said = stop > from && !bleedability.heuristics.is_blank(x.src[from..stop])
     bleedability.tokenizer.Token { kind: 5, closed: said }
 }

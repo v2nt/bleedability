@@ -69,3 +69,13 @@ test "nodes are counted without the tags in scripts, comments and attributes" {
     assert bleedability.tokenizer.count_nodes("<scripts>$fake") == 1001 && bleedability.tokenizer.count_nodes("<s>$fake") == 1001
     assert bleedability.tokenizer.count_nodes("<") == 1 && bleedability.tokenizer.count_nodes("<p") == 1 && bleedability.tokenizer.count_nodes("</") == 1
 }
+
+/// A comment that never closes loses its last bytes, which may end inside a character.
+test "an unclosed comment with non-ASCII text does not trap" {
+    for page in ["<!--é12", "<!-- nav — ", "<!--ab日本", "<!-- 🙂x"] {
+        let x = bleedability.tokenizer.lexer(page)
+        let comment = bleedability.tokenizer.next(mut x, false)
+        assert comment.kind == 5
+        assert bleedability.tokenizer.next(mut x, false).kind == 0
+    }
+}
