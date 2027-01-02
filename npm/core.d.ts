@@ -74,4 +74,7 @@ export class BleedabilityError extends Error {
   code: 'limit' | 'input' | 'memory' | 'trap';
 }
 
-export function createExtractor(module: WebAssembly.Module): Extractor;
+// Not `WebAssembly.Module` by name: TypeScript declares that only with the DOM library or a recent @types/node.
+type WasmModule = typeof globalThis extends { WebAssembly: { Module: new (...args: never[]) => infer M } } ? M : object;
+
+export function createExtractor(module: WasmModule): Extractor;

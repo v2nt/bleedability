@@ -2,10 +2,10 @@
 
 The package page shows `npm/README.md`. Description and keywords are in `npm/package.json`.
 
-To publish, take `bleedability-v0.1.0-npm.tgz` from the GitHub release, check it against `SHA256SUMS.txt`, and run:
+To publish, take `bleedability-v0.2.0-npm.tgz` from the GitHub release, check it against `SHA256SUMS.txt`, and run:
 
 ```sh
-npm publish ./bleedability-v0.1.0-npm.tgz --access public
+npm publish ./bleedability-v0.2.0-npm.tgz --access public
 ```
 
 Check first that the name is still free: `npm view bleedability` should answer 404.

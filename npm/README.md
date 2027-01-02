@@ -2,6 +2,14 @@
 
 Extracts the readable article from an HTML page as Markdown, HTML, text or JSON. It is a port of [Mozilla Readability](https://github.com/mozilla/readability), compiled to WebAssembly. It needs no DOM library and has no dependencies.
 
+The package is not on the npm registry. Install the tarball attached to a [GitHub release](https://github.com/v2nt/bleedability/releases):
+
+```sh
+npm install https://github.com/v2nt/bleedability/releases/download/v0.2.0/bleedability-v0.2.0-npm.tgz
+```
+
+It is an ES module with TypeScript types. From CommonJS, `require('bleedability')` needs Node 20.19, 22.12 or newer; older versions can use `await import('bleedability')`.
+
 ```js
 import { load } from 'bleedability';
 
