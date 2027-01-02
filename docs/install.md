@@ -37,4 +37,6 @@ blood build bleedability.main --lto full -o dist/bleedability
 ./dist/bleedability --version
 ```
 
+The release programs use about 10% fewer CPU cycles than this build. `bash scripts/build.sh dist/bleedability` makes the same kind of program from a profile of the test pages; it also needs Node.js and the `llvm-profdata` of your Clang.
+
 On Windows use `dist/bleedability.exe` for both the build output and the version check. Put the executable in a directory on your PATH to call it as `bleedability` from anywhere.

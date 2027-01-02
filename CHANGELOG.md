@@ -12,13 +12,13 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - Forums, discussions, list pages and pages without `<main>` lose far less of their content.
 - Less time on large hostile pages: 10 MiB of empty `<p>` takes about 1 second instead of 20.
 - Building from source needs Blood 0.0.30.
-<!-- Highlights from the other lanes go here. -->
+- Faster programs: releases are now built from a profile, about 10% fewer CPU cycles on mixed pages.
 
 ### Changed
 - Building needs Blood 0.0.30, and on 64-bit ARM outside Windows Clang 18 (Apple Clang 17) or newer. `package.blood` now declares `ffi: Ffi {}`, which Blood asks for since raw file handles need `std.os.Libc`, so a Blood package that depends on bleedability must set `allow_ffi: true` on it.
-- Release programs are built with full link-time optimisation, which takes about 6% fewer CPU cycles on the 130 test pages (Windows x86_64) for a program 1.5% larger. The output is the same.
+- Release programs are built with full link-time optimisation and a profile of the 130 test pages (`scripts/build.sh`). Link-time optimisation takes about 6% fewer CPU cycles on those pages, and the profile about 10% fewer on 1,497 others (Windows x86_64), for a program about 8% larger. The output is the same. A plain `blood build` still works.
+- `-h` prints the help, like `--help`.
 - Default mode uses less CPU with the same output: about 3% fewer cycles on the test pages, 3% to 9% fewer instructions on documentation, listing and product pages, and about 20% less time on a page made of empty `<p>` elements.
-<!-- "Changed" lines from the other lanes go here. -->
 
 ### Fixed
 
@@ -49,7 +49,12 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - A block of several texts that appears twice, such as a telephone and a desktop copy, is kept once. Code, formulas, tables and quotations are left alone.
 - Small `d-none` elements count as hidden, so Stack Exchange pages no longer print `$\begingroup$` and stray dates.
 
+- Short blocks whose class or id names a part of the page's frame are dropped: menus, navigation, legal notes, action bars, badges and author boxes.
+- The dishes of a restaurant's menu are kept when their blocks are named "menu".
+
 #### Metadata, links and formats
+- A date, a number, a copyright line or a bare "Written by" is no longer reported as the byline, and a date after the writer's name is cut.
+- The lines of a label in an SVG drawing no longer run together in Markdown and text.
 - The publication date is also read from `itemprop="datePublished"`, Dublin Core tags or the only `<time>` beside the title, and from JSON-LD with a line break inside a string.
 - A sentence about the author is no longer taken as the byline and removed from the text, and Stack Exchange badge counts stay out of the byline.
 - A `<base href>` inside the article sets the address of relative links, and one inside `<noscript>` no longer counts. `--compat` follows Readability.
@@ -61,7 +66,6 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - A page without any text is given up at once: 10 MiB of empty `<p>` takes about 1 second instead of 20.
 - A short page is not retried once an attempt has returned all of it: 10 MiB of one-word `<p>` takes about 4 seconds, not 12, and a third less memory.
 - Several checks made on every element no longer copy its classes, style or text.
-<!-- "Fixed" lines from the other lanes go here. -->
 
 ### Development
 - CI retries its downloads after any connection failure and also tests the npm package on Node 26. The release workflow checks that the tag matches every place the version is written.
