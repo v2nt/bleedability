@@ -762,7 +762,7 @@ priv fn stage(folder: str, text: str, durable: bool) -> (str, str) needs { std.s
     loop (i: u64 = 0) {
         // Not named after the output, whose own name may already be as long as is allowed.
         let name = ".bleedability-$pid-$seed-$i.tmp"
-        let temp = if folder.is_empty() { name } else { std.path.join(folder, name) }
+        let temp = if folder.is_empty() { name } else { under(folder, name) }
         let made = try create(temp, text, durable)
         match made {
             .Ok(id) => return (temp, id.clone()),
@@ -1144,7 +1144,17 @@ priv struct Pending {
 }
 
 priv fn under(root: str, rel: str) -> str {
-    if rel.is_empty() { root.clone() } else { std.path.join(root, rel) }
+    if rel.is_empty() { return root.clone() }
+    if std.os.windows() {
+        // `C:` is the current folder of that drive; a separator would name its root instead.
+        if root.len() == 2 && root.byte(1) == 58 { return "$root$rel" }
+        // A `\\\\?\\` path is taken literally, so only `\\` separates names there.
+        if root.starts_with("\\\\?\\") {
+            let tail = rel.replace("/", "\\")
+            return if root.ends_with("\\") { "$root$tail" } else { "$root\\$tail" }
+        }
+    }
+    std.path.join(root, rel)
 }
 
 /// `path` with symbolic links followed, or unchanged when it cannot be resolved.
@@ -1459,8 +1469,8 @@ priv fn enter(root: str, mut held: Vec<Step>, folder: str) -> str needs { std.os
         let to = from
         while to < folder.len() && folder.byte(to) != 47 { to += 1 }
         let name = folder[from..to].clone()
-        let at = std.path.join(held[last].at, name)
-        let path = std.path.join(held[last].path, name)
+        let at = under(held[last].at, name)
+        let path = under(held[last].path, name)
         // Fails when the folder exists, which `hold` looks at.
         let _ = try std.sys.Fs.create_dir(at)
         let problem = hold(mut held, folder[0..to].clone(), path, at)
@@ -1502,7 +1512,7 @@ priv fn hold(mut held: Vec<Step>, rel: str, path: str, at: str) -> str needs { s
         close_after_failure(std.os.from_raw(raw), path)
     }
     let (pid, seed) = std.sys.Fs.temp_seed("bleedability-guard")
-    let guard = std.path.join(at, ".bleedability-$pid-$seed-guard.tmp")
+    let guard = under(at, ".bleedability-$pid-$seed-guard.tmp")
     let made = try std.sys.Fs.open(guard, .CreateNew)
     let .Ok(file) = move made else {
         return "cannot write to the folder $path"
@@ -1572,7 +1582,7 @@ priv fn put(c: Config, mut held: Vec<Step>, rel: str, text: str, sources: Set<st
         return "cannot write $shown: $problem"
     }
     let folder = held[held.len() - 1].at.clone()
-    let target = std.path.join(folder, rel[cut..rel.len()].clone())
+    let target = under(folder, rel[cut..rel.len()].clone())
     let found = try std.sys.Fs.stat(target)
     let fresh = true
     if found is .Ok(st) {
@@ -1886,15 +1896,12 @@ priv fn is_below_file(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// `path` relative to `out` when it is spelled below it, or "": the folders above are compared by inode,
-/// so another case, an absolute spelling or backslashes on Windows name the same place.
+/// so another case or an absolute spelling names the same place.
 priv fn below_out(out: str, path: str) -> str needs { std.sys.Fs } {
-    let windows = std.os.windows()
-    let whole = std.path.normalize(if windows { path.replace("\\", "/") } else { path.clone() })
+    if std.os.windows() { return below_out_windows(out, path) }
+    let whole = std.path.normalize(path)
     let want = identity(out)
-    if want.is_empty() {
-        let top = "${std.path.normalize(out)}/"
-        return if whole.starts_with(top) { whole[top.len()..whole.len()].clone() } else { "" }
-    }
+    if want.is_empty() { return below_spelled(out, whole) }
     let at = whole.clone()
     let rel = ""
     // The highest match wins, so that every folder below --out is still checked for links.
@@ -1903,8 +1910,6 @@ priv fn below_out(out: str, path: str) -> str needs { std.sys.Fs } {
         if at == "." || at == ".." || at.ends_with("/..") { break rel }
         let up = try std.path.parent(at)
         let next = if up is .Ok(p) && !p.is_empty() { p.clone() } else if at.starts_with("/") { "/" } else { "." }
-        // `C:` alone is the current folder of that drive, not its root.
-        if windows && next.ends_with(":") { next = "$next/" }
         if next != "." && next.len() >= at.len() { break rel }
         if identity(next) == want {
             let start: u64 = if next == "." { 0 } else { next.len() }
@@ -1913,6 +1918,78 @@ priv fn below_out(out: str, path: str) -> str needs { std.sys.Fs } {
         }
         at = next
     }
+}
+
+/// `below_out` where inodes are absent: by spelling alone.
+priv fn below_spelled(out: str, whole: str) -> str {
+    let top = "${std.path.normalize(out)}/"
+    if whole.starts_with(top) { whole[top.len()..whole.len()].clone() } else { "" }
+}
+
+/// `below_out` for Windows. `std.path` knows neither `\\server\share` nor `\\?\` and `C:`, so the root is
+/// kept as it was spelled and only what follows it is split. Windows resolves `..` by spelling.
+priv fn below_out_windows(out: str, path: str) -> str needs { std.sys.Fs } {
+    let flat = path.replace("\\", "/")
+    let want = identity(out)
+    if want.is_empty() { return below_spelled(out.replace("\\", "/"), std.path.normalize(flat)) }
+    let end = root_end(flat)
+    let root = path[0..end].clone()
+    // `C:` alone is the current folder of that drive, and names are joined to it without a separator.
+    let current = end == 2 && flat.byte(1) == 58
+    let rooted = end > 0 && !current
+    let parts: Vec<str> = []
+    for part in flat[end..flat.len()].clone().split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part != ".." {
+            parts.push(part.clone())
+        } else if !parts.is_empty() && parts[parts.len() - 1] != ".." {
+            let _ = try parts.pop()
+        } else if !rooted {
+            parts.push("..")
+        }
+    }
+    // A `\\?\` path is taken literally, so `/` does not separate names there.
+    let slash = if path.starts_with("\\\\?\\") { "\\" } else { "/" }
+    let at = root.clone()
+    if rooted && !flat[0..end].clone().ends_with("/") { at.push(slash) }
+    // A `..` left over is at the front, and the folder above it is not below --out.
+    let up: u64 = 0
+    while up < parts.len() && parts[up] == ".." { up += 1 }
+    // The highest folder that is --out wins, so that every folder below it is still checked for links.
+    let from = parts.len()
+    for i in 0..parts.len() {
+        let here = if i > 0 || rooted { at.clone() } else if current { "$root." } else { "." }
+        if i >= up && identity(here) == want {
+            from = i
+            break
+        }
+        if i > 0 { at.push(slash) }
+        at.push(parts[i])
+    }
+    let rel = ""
+    for i in from..parts.len() {
+        if !rel.is_empty() { rel.push("/") }
+        rel.push(parts[i])
+    }
+    rel
+}
+
+/// How much of a Windows path, written with `/`, names its root: `//server/share`, `//?/C:`,
+/// `//?/UNC/server/share`, `C:/`, `C:` or `/`.
+priv fn root_end(flat: str) -> u64 {
+    if flat.starts_with("//") {
+        let names: u64 = if folded(flat).starts_with("//?/unc/") || folded(flat).starts_with("//./unc/") { 4 } else { 2 }
+        let i: u64 = 2
+        for n in 0..names {
+            if n > 0 && i < flat.len() { i += 1 }
+            while i < flat.len() && flat.byte(i) != 47 { i += 1 }
+        }
+        return i
+    }
+    if flat.len() >= 2 && flat.byte(1) == 58 {
+        return if flat.len() > 2 && flat.byte(2) == 47 { 3 } else { 2 }
+    }
+    if flat.starts_with("/") { 1 } else { 0 }
 }
 
 /// Why the manifest could not be written after the pages, as far as that shows before them, or nothing.
