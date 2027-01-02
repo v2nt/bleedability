@@ -50,6 +50,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - Small `d-none` elements count as hidden, so Stack Exchange pages no longer print `$\begingroup$` and stray dates.
 
 - Short blocks whose class or id names a part of the page's frame are dropped: menus, navigation, legal notes, action bars, badges and author boxes. A headed section with a sentence of its own and no controls stays, as in a manual's part about its buttons.
+- Manuals keep their sections about sidebars, pagination, comments and the like. Documentation tools name a section after its heading, and such an id no longer counts as the name of page furniture when two neighbours are named the same way. The Linux kernel's guide to patches had lost "Respond to review comments".
 - The dishes of a restaurant's menu are kept when their blocks are named "menu".
 
 #### Metadata, links and formats

@@ -982,7 +982,7 @@ priv fn in_modal(d: bleedability.types.Doc, n: u32) -> bool {
 }
 
 priv fn label_of(d: bleedability.types.Doc, n: u32) -> str {
-    bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.arena.attr(d, n, "id")}")
+    bleedability.heuristics.lower("${bleedability.arena.attr(d, n, "class")} ${bleedability.heuristics.telling_id(d, n)}")
 }
 
 /// A sibling after `n` carries real text, so `n` introduces content.
@@ -1924,7 +1924,7 @@ priv fn clean_share(mut d: bleedability.types.Doc, top: u32) {
             continue
         }
         let class: view str = if d.tune.compat { bleedability.heuristics.class_name(d, n) } else { bleedability.arena.attr(d, n, "class") }
-        if bleedability.heuristics.is_share("${class} ${bleedability.arena.attr(d, n, "id")}") && text_shorter_than(d, n, 500) {
+        if bleedability.heuristics.is_share("${class} ${bleedability.heuristics.telling_id(d, n)}") && text_shorter_than(d, n, 500) {
             let next = bleedability.arena.next_skip(d, top, n)
             bleedability.arena.detach(mut d, n)
             n = next

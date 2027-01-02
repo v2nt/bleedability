@@ -366,13 +366,19 @@ pub fn class_name(d: bleedability.types.Doc, n: u32) -> view str {
     bleedability.arena.attr(d, n, "class")
 }
 
+/// The id of `n`, or nothing when it only repeats the heading of the section `n`.
+pub fn telling_id(d: bleedability.types.Doc, n: u32) -> view str {
+    if !d.titled.is_empty() && (d.titled.get_cloned(n.to_u64()) ?? false) { return "" }
+    bleedability.arena.attr(d, n, "id")
+}
+
 /// Readability _getClassWeight; 0 when `weight_classes` is off.
 pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Flags) -> f64 {
     if !f.weight_classes { return 0.0 }
     let cls: view str = bleedability.arena.attr(d, n, "class")
     let cw = if d.tune.compat { name_weight(cls) } else { name_weight(whole_words(scrub_class(cls))) }
     if d.tune.compat { return cw + name_weight(bleedability.arena.attr(d, n, "id")) }
-    cw + name_weight(whole_words(bleedability.arena.attr(d, n, "id").to_owned()))
+    cw + name_weight(whole_words(telling_id(d, n).to_owned()))
 }
 
 /// A running UTF-16 length of `_getInnerText`: `total` so far and whether white space is pending.
