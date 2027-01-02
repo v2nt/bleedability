@@ -373,6 +373,16 @@ try {
     r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", `esc/out/reports/${name}`);
     check(`manifest ${name} behind a link inside --out is refused`, r.status === status && outside() === "survey.mdsentinel", r.status + r.stderr);
   }
+  const spellings = [["absolute", at_tmp("esc/out/reports/m.json")]];
+  if (process.platform === "win32") spellings.push(["with backslashes", "esc\\out\\reports\\m.json"]);
+  if (fs.existsSync(at_tmp("ESC/OUT"))) spellings.push(["in another case", "ESC/OUT/reports/m.json"]);
+  for (const [how, spelled] of spellings) {
+    r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", spelled);
+    check(`manifest spelled ${how} is refused behind a link inside --out`, r.status === 1 && !exists("esc/archive/m.json") && r.stderr.includes("link or junction"), r.status + r.stderr);
+    fs.rmSync(at_tmp("esc/archive/m.json"), { force: true });
+  }
+  r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", at_tmp("esc/out/new/m.json"));
+  check("manifest spelled absolute gets its missing folder below --out", exists("esc/out/new/m.json"), r.status + r.stderr);
   fs.mkdirSync(at_tmp("esc/real"));
   fs.symlinkSync(at_tmp("esc/real"), at_tmp("esc/named"), kind);
   r = run("--dir", "esc/in", "--out", "esc/named", "--manifest", "esc/named/run.json");

@@ -1853,10 +1853,8 @@ priv fn batch(c: Config) -> u8 needs { std.os.Libc, std.tasks.Tasks, std.sys.Fs,
             }
         }
         // Below --out, the manifest gets the same protection as a page.
-        let top = "${std.path.normalize(c.out)}/"
-        let whole = std.path.normalize(c.manifest)
-        let below = whole.starts_with(top)
-        let problem = if below { put(c, mut held, whole[top.len()..whole.len()].clone(), manifest(report), sources, mut outputs) } else { save(c.manifest, manifest(report), c.no_clobber) }
+        let rel = below_out(c.out, c.manifest)
+        let problem = if !rel.is_empty() { put(c, mut held, rel, manifest(report), sources, mut outputs) } else { save(c.manifest, manifest(report), c.no_clobber) }
         if !problem.is_empty() {
             complain(problem)
             status = 1
@@ -1887,6 +1885,36 @@ priv fn is_below_file(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
+/// `path` relative to `out` when it is spelled below it, or "": the folders above are compared by inode,
+/// so another case, an absolute spelling or backslashes on Windows name the same place.
+priv fn below_out(out: str, path: str) -> str needs { std.sys.Fs } {
+    let windows = std.os.windows()
+    let whole = std.path.normalize(if windows { path.replace("\\", "/") } else { path.clone() })
+    let want = identity(out)
+    if want.is_empty() {
+        let top = "${std.path.normalize(out)}/"
+        return if whole.starts_with(top) { whole[top.len()..whole.len()].clone() } else { "" }
+    }
+    let at = whole.clone()
+    let rel = ""
+    // The highest match wins, so that every folder below --out is still checked for links.
+    loop {
+        // The folder above `..` is not the one its spelling suggests.
+        if at == "." || at == ".." || at.ends_with("/..") { break rel }
+        let up = try std.path.parent(at)
+        let next = if up is .Ok(p) && !p.is_empty() { p.clone() } else if at.starts_with("/") { "/" } else { "." }
+        // `C:` alone is the current folder of that drive, not its root.
+        if windows && next.ends_with(":") { next = "$next/" }
+        if next != "." && next.len() >= at.len() { break rel }
+        if identity(next) == want {
+            let start: u64 = if next == "." { 0 } else { next.len() }
+            if start < whole.len() && whole.byte(start) == 47 { start += 1 }
+            rel = whole[start..whole.len()].clone()
+        }
+        at = next
+    }
+}
+
 /// Why the manifest could not be written after the pages, as far as that shows before them, or nothing.
 priv fn manifest_refusal(c: Config) -> str needs { std.sys.Fs, std.sys.Stdio } {
     let found = try std.sys.Fs.stat(real(c.manifest))
@@ -1895,8 +1923,7 @@ priv fn manifest_refusal(c: Config) -> str needs { std.sys.Fs, std.sys.Stdio } {
     }
     if is_below_file(c.manifest) { return "cannot write ${c.manifest}: a file stands where its folder should be" }
     // Below --out, missing folders are made and the rules for a page apply.
-    let out = std.path.normalize(c.out)
-    if std.path.normalize(c.manifest).starts_with("$out/") { return "" }
+    if !below_out(c.out, c.manifest).is_empty() { return "" }
     if found is .Ok(_) { return refusal(c.manifest, c.no_clobber) }
     // --out exists by now, and with it every folder above it.
     let whole = std.path.normalize(real(c.manifest))
