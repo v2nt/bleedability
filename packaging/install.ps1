@@ -1,5 +1,5 @@
 # Installs bleedability on Windows (x86_64). Works in Windows PowerShell 5.1 and PowerShell 7.
-#   .\install.ps1 [-Version 0.1.0] [-InstallDir DIR] [-AddToPath]
+#   .\install.ps1 [-Version 0.2.0] [-InstallDir DIR] [-AddToPath]
 # -BaseUrl names a folder with the release files, for a mirror or a test.
 # The archive is unpacked only if its SHA-256 equals the one in the release's SHA256SUMS.txt.
 param(
