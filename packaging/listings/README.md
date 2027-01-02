@@ -1,6 +1,6 @@
 # Listing texts
 
-Texts for the owner to send after v0.1.0 has been released. Nothing here has been sent.
+Texts for the owner to send after a release. Nothing here has been sent.
 
 | File | For |
 |---|---|
