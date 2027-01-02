@@ -13,6 +13,7 @@ Notable changes to bleedability. Versions follow semantic versioning; while pre-
 - Less time on large hostile pages: 10 MiB of empty `<p>` takes about 1 second instead of 20.
 - Building from source needs Blood 0.0.30.
 - Faster programs: releases are now built from a profile, about 10% fewer CPU cycles on mixed pages.
+- `--dir` needs about a tenth less committed memory: the largest pages of a batch are no longer all converted at once.
 
 ### Changed
 - Building needs Blood 0.0.30, and on 64-bit ARM outside Windows Clang 18 (Apple Clang 17) or newer. `package.blood` now declares `ffi: Ffi {}`, which Blood asks for since raw file handles need `std.os.Libc`, so a Blood package that depends on bleedability must set `allow_ffi: true` on it.
