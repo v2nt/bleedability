@@ -73,6 +73,10 @@ try {
     const spaced = spawnSync(bin, ["--stream"], { input: `${linked.length}   https://a.b/c/\n${linked}`, encoding: "utf8", timeout: 60000 });
     check("--stream takes more than one space before the URL", spaced.stdout.includes("https://a.b/x"), spaced.stdout + spaced.stderr);
     check("--stream reports a cut request", spawnSync(bin, ["--stream"], { input: "9\nabc", timeout: 60000 }).status === 1);
+    // Five bytes, the fewest the format sniff reads, once ran past their end.
+    const icon = Buffer.from([0, 0, 1, 0, 0]);
+    const short = spawnSync(bin, ["--stream"], { input: Buffer.concat([Buffer.from("5\n"), icon, Buffer.from("3\nabc")]), encoding: "utf8", timeout: 60000 });
+    check("--stream goes on after a five byte icon header", short.status === 0 && (short.stdout.match(/^(ok|error) \d+$/gm) ?? []).length === 2, short.status + short.stdout + short.stderr);
   }
 
   put("in/a.html", page());
