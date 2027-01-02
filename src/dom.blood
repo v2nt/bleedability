@@ -1500,8 +1500,9 @@ pub fn parse_bounded(src: str, max_nodes: u64, max_elements: u64, shadow: bool) 
     // Script text can look like millions of tags, so a large arena is reserved in steps, as the page shows real nodes.
     // A limit stops the page before it needs more than `most`.
     let most = std.u64.MAX
-    if max_nodes != 0 { most = max_nodes + 64 }
-    if max_elements != 0 { most = std.num.min(most, max_elements * 2 + 64) }
+    // A limit near the largest u64 stands for none, so the margin must not overflow.
+    if max_nodes != 0 { most = std.num.min(max_nodes, std.u64.MAX - 64) + 64 }
+    if max_elements != 0 { most = std.num.min(most, std.num.min(max_elements, (std.u64.MAX - 64) / 2) * 2 + 64) }
     let room = if nodes > 131072 { 8256 } else { std.u64.MAX }
     p.d.nodes.reserve(std.num.min(nodes, room))
     let frames = max_elements != 0 && bleedability.heuristics.lower(src).contains("<frameset")
