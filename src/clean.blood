@@ -957,6 +957,9 @@ priv const NOT_PROSE: str = "-ad-|hidden|banner|combx|comment|com-|contact|foot|
 priv const FURNITURE_NAMES: str = "flyout|popup|pagination|toolbar|signature|advert|paywall|breadcrumb|userextras|message-attribution-opposite|message-usertitle|message-userbanner|message-lastedit|bottom-notice|guestteaser|topicpostarea|listingsignupbar|ctopicoverview"
 /// Names of a box about the writer, which stands beside the story.
 priv const BIO_NAMES: str = "author-bio|author_bio|authorbio|author-box|author_box|authorbox|about-author|about-the-author"
+/// Whole words of a class or id that name a part of the page's frame, not of the story. Read between spaces, with
+/// `-` and `_` as spaces, so that "nav" is not found in "navy".
+priv const FRAME_WORDS: str = " menu | nav | navigation | sidebar | legal | disclaimer | actions | buttons | toolbar | feedback | modal | newsletter | byline | latest | badge | stars | saboxplugin | abh "
 /// Cap on the small-block and id-list searches, keeping them linear on hostile input.
 priv const SMALL: u64 = 64
 
@@ -1387,6 +1390,15 @@ pub fn is_named_furniture(d: bleedability.types.Doc, n: u32) -> bool {
     class.contains("author") || bleedability.heuristics.has_any(class, FURNITURE_NAMES)
 }
 
+/// Brackets hold the values of utility classes, as in "top-[var(--nav-height)]", and a price among the "actions" of
+/// a card is what the page says about the goods. A paragraph marked "author" may be a sentence about the writer or the
+/// date of a post, and a forum names the box of each post so.
+priv fn names_frame(d: bleedability.types.Doc, label: str, tag: view str) -> bool {
+    if label.contains("[") || label.contains("price") { return false }
+    let words = " ${without_sidebar(label).replace("-", " ").replace("_", " ")} "
+    bleedability.heuristics.has_any(words, FRAME_WORDS) || (!d.forum && tag != "p" && words.contains(" author "))
+}
+
 /// A short block whose class or id names a control or notice of the page, not of the story.
 priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
     for n in elements(d, article, "|div|section|aside|ul|ol|p|nav|form|") {
@@ -1397,8 +1409,12 @@ priv fn drop_named_furniture(mut d: bleedability.types.Doc, article: u32) {
             bleedability.arena.detach(mut d, n)
             continue
         }
-        if !bleedability.heuristics.has_any(label, FURNITURE_NAMES) { continue }
-        if text_shorter_than(d, n, 400) && !bleedability.heuristics.has_ancestor(d, n, "table", 0) { bleedability.arena.detach(mut d, n) }
+        if bleedability.heuristics.has_any(label, FURNITURE_NAMES) && text_shorter_than(d, n, 400) && !bleedability.heuristics.has_ancestor(d, n, "table", 0) {
+            bleedability.arena.detach(mut d, n)
+            continue
+        }
+        if label.len() < 4 || !text_shorter_than(d, n, 700) || !names_frame(d, label, bleedability.arena.tag_of(d, n)) { continue }
+        if !is_most_of(d, article, n, 1000000) && !bleedability.heuristics.has_ancestor(d, n, "table", 0) { bleedability.arena.detach(mut d, n) }
     }
 }
 

@@ -918,3 +918,14 @@ test "compat: an empty image address is not filled from another attribute" {
     let text = "<p>Plenty of plain words, with commas, to make an article of this page for the scorer.</p>".repeat(8)
     assert bleedability.extract.extract("<html><body><article>$text$image$text</article></body></html>", o).content.contains(" src=\"/a.jpg\"")
 }
+
+test "a short block named as a part of the frame is dropped, by whole words only" {
+    let keep = "<div class=\"navy-note\">NAVY</div><div class=\"top-[var(--nav-height)]\">UTIL</div><div class=\"card-actions price\">COST</div>"
+    let drop = "<div class=\"article-actions\">PRINT</div><div class=\"legal\">TERMS</div><div class=\"saboxplugin-wrap\">WRITER</div><p class=\"author\">DATELINE</p>"
+    let content = whole("$keep$drop", false)
+    for word in ["NAVY", "UTIL", "COST"] { assert content.contains(word) }
+    for word in ["PRINT", "TERMS", "WRITER"] { assert !content.contains(word) }
+    // A forum names the writer of each post this way, above the date.
+    assert content.contains("DATELINE")
+    assert whole(drop, true).contains("PRINT")
+}
