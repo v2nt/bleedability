@@ -1167,7 +1167,7 @@ priv fn step(mut p: P, mut t: bleedability.tokenizer.Token) -> bool {
         },
         .InBody => {
             if k == 1 {
-                let s = if t.data.contains("\0") { t.data.replace("\0", "") } else { std.mem.take(mut t.data) }
+                let s = if bleedability.tokenizer.has_byte(t.data, 0) { t.data.replace("\0", "") } else { std.mem.take(mut t.data) }
                 if !s.is_empty() {
                     if p.frames_ok && space_prefix(s) < s.len() { p.frames_ok = false }
                     reconstruct(mut p)

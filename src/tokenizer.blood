@@ -38,6 +38,11 @@ priv fn byte(x: bleedability.tokenizer.Lexer, i: u64) -> u8 {
 }
 
 priv fn at(x: bleedability.tokenizer.Lexer, i: u64) -> u8 { if i < x.src.len() { byte(x, i) } else { 0 } }
+/// Whether `s` holds the byte `c`; much faster than `contains` with a one-character string.
+pub fn has_byte(s: str, c: u8) -> bool {
+    std.bytes.find_byte(s, 0, s.len(), c) < s.len()
+}
+
 
 priv fn find(x: bleedability.tokenizer.Lexer, from: u64, c: u8) -> u64 {
     if from >= x.src.len() { return x.src.len() }
@@ -63,8 +68,8 @@ priv fn lower(x: bleedability.tokenizer.Lexer, a: u64, z: u64) -> str {
 
 priv fn value(x: bleedability.tokenizer.Lexer, a: u64, z: u64) -> str {
     let s = x.src[a..z].clone()
-    let t = if s.contains("\0") { s.replace("\0", "\u{FFFD}") } else { s }
-    if t.contains("&") { html.decode_entities_in(t, .Attribute) } else { t }
+    let t = if has_byte(s, 0) { s.replace("\0", "\u{FFFD}") } else { s }
+    if has_byte(t, 38) { html.decode_entities_in(t, .Attribute) } else { t }
 }
 
 /// Is `<` at i the start of markup?
@@ -195,7 +200,7 @@ pub fn next(mut x: bleedability.tokenizer.Lexer, foreign: bool) -> bleedability.
             while e < n && !markup(x, e) { e = find(x, e + 1, 60) }
             x.pos = e
             let s = x.src[p..e].clone()
-            let t = if s.contains("&") { html.decode_entities_in(s, .Data) } else { s }
+            let t = if has_byte(s, 38) { html.decode_entities_in(s, .Data) } else { s }
             return bleedability.tokenizer.Token { kind: 1, data: t }
         }
         let c = byte(x, p + 1)
@@ -262,8 +267,8 @@ pub fn raw_text(mut x: bleedability.tokenizer.Lexer, name: str, decode: bool) ->
     }
     x.pos = e
     let s = x.src[p..e].clone()
-    let t = if s.contains("\0") { s.replace("\0", "\u{FFFD}") } else { s }
-    if decode && t.contains("&") { html.decode_entities_in(t, .Data) } else { t }
+    let t = if has_byte(s, 0) { s.replace("\0", "\u{FFFD}") } else { s }
+    if decode && has_byte(t, 38) { html.decode_entities_in(t, .Data) } else { t }
 }
 
 /// Skips an `<iframe>` that its `<noscript>` ends, as in `<noscript><iframe src="…" /></noscript>`. To a browser that
