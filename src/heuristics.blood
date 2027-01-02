@@ -378,7 +378,9 @@ pub fn class_weight(d: bleedability.types.Doc, n: u32, f: bleedability.types.Fla
     let cls: view str = bleedability.arena.attr(d, n, "class")
     let cw = if d.tune.compat { name_weight(cls) } else { name_weight(whole_words(scrub_class(cls))) }
     if d.tune.compat { return cw + name_weight(bleedability.arena.attr(d, n, "id")) }
-    cw + name_weight(whole_words(telling_id(d, n).to_owned()))
+    let iw = name_weight(whole_words(bleedability.arena.attr(d, n, "id").to_owned()))
+    // A heading may still speak for its section, only not against it.
+    if iw < 0.0 && telling_id(d, n).is_empty() { cw } else { cw + iw }
 }
 
 /// A running UTF-16 length of `_getInnerText`: `total` so far and whether white space is pending.
