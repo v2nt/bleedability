@@ -373,6 +373,68 @@ try {
     r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", `esc/out/reports/${name}`);
     check(`manifest ${name} behind a link inside --out is refused`, r.status === status && outside() === "survey.mdsentinel", r.status + r.stderr);
   }
+  const spellings = [["absolute", at_tmp("esc/out/reports/m.json")]];
+  if (process.platform === "win32") spellings.push(["with backslashes", "esc\\out\\reports\\m.json"]);
+  if (fs.existsSync(at_tmp("ESC/OUT"))) spellings.push(["in another case", "ESC/OUT/reports/m.json"]);
+  for (const [how, spelled] of spellings) {
+    r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", spelled);
+    check(`manifest spelled ${how} is refused behind a link inside --out`, r.status === 1 && !exists("esc/archive/m.json") && r.stderr.includes("link or junction"), r.status + r.stderr);
+    fs.rmSync(at_tmp("esc/archive/m.json"), { force: true });
+  }
+  r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", at_tmp("esc/out/new/m.json"));
+  check("manifest spelled absolute gets its missing folder below --out", exists("esc/out/new/m.json"), r.status + r.stderr);
+  // Windows names one folder in many ways: drive-relative, as a share, or behind a device prefix.
+  if (process.platform === "win32") {
+    const full = at_tmp("esc/out");
+    const drive = full.slice(0, 2);
+    const rest = full.slice(2);
+    const share = `localhost\\${drive[0].toLowerCase()}$${rest}`;
+    const forms = [["a drive path", full], ["a \\\\?\\ path", `\\\\?\\${full}`], ["a //?/ path", `//?/${full.replaceAll("\\", "/")}`], ["a \\\\.\\ path", `\\\\.\\${full}`]];
+    if (fs.existsSync(`\\\\${share}`)) {
+      forms.push(["a share", `\\\\${share}`], ["a share by address", `\\\\${share.replace("localhost", "127.0.0.1")}`], ["a share with slashes", `//${share.replaceAll("\\", "/")}`], ["a \\\\?\\UNC\\ path", `\\\\?\\UNC\\${share}`]);
+    } else skip("manifest spelled as a share", "the administrative share cannot be read");
+    const planted = () => exists("esc/archive/m.json");
+    const behind = (what, args, cwd = tmp) => {
+      const r = spawnSync(bin, args, { cwd, encoding: "utf8", timeout: 60000 });
+      // The pages in the linked folder are refused too, so look for the manifest by name.
+      check(`manifest is refused behind a link inside --out: ${what}`, r.status === 1 && !planted() && /m\.json: [^\n]*link or junction/.test(r.stderr), r.status + r.stderr);
+      fs.rmSync(at_tmp("esc/archive/m.json"), { force: true });
+    };
+    const source = at_tmp("esc/in");
+    put("esc/plain/a.html", page());
+    for (const [how, out] of forms) {
+      const sep = out.startsWith("//") ? "/" : "\\";
+      const below = (...parts) => [out, ...parts].join(sep);
+      behind(`--manifest as ${how}`, ["--dir", source, "--out", full, "--manifest", below("reports", "m.json")]);
+      behind(`--out and --manifest as ${how}`, ["--dir", source, "--out", out, "--manifest", below("reports", "m.json")]);
+      behind(`--out as ${how}`, ["--dir", source, "--out", out, "--manifest", `${full}\\reports\\m.json`]);
+      let r = run("--dir", source, "--out", full, "--manifest", below(`new ${forms.findIndex(f => f[0] === how)}`, "m.json"));
+      check(`manifest as ${how} gets its missing folder below --out`, exists(`esc/out/new ${forms.findIndex(f => f[0] === how)}/m.json`), r.status + r.stderr);
+      fs.rmSync(at_tmp("esc/out/plain.md"), { force: true });
+      r = run("--dir", source, "--out", out, "--manifest", below("m.json"));
+      check(`--out and --manifest as ${how} are written`, r.status === 1 && exists("esc/out/plain.md") && exists("esc/out/m.json"), r.status + r.stderr);
+      fs.rmSync(at_tmp("esc/out/m.json"), { force: true });
+      r = run("--dir", source, "--out", full, "--manifest", `${out.slice(0, -"\\out".length)}${sep}outside.json`);
+      check(`manifest as ${how} outside --out is written as before`, exists("esc/outside.json") || out.startsWith("\\\\") || out.startsWith("//"), r.status + r.stderr);
+      fs.rmSync(at_tmp("esc/outside.json"), { force: true });
+    }
+    // Names that end in a dot or a space are taken literally, and refused for one reason or another.
+    for (const spelled of ["esc\\out\\x\\..\\reports/m.json", "esc\\out.\\reports\\m.json", "esc\\out \\reports\\m.json", "esc\\out\\reports.\\m.json", "esc\\out\\reports \\m.json"]) {
+      const r = run("--dir", "esc/in", "--out", "esc/out", "--manifest", spelled);
+      check(`manifest ${spelled} is refused`, r.status === 1 && !planted(), r.status + r.stderr);
+    }
+    for (const spelled of ["esc\\out\\.\\reports\\m.json", `${drive}esc\\out\\reports\\m.json`, `${rest}\\reports\\m.json`]) {
+      behind(`--manifest ${spelled}`, ["--dir", "esc/in", "--out", "esc/out", "--manifest", spelled]);
+    }
+    behind("drive-relative, from inside --out", ["--dir", source, "--out", ".", "--manifest", `${drive}reports\\m.json`], full);
+    for (const [out, manifest] of [[".", `${drive}m.json`], [`${drive}.`, `${drive}m.json`], [drive, "m.json"], [".", `${drive}.\\m.json`], [".", `${drive}new\\m.json`], [full, `${drive}m.json`]]) {
+      fs.rmSync(at_tmp("esc/out/m.json"), { force: true });
+      const r = spawnSync(bin, ["--dir", at_tmp("esc/plain"), "--out", out, "--manifest", manifest], { cwd: full, encoding: "utf8", timeout: 60000 });
+      const made = manifest.includes("new") ? "esc/out/new/m.json" : "esc/out/m.json";
+      check(`--out ${out} --manifest ${manifest} is written`, r.status === 0 && exists(made) && exists("esc/out/a.md"), r.status + r.stderr);
+      fs.rmSync(at_tmp("esc/out/a.md"), { force: true });
+    }
+  }
   fs.mkdirSync(at_tmp("esc/real"));
   fs.symlinkSync(at_tmp("esc/real"), at_tmp("esc/named"), kind);
   r = run("--dir", "esc/in", "--out", "esc/named", "--manifest", "esc/named/run.json");
