@@ -52,14 +52,14 @@ The time for the small page varies: earlier runs with Node 24 gave 1.5 and 3.0 m
 
 ## Release
 
-On a push of a `v*` tag, `release.yml` checks that the version matches `package.blood`, then calls `ci.yml`. The Linux jobs install Clang 18 from the LLVM package repository for Ubuntu 22.04. Once the checks pass, the workflow creates the GitHub release with the following files.
+On a push of a `v*` tag, `release.yml` checks that the tag matches the version in `package.blood`, `npm/package.json`, `npm/wasm/package.blood`, `src/cmd.blood` (what `--version` prints) and a heading of `CHANGELOG.md`, then calls `ci.yml`. The Linux jobs install Clang 18 from the LLVM package repository for Ubuntu 22.04. Once the checks pass, the workflow creates the GitHub release with the following files.
 
 - one archive each for `linux-x86_64`, `linux-arm64`, `macos-arm64` and `windows-x86_64`;
 - the npm package, `install.sh` and `install.ps1`;
 - `SHA256SUMS.txt`;
 - `bleedability.rb` for Homebrew and `bleedability.json` for Scoop. `packaging/generate.mjs` takes their version and checksums from `SHA256SUMS.txt` and stops if an archive is missing or listed twice.
 
-The workflow does not publish to npm, a tap or a bucket. The steps and texts for that are in [packaging/listings](../packaging/listings/README.md). Before tagging, set the same version in `npm/package.json` and `package.blood`.
+The workflow does not publish to npm, a tap or a bucket. The steps and texts for that are in [packaging/listings](../packaging/listings/README.md).
 
 The `linux-arm64` program is built with `BLOOD_CPU=generic`, so that it does not need the Armv8.2 dot-product instructions.
 
