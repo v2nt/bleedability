@@ -1387,7 +1387,7 @@ priv fn drop_orphan_labels(mut d: bleedability.types.Doc, article: u32) {
 pub fn is_named_furniture(d: bleedability.types.Doc, n: u32) -> bool {
     if !bleedability.arena.has_attr(d, n, "class") { return false }
     let class = bleedability.heuristics.lower(bleedability.arena.attr(d, n, "class"))
-    class.contains("author") || bleedability.heuristics.has_any(class, FURNITURE_NAMES)
+    class.contains("author") || bleedability.heuristics.has_any(class, FURNITURE_NAMES) || names_frame(d, class, "div")
 }
 
 /// Brackets hold the values of utility classes, as in "top-[var(--nav-height)]", and a price among the "actions" of
